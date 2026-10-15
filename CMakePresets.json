@@ -11,7 +11,7 @@
 			"hidden": true,
 			"generator": "Ninja",
 			"cacheVariables": {
-				"CMAKE_MAKE_PROGRAM": "C:/Program Files/LLVM/bin/ninja.exe",
+				"CMAKE_MAKE_PROGRAM": "D:/Toolchains/ninja/ninja.exe",
 				"CMAKE_CXX_COMPILER": "clang-cl",
 				"CMAKE_LINKER_TYPE": "LLD",
 				"CMAKE_AR": "lib.exe",
