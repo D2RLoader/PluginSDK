@@ -1201,7 +1201,18 @@ For a player change, keep the peer handle, queue a game callback, and call
 `getPeerPlayer`. The returned `PlayerHandle` belongs to that connected player,
 which may not be the host's local player. Clients cannot look up host peers.
 Message ids are plugin-defined `uint16_t` values. D2RLoader copies each payload
-before the call returns. A payload may contain at most 224 bytes.
+before the call returns.
+
+`Network::MaxPayloadSize` is the largest payload of one message: 4096 bytes. One
+message is one network packet, so a message is never split or joined. The limit is
+the same for `sendToHost` and `sendToClient`. If `size` is larger, the call
+returns `Result::PayloadTooLarge` and sends nothing. For example, D2RLoader sends
+a payload of 4096 bytes and refuses a payload of 4097 bytes. Older D2RLoader versions
+allowed at most 224 bytes. A plugin that must also run with such a version should
+check the result and send smaller messages.
+
+The traffic limit counts bytes, so a few large messages can use it up. The call
+then returns `Result::RateLimited`. Send the message again later.
 
 The service is not available on Battle.net. It limits traffic from each
 plugin/peer pair and drops invalid packets without ending the game. Do not store

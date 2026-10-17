@@ -17,7 +17,13 @@ using PeerHandle    = uint64_t;
 
 inline constexpr ChannelHandle InvalidChannelHandle = 0;
 inline constexpr PeerHandle    InvalidPeerHandle    = 0;
-inline constexpr uint32_t      MaxPayloadSize       = 224;
+
+// The largest payload of one message, in bytes. One message travels in one
+// network packet. The limit is the same for sendToHost and sendToClient. A call
+// with a larger size returns Result::PayloadTooLarge, and D2RLoader sends nothing.
+// For example, D2RLoader sends a payload of 4096 bytes. It refuses 4097 bytes.
+// Older D2RLoader versions allowed at most 224 bytes.
+inline constexpr uint32_t MaxPayloadSize = 4096;
 
 enum class Result : uint32_t {
 	Success         = 0,
@@ -134,6 +140,8 @@ using GetChannelInfoFn    = Result(__cdecl*)(const PluginContext* context, Chann
 // retry later. Incompatible means the host uses a different D2RLoader transport
 // and no plugin-network packet was sent.
 using ConnectToHostFn     = Result(__cdecl*)(const PluginContext* context, ChannelHandle handle) noexcept;
+// sendToHost and sendToClient send one message of at most MaxPayloadSize bytes.
+// D2RLoader copies the data before the call returns.
 using SendToHostFn        = Result(__cdecl*)(const PluginContext* context, ChannelHandle handle, uint16_t messageId, const void* data, uint32_t size) noexcept;
 using SendToClientFn      = Result(__cdecl*)(const PluginContext* context, ChannelHandle handle, PeerHandle peer, uint16_t messageId, const void* data, uint32_t size) noexcept;
 // Resolves one connected peer to that player's authoritative server unit. Call

@@ -271,6 +271,7 @@ static_assert(offsetof(D2RL::NetworkService, sendToHost) == 40);
 static_assert(offsetof(D2RL::NetworkService, sendToClient) == 48);
 static_assert(offsetof(D2RL::NetworkService, getPeerPlayer) == 56);
 static_assert(D2RL::NetworkServiceRequiredSize == 64);
+static_assert(D2RL::Network::MaxPayloadSize == 4096);
 
 static_assert(sizeof(D2RL::PanelService) == 96);
 static_assert(alignof(D2RL::PanelService) == 8);
