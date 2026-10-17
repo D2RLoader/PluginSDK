@@ -184,6 +184,18 @@ Put a mod-scoped plugin in:
 Mod plugins load first. If a mod plugin and global plugin use the same id, the
 mod copy replaces the global copy while that mod is active.
 
+If your plugin imports other DLLs, put them in the same folder as the plugin DLL.
+When D2RLoader loads the plugin, Windows looks for these imports in three places
+only: the plugin's folder, the game folder, and the Windows system folder. It
+does not look in `PATH` or in the current folder. For example, `d2rl-sample.dll`
+can import `zstd.dll` from the same `plugins` folder. D2RLoader does not load
+`zstd.dll` as a plugin, because it has no D2RLoader plugin manifest and does not
+export `D2RLoaderGetPluginInfo`. The startup log lists it as skipped.
+
+This rule applies to the DLLs in the plugin's import table. If your plugin loads a
+DLL later, with `LoadLibrary` or with delay loading, Windows does not use this rule.
+In that case, give the full path of the DLL.
+
 Every plugin using plugin ABI 3 or newer must set exactly one role in `PluginInfo::flags`:
 
 - `PluginFlags::Client` is for UI, input, and other local behavior.
@@ -1369,6 +1381,15 @@ status such as 404. The response headers, strings, and body are borrowed and
 valid only during the callback. Zero timeout and response-limit fields use the
 documented defaults. `cancel` suppresses a callback that has not started.
 D2RLoader also cancels every outstanding request when the plugin unloads.
+
+D2RLoader does not keep cookies. Each request starts with no cookies. A cookie
+that a response sets is not sent with a later request. It is also not sent when
+the same request follows a redirect. To keep a session, read the `Set-Cookie`
+response header and send a `Cookie` request header yourself.
+
+D2RLoader sends requests with WinHTTP, the HTTP library of Windows. A timeout
+shorter than about 4 seconds does not stop a request sooner. In tests, WinHTTP
+stopped such a request after about 4 seconds.
 
 ### Running Work at the Right Time
 
