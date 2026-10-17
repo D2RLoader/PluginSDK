@@ -58,9 +58,10 @@ struct Header {
 
 // HTTPS URLs are accepted. HTTP URLs are accepted only for localhost, 127.0.0.1,
 // and [::1]. Local HTTP requests do not use a proxy or follow redirects. HTTPS
-// redirects can remain on HTTPS but cannot change to HTTP. Zero timeoutMs uses
-// the default timeout. Zero maxResponseSize uses the default size. The body can
-// contain any bytes.
+// redirects can remain on HTTPS but cannot change to HTTP. timeoutMs limits the
+// whole request, from send to the last body byte. Zero timeoutMs uses the default
+// timeout. Zero maxResponseSize uses the default size. The body can contain any
+// bytes.
 struct Request {
 	uint32_t      structSize;
 	uint32_t      flags;
@@ -77,7 +78,8 @@ struct Request {
 
 // A transport success may still contain an HTTP error status such as 404. The
 // header array, strings, and body are borrowed and valid only during callback.
-// Callbacks run on a worker thread, never the game or UI thread.
+// Callbacks run on a D2RLoader worker thread, never the game or UI thread. At
+// most 8 worker threads run callbacks, so keep a callback short.
 struct Response {
 	uint32_t      structSize;
 	uint32_t      flags;
@@ -92,8 +94,9 @@ struct Response {
 
 using ResponseCallback = void(__cdecl*)(const PluginContext* context, const Response* response, void* userData) noexcept;
 using SendFn           = Result(__cdecl*)(const PluginContext* context, const Request* request, ResponseCallback callback, void* userData, RequestHandle* handle) noexcept;
-// A successful cancel suppresses the callback. It returns Busy after the
-// callback starts. Plugin unload cancels every request owned by that plugin.
+// A successful cancel suppresses the callback. It returns Busy when the response
+// is ready and its callback is queued or running. Plugin unload cancels every
+// request owned by that plugin.
 using CancelFn         = Result(__cdecl*)(const PluginContext* context, RequestHandle handle) noexcept;
 
 inline constexpr uint32_t HeaderSize           = static_cast<uint32_t>(sizeof(Header));
