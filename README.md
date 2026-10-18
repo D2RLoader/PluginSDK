@@ -242,8 +242,8 @@ folder to `trusted_mods` in `<game>/d2rloader/config/d2rloader.toml`:
 trusted_mods = ["MyDevMod"]
 ```
 
-D2RLoader does not check the files of a trusted mod. The checkbox "Always trust
-this mod folder" in the prompt adds the folder to this list. To turn the prompt off
+D2RLoader does not check the files of a trusted mod. The button "Always allow
+this mod" in the prompt adds the folder to this list. To turn the prompt off
 for all mods, set `ask_before_mod_extensions = false`. Debug `-server` and
 `-client-test` runs never show the prompt.
 
