@@ -91,6 +91,40 @@ Build it with:
 cmake --build build --target D2RLNetworkPingSamplePlugin
 ```
 
+## Client commands plugin
+
+`client-commands` watches the commands that game clients send to the host. It
+logs each gold drop with its amount and the host result. It also logs each
+command that D2RLoader refused. It checks that the loader has the observer
+functions before it registers. See "Client Command Observers" in the main README.
+
+Build it with:
+
+```powershell
+cmake --build build --target D2RLClientCommandsSamplePlugin
+```
+
+## Client command wrapper plugin
+
+`client-command-wrapper` shows two wrappers in one plugin. A wrapper runs before
+the host handles a client command, and it can run the rest of the handling with
+`callNext`.
+
+- The wrapper for gold drops logs and allows. It lets the host handle the
+  command, and then writes the amount and the host result to the plugin log.
+- The wrapper for stat changes is a veto. It refuses a command that asks for more
+  than 5 points. It does not call `callNext`, so the layers below it never see
+  the command.
+
+It checks that the loader has the wrapper functions before it registers. See
+"Client Command Wrappers" in the main README.
+
+Build it with:
+
+```powershell
+cmake --build build --target D2RLClientCommandWrapperSamplePlugin
+```
+
 ## HTTPS plugin
 
 `https` registers the `https-sample` command. It queues a GET request to
@@ -216,7 +250,7 @@ feature needs both.
 | Custom Table | `data-tables` |
 | Panel | `ui-panel`, `widget-localization` |
 | Inventory | `item-transaction`, `game-rules` |
-| Network | `network-ping` |
+| Network | `network-ping`, `client-commands`, `client-command-wrapper` |
 | HTTPS | `https` |
 | Input | `input-action` |
 | Data Table | `data-tables` |

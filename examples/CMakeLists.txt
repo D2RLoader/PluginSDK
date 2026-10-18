@@ -91,6 +91,16 @@ d2rlplugin_add_sample(D2RLNetworkPingSamplePlugin "d2rl-network-ping-sample"
 	network-ping/network_ping_sample_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLClientCommandsSamplePlugin "d2rl-client-commands-sample"
+	client-commands/client_commands_sample_plugin.cpp
+	client-commands/client_commands_sample_plugin.rc
+)
+
+d2rlplugin_add_sample(D2RLClientCommandWrapperSamplePlugin "d2rl-client-command-wrapper-sample"
+	client-command-wrapper/client_command_wrapper_sample_plugin.cpp
+	client-command-wrapper/client_command_wrapper_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLHttpsSamplePlugin "d2rl-https-sample"
 	https/https_sample_plugin.cpp
 	https/https_sample_plugin.rc

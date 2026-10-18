@@ -47,7 +47,8 @@ the map:
 | `panels.h` | Plugin panels, stock-panel children, custom inventory grids, and controller routes. |
 | `widgets.h` | Safe lookup and basic control of existing UI widgets. |
 | `input.h` | Named actions and bindings in D2R's Controls menu. |
-| `network.h` | Private plugin messages for local and TCP/IP games. |
+| `network.h` | Private plugin messages for local and TCP/IP games, and observers of client commands. |
+| `client_commands.h` | Opcode masks and the checked layouts of client commands. |
 | `shared_events.h` | Shared tooltip and UI-message listeners. |
 | `diagnostics.h` | Detection and ownership reporting for changed executable bytes. |
 | `game_rules.h` | Final socket, stack, and skill-allocation rules. |
@@ -1217,7 +1218,329 @@ then returns `Result::RateLimited`. Send the message again later.
 The service is not available on Battle.net. It limits traffic from each
 plugin/peer pair and drops invalid packets without ending the game. Do not store
 callback data pointers or treat channel and peer handles as game pointers. Check
-`NetworkServiceRequiredSize` before using the full V1 table.
+`NetworkServiceRequiredSize` before using the full V1 table. This value is the
+end of the first V1 table (64 bytes) and does not grow when a field is added.
+Check the `FieldEnd` value of a newer field before you use it, as the next
+section shows.
+
+### Client Command Observers
+
+A client command is one message of the game's own protocol that a game client
+sends to the host to ask for an action, for example "drop 120 gold" or "spend a
+stat point". The first byte of a command is its opcode (0 to 255). An observer is
+a callback that D2RLoader calls after the host handles a command. Use it to log
+commands, count them, or find abuse. An observer only watches. It cannot change a
+command, its result, or the game.
+
+Register an observer with `observeClientCommands`. Give it the opcodes that you
+want, a callback, and optional `userData`. D2RLoader calls the callback only for
+those opcodes, so a plugin pays only for the commands it asked for.
+
+```cpp
+#include <D2RLPlugin/api.h>
+#include <cstdio>
+#include <cstring>
+
+static const D2RL::NetworkService*                network;
+static D2RL::Network::ClientCommandObserverHandle observer = D2RL::Network::InvalidClientCommandObserverHandle;
+
+static void __cdecl OnClientCommand(const D2RL::PluginContext* context, const D2RL::Network::ClientCommandEvent* event, void*) noexcept {
+	if (!D2RL::Network::HasClientCommandEventField(event, D2RL::Network::ClientCommandEventRequiredSize)) {
+		return;
+	}
+
+	using D2RL::Network::ClientCommandFlags;
+	char text[160] {};
+
+	// D2RLoader refused this command because of its own checks.
+	if (D2RL::Network::HasClientCommandFlag(event->flags, ClientCommandFlags::Dropped)) {
+		std::snprintf(text, sizeof(text), "Dropped client command 0x%02X from client %u (%u bytes).", event->opcode, event->clientId, event->size);
+		context->LogWarn(text);
+		return;
+	}
+
+	// A layout is valid only for a command of its exact size. Copy the bytes
+	// instead of casting the pointer, because they are not aligned.
+	if (event->opcode == D2RL::ClientCommands::DropGoldOpcode && event->size == D2RL::ClientCommands::DropGoldCommandSize) {
+		D2RL::ClientCommands::DropGoldCommand command {};
+		std::memcpy(&command, event->bytes, sizeof(command));
+		std::snprintf(text, sizeof(text), "Client %u dropped %u of %u gold (host result %lld).", event->clientId, command.amount, command.claimedGold, static_cast<long long>(event->result));
+		context->LogInfo(text);
+	}
+}
+
+D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) noexcept -> bool {
+	if (context->QueryService(&network) != D2RL::ServiceQueryResult::Success) {
+		return false;
+	}
+
+	// An older D2RLoader has a smaller table without the observer functions.
+	if (!D2RL::HasNetworkServiceField(network, D2RL::NetworkServiceUnobserveClientCommandsFieldEnd)) {
+		return false;
+	}
+
+	using namespace D2RL::ClientCommands;
+	const D2RL::Network::ClientCommandObserverRegistration registration {
+		.structSize = D2RL::Network::ClientCommandObserverRegistrationSize,
+		.opcodes    = MakeOpcodeMask(StatChangeOpcode, DropGoldOpcode),
+		.callback   = OnClientCommand,
+	};
+	return network->observeClientCommands(context, &registration, &observer) == D2RL::Network::Result::Success;
+}
+```
+
+For a player with 500 gold who drops 120, the second log line says "Client 1
+dropped 120 of 500 gold (host result 0)". The `client-commands` example is a
+complete plugin.
+
+**Rules**
+
+- **Only the host sees client commands.** A game that you join as a client gives
+  the observer no event. A local game has its host in the same process, so the
+  observer also sees the commands of the local player.
+- **The callback runs on the game thread**, after the handler, and in the order
+  of the commands. D2RLoader calls the observers of one command in the order of
+  registration, also across plugins.
+- **Return quickly.** The host waits for your callback before it handles the next
+  command. Do not wait for another thread, a lock that another thread may hold, a
+  file, or the network. Queue longer work with `ThreadService` instead.
+- **Treat the data as read-only and short-lived.** The event and `bytes` are valid
+  only during the call. Copy what you need. Never write to `bytes`.
+- **The flags say what happened.** An event has exactly one of these flags:
+  `Handled` (the handler ran), `Dropped` (D2RLoader refused the command with a
+  check of its own, such as a wrong size), and `Ignored` (the host skipped the
+  command because the player was dead, could not be interrupted, or had no
+  player data). A game rule can still answer "no" to a handled command. For
+  example, a gold drop with more gold than the player has gives `Handled` and
+  `result` 1.
+- **`owner` says who handled the command**: `Native` (the game) or `D2RLoader`.
+- **`clientId` is the sender.** It is `InvalidClientCommandClientId` when the host
+  knows no client for the command.
+- **Limits.** One plugin may register 8 observers, and all plugins together 64.
+  A call over a limit returns `Result::LimitReached`.
+- **Registering.** Any thread may call `observeClientCommands`. Do it while the
+  plugin loads, or later. D2RLoader removes the observers of a plugin when the
+  plugin unloads. Call `unobserveClientCommands` to remove one earlier. When it
+  returns, the callback is not running and will not run again. It waits if
+  another thread is inside the callback, so do not call it while you hold a lock
+  that the callback also takes. A callback may remove its own observer.
+- **Faults.** If a callback raises a structured exception, D2RLoader treats it
+  like a fault in any other plugin callback. During a game, it creates a crash
+  report. At other times, it marks the plugin as failed and stops calling it.
+- **Check the table.** Use `HasNetworkServiceField` with
+  `NetworkServiceUnobserveClientCommandsFieldEnd` before you call the observer
+  functions. Older D2RLoader versions do not have them.
+
+**Published layouts.** `client_commands.h` has the layout of a command only when
+D2RLoader checked it in the game. All other commands arrive as raw bytes. A
+published layout is a contract and changes only with a new SDK release. Each
+layout has no padding, and numbers are little-endian.
+
+| Opcode | Command | Layout |
+|---|---|---|
+| `0x3A` | Spend free stat points | `StatChangeCommand` |
+| `0x47` | Drop gold | `DropGoldCommand` |
+| `0x61` | Share data of a player | `ClientShareCommandHeader` (the payload follows) |
+| `0x62` | Request debug data | `DebugDataRequestCommand` |
+| `0x65` | Turn a Chronicle reward cosmetic on or off | `SetChronicleCosmeticsCommand` |
+
+`MakeOpcodeMask(StatChangeOpcode, DropGoldOpcode)` builds a mask with the
+opcodes `0x3A` and `0x47`. `SetOpcode`, `ClearOpcode`, and `HasOpcode` change or
+read a mask.
+
+### Client Command Wrappers
+
+A wrapper is a callback that D2RLoader calls before the host handles a client
+command. (A client command is one message that a game client sends to the host. The
+section "Client Command Observers" explains it.) Use a wrapper when you must do
+more than watch: log a command and its result, refuse a command, or handle a
+command in your own plugin. To only watch, use an observer.
+
+Register a wrapper with `wrapClientCommand`. Give it one opcode and a callback.
+The callback gets a `ClientCommandRequest`. It can run the rest of the handling
+with `request->callNext(request)`, and it must return an outcome.
+
+This plugin refuses a gold drop of more than 10,000 gold and lets the host handle
+every other gold drop:
+
+```cpp
+#include <D2RLPlugin/api.h>
+#include <cstring>
+
+static const D2RL::NetworkService*               network;
+static D2RL::Network::ClientCommandWrapperHandle wrapper = D2RL::Network::InvalidClientCommandWrapperHandle;
+
+static auto __cdecl OnDropGold(const D2RL::PluginContext* context, const D2RL::Network::ClientCommandRequest* request, void*) noexcept -> D2RL::Network::ClientCommandOutcome {
+	using D2RL::Network::ClientCommandOutcome;
+
+	// A layout is valid only for a command of its exact size. Copy the bytes
+	// instead of casting the pointer, because they are not aligned.
+	if (request->size == D2RL::ClientCommands::DropGoldCommandSize) {
+		D2RL::ClientCommands::DropGoldCommand command {};
+		std::memcpy(&command, request->bytes, sizeof(command));
+
+		if (command.amount > 10000) {
+			context->LogWarn("A player tried to drop more than 10000 gold.");
+
+			// callNext is not called, so the command stops here.
+			return ClientCommandOutcome::Rejected;
+		}
+	}
+
+	// Let the layers below handle the command, and keep their result.
+	(void)request->callNext(request);
+	return ClientCommandOutcome::PassThrough;
+}
+
+D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) noexcept -> bool {
+	if (context->QueryService(&network) != D2RL::ServiceQueryResult::Success) {
+		return false;
+	}
+
+	// An older D2RLoader has a smaller table without the wrapper functions.
+	if (!D2RL::HasNetworkServiceField(network, D2RL::NetworkServiceUnwrapClientCommandFieldEnd)) {
+		return false;
+	}
+
+	const D2RL::Network::ClientCommandWrapperRegistration registration {
+		.structSize = D2RL::Network::ClientCommandWrapperRegistrationSize,
+		.opcode     = D2RL::ClientCommands::DropGoldOpcode,
+		.callback   = OnDropGold,
+		.userData   = nullptr,
+	};
+	return network->wrapClientCommand(context, &registration, &wrapper) == D2RL::Network::Result::Success;
+}
+```
+
+A player with 500 gold who drops 120 gold reaches the host handler. A drop of
+12,000 gold stops in this wrapper: the host result is 1, and the plugin log has a
+warning. The `client-command-wrapper` example is a complete plugin with two
+wrappers: one that logs and allows, and one that refuses.
+
+**The chain.** Several plugins may wrap the same opcode. For one opcode, the
+wrappers and the host handler form a chain of layers. The plugin that loads first
+is the outer layer: it sees the command first. The handler of D2RLoader or of the
+game is the last layer. It is called the base.
+
+```text
+wrapper of plugin A  ->  wrapper of plugin B  ->  handler of D2RLoader or the game
+(loaded first)           (loaded second)          (the base)
+```
+
+`callNext` in the callback of plugin A runs the wrapper of plugin B. `callNext` in
+the callback of plugin B runs the base. The load order is the order in which
+D2RLoader loads the plugins. A mod can set it with `load_order` in the
+`[d2rloader.plugins]` section of its settings. A plugin cannot choose another
+place. A wrapper that
+you register later, after the game started, still takes the place of its plugin.
+For example, plugin A loads before plugin B. If plugin B registers first, and
+plugin A registers later, the wrapper of plugin A is still the outer layer.
+
+Write each wrapper so that it works at any place in the chain:
+
+- **Call `callNext` unless you mean to stop the command.** A command that stops in
+  your layer (you return without `callNext`) never reaches the layers below you.
+  The plugins below you do not see it, and the base handler does not run. This is
+  intended, so use it with care. Observers still get an event.
+- **Do not depend on your place.** Another plugin may be above or below you.
+- **Return quickly.** The host waits for your callback before it handles the next
+  command. Do not wait for another thread, a lock that another thread may hold, a
+  file, or the network.
+- **Treat the data as read-only and short-lived.** The request and `bytes` are valid
+  only during the call. Never write to `bytes`. You cannot change the command in
+  this version. `callNext` takes no bytes.
+
+**The request.** `ClientCommandRequest` has the `opcode`, the `clientId` of the
+sender, the `size` and `bytes` of the command, a `player` handle for the sender,
+and `callNext`. The `player` handle works like the handle from `getPeerPlayer`: use
+it only on the game thread, and do not keep it after the command. It can be
+`InvalidPlayerHandle` if D2RLoader cannot make a handle, so check it. Check
+`structSize` before you read a field that a later version may add.
+
+**`callNext`.** It runs the layer below yours and returns the result of that layer.
+Use the result to look at what happened. Do not return it as a number.
+
+- Call it at most once for each command. A second call does nothing and returns
+  `Network::ClientCommandCallNextError` (the smallest `int64_t`). The layers below
+  you do not run again.
+- Call it only inside your callback and on the same thread. After the callback
+  returns, `callNext` does nothing and returns `ClientCommandCallNextError`.
+- The result can be any number. For example, a handler returns 4 when the host
+  must retry the command. Compare the result with `ClientCommandCallNextError`
+  only to find a call that failed.
+
+**Outcomes.** The callback returns an outcome. D2RLoader turns it into the result
+of your layer. The layer above you sees that result as the return value of its
+`callNext`.
+
+| Outcome | Result of your layer | Use it when |
+|---|---|---|
+| `Done` | 0 | Your plugin handled the command, or you want to hide the result of the layers below. |
+| `Rejected` | 1 | You refuse the command. |
+| `PassThrough` | The result of your `callNext` | You let the layers below handle the command and keep their result. |
+
+`PassThrough` without a call to `callNext` has no result to return. D2RLoader
+treats it as `Done` and writes one log line for your wrapper. An outcome value that
+D2RLoader does not know is handled like `PassThrough`. A plugin cannot return a raw
+number. So a plugin cannot make a special result, such as the retry result 4, and
+`PassThrough` is the only way to keep one.
+
+**Observers and flags.** Observers run after the whole chain. The `owner` of the
+event is `Plugin` when at least one wrapper ran, and `result` is the final result.
+The flag `Dropped` is set when a wrapper returned `Rejected` without `callNext`,
+or when a D2RLoader handler dropped the command. A command that the host ignores
+(for example, the player is dead) does not reach the wrappers. Its event has the
+flag `Ignored`.
+
+**The log.** When a wrapper is added or removed, D2RLoader writes one Info line
+with the chain of that opcode. For example:
+`Client command 0x47: wrappers plugin-a -> plugin-b -> D2RLoader handler`. The
+base is `D2RLoader handler` or `native handler`. A command that a wrapper stops
+writes no line.
+
+**Limits and results.**
+
+- One plugin may have one wrapper for each opcode. A second call for the same
+  opcode returns `Result::AlreadyRegistered`.
+- One opcode may have 8 wrappers (`MaxClientCommandWrappersPerOpcode`). All
+  plugins together may have 64 (`MaxClientCommandWrappers`). A call over a limit
+  returns `Result::LimitReached`.
+- You can wrap an opcode only if the host has a handler for it: `0x01` to `0x63`
+  and `0x65`. The opcodes `0x00`, `0x64`, `0x66`, and `0x67` or more return
+  `Result::InvalidArgument`.
+- A wrapper that you register while your plugin loads becomes active when the load
+  finishes. A plugin that fails to load never has an active wrapper.
+
+**Faults.** If a callback raises a structured exception, D2RLoader writes one error
+line and reports the plugin error as for any other plugin callback. During a game,
+that creates a crash report. At other times, it marks the plugin as failed and
+removes its wrappers. D2RLoader goes on with the layers below the failed layer, so
+the other plugins are not affected. If the plugin stays active, D2RLoader removes
+the wrapper after the third fault.
+
+**Threads and lifetime.** The game thread calls the callback. Any thread may call
+`wrapClientCommand` and `unwrapClientCommand`. D2RLoader removes the wrappers of a
+plugin when the plugin unloads. `unwrapClientCommand` removes one wrapper earlier.
+When it returns, the callback is not running and will not run again. It waits if
+another thread is inside the callback, so do not call it while you hold a lock that
+the callback also takes. A callback may remove its own wrapper. A command that is
+already running keeps its list of layers, except for a layer that was removed:
+D2RLoader does not call a removed layer again. A new wrapper starts with the next
+command.
+
+**Commands that the host retries.** The host handler of the opcodes `0x13`, `0x40`,
+`0x41`, and `0x4B` can ask the host to retry the command later (the result 4). The
+chain then runs again for each retry, so your wrapper can see the same command more
+than once. Return `PassThrough` to keep the retry result. If you return `Done` or
+`Rejected`, the host does not retry.
+
+**Only the host.** Only the host sees client commands. In a game that you join as a
+client, the callback gets no call. A local game has its host in the same process,
+so the callback gets the commands of the local player.
+
+**Check the table.** Use `HasNetworkServiceField` with
+`NetworkServiceUnwrapClientCommandFieldEnd` before you call the wrapper functions.
+Older D2RLoader versions do not have them.
 
 ### Input Actions
 

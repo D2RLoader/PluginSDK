@@ -1,5 +1,5 @@
 set(D2RLPLUGIN_PUBLIC_HEADERS
-	api console context core_exports custom_tables data_tables diagnostics encounters
+	api client_commands console context core_exports custom_tables data_tables diagnostics encounters
 	game_rules handles hooks http input inventory item item_interactions lifecycle lifecycle_events
 	localization logging mutations network panels patching reimplementation_exports
 	overlay plugin_communication resource resources services shared_events threads version widgets
