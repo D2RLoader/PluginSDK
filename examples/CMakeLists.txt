@@ -101,6 +101,16 @@ d2rlplugin_add_sample(D2RLClientCommandWrapperSamplePlugin "d2rl-client-command-
 	client-command-wrapper/client_command_wrapper_sample_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLServerCommandsSamplePlugin "d2rl-server-commands-sample"
+	server-commands/server_commands_sample_plugin.cpp
+	server-commands/server_commands_sample_plugin.rc
+)
+
+d2rlplugin_add_sample(D2RLServerCommandWrapperSamplePlugin "d2rl-server-command-wrapper-sample"
+	server-command-wrapper/server_command_wrapper_sample_plugin.cpp
+	server-command-wrapper/server_command_wrapper_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLHttpsSamplePlugin "d2rl-https-sample"
 	https/https_sample_plugin.cpp
 	https/https_sample_plugin.rc

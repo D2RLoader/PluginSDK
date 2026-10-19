@@ -29,6 +29,7 @@
 #include <D2RLPlugin/reimplementation_exports.h>
 #include <D2RLPlugin/resource.h>
 #include <D2RLPlugin/resources.h>
+#include <D2RLPlugin/server_commands.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/threads.h>

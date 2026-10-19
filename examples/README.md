@@ -125,6 +125,43 @@ Build it with:
 cmake --build build --target D2RLClientCommandWrapperSamplePlugin
 ```
 
+## Server commands plugin
+
+`server-commands` watches the commands that a game client receives from the host.
+It logs each path correction (opcode `0x2B`) with its number of points and its start
+tile. It writes a warning when D2RLoader dropped a path correction. It counts the
+sound commands (opcode `0x2C`) and writes one line for every 100 of them. It checks
+that the loader has the server command observer functions before it registers. See
+"Server Command Observers" in the main README.
+
+Build it with:
+
+```powershell
+cmake --build build --target D2RLServerCommandsSamplePlugin
+```
+
+## Server command wrapper plugin
+
+`server-command-wrapper` shows two wrappers in one plugin. A wrapper runs before a game
+client handles a server command (a command that the host sends), and it can run the
+rest of the handling with `callNext`.
+
+- The wrapper for path corrections (opcode `0x2B`) logs and allows. It writes the
+  number of points and the start tile to the plugin log, and then calls `callNext`.
+- The wrapper for sounds (opcode `0x2C`) is a veto. It stops one sound (ID 27) and
+  allows all others. A sound changes no state of the game, so it is a safe command to
+  stop. Stopping other server commands can make the client and the host disagree. Read
+  the warning in "Server Command Wrappers" in the main README first.
+
+It checks that the loader has the server command wrapper functions before it
+registers.
+
+Build it with:
+
+```powershell
+cmake --build build --target D2RLServerCommandWrapperSamplePlugin
+```
+
 ## HTTPS plugin
 
 `https` registers the `https-sample` command. It queues a GET request to
@@ -250,7 +287,7 @@ feature needs both.
 | Custom Table | `data-tables` |
 | Panel | `ui-panel`, `widget-localization` |
 | Inventory | `item-transaction`, `game-rules` |
-| Network | `network-ping`, `client-commands`, `client-command-wrapper` |
+| Network | `network-ping`, `client-commands`, `client-command-wrapper`, `server-commands`, `server-command-wrapper` |
 | HTTPS | `https` |
 | Input | `input-action` |
 | Data Table | `data-tables` |

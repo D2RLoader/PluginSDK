@@ -1,0 +1,126 @@
+#pragma once
+
+#include <D2RLPlugin/client_commands.h>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+// A server command is one message that the host of a game sends to a game client,
+// for example "a new room" or "the path of your player was wrong". The first byte
+// of a server command is its opcode. (A client command goes the other way. See
+// client_commands.h.) Use NetworkService observeServerCommands to watch the
+// server commands that a client receives. Use wrapServerCommand to run code before
+// the client handles a command.
+//
+// This header holds the opcode set that you give to observeServerCommands, and the
+// layouts of the server commands that D2RLoader has checked in the game. All
+// numbers are little-endian. Each layout is packed (no padding), because the game
+// sends the bytes without padding.
+//
+// A published layout is a contract. D2RLoader changes it only with a new SDK
+// release. A command without a layout here arrives as raw bytes. Do not guess its
+// fields.
+//
+// The system messages of the game (opcodes 0xAF and above) and the private messages
+// of D2RLoader are not server commands in this sense. A plugin cannot observe or
+// wrap them.
+
+namespace D2RL::ServerCommands {
+
+// The game opcodes of server commands are 0x00 to 0xAE. This is the number of them.
+inline constexpr uint32_t GameOpcodeCount = 0xAF;
+
+// A server command observer uses the same opcode set as a client command observer.
+// These names are here so that a plugin can write ServerCommands::MakeOpcodeMask.
+using ClientCommands::ClearOpcode;
+using ClientCommands::HasOpcode;
+using ClientCommands::MakeOpcodeMask;
+using ClientCommands::OpcodeMask;
+using ClientCommands::SetOpcode;
+
+// A set that holds every game opcode, 0x00 to 0xAE. Use it to watch all server
+// commands.
+// Example: HasOpcode(AllGameOpcodes(), 0xAE) is true, and HasOpcode(AllGameOpcodes(),
+// 0xAF) is false.
+constexpr auto AllGameOpcodes() noexcept -> OpcodeMask {
+	OpcodeMask mask {};
+	for (uint32_t opcode = 0; opcode < GameOpcodeCount; ++opcode) SetOpcode(&mask, static_cast<uint8_t>(opcode));
+
+	return mask;
+}
+
+// The opcodes that have a published layout. The names in the comments are the
+// names that the game uses.
+inline constexpr uint8_t CorrectPathOpcode = 0x2B; // SCMD_CORRECT_PATH
+inline constexpr uint8_t PlaySoundOpcode   = 0x2C; // SCMD_PLAY_SOUND
+
+// The largest number of points in a path correction.
+inline constexpr uint32_t MaxCorrectPathPoints = 50;
+
+#pragma pack(push, 1)
+
+// One point of a path. x and y are tile positions.
+struct PathPoint {
+	uint16_t x; // 0x00
+	uint16_t y; // 0x02
+};
+
+// 0x2B: the host corrects the path of the local player. The command always has 206
+// bytes.
+// - start: the first point of the path.
+// - pointCount: how many entries of `points` the path uses. The valid range is 0
+//   to 50 (MaxCorrectPathPoints). The byte can hold up to 255, so never read
+//   points[pointCount] before you check the count. D2RLoader drops a command with a
+//   count above 50, and the event then has the flag Dropped. A wrapper sees the
+//   command before D2RLoader checks the count.
+// Example: a path of 3 points has pointCount 3. The path uses points[0], points[1],
+// and points[2]. The end of the path is points[2].
+struct CorrectPathCommand {
+	uint8_t   opcode;                       // 0x00
+	PathPoint start;                        // 0x01
+	uint8_t   pointCount;                   // 0x05
+	PathPoint points[MaxCorrectPathPoints]; // 0x06
+};
+
+// 0x2C: a unit plays a sound. The command has 8 bytes.
+// - unitType: the type of the unit that makes the sound. The value 0 is a player.
+// - unitId: the ID of that unit.
+// - soundId: the ID of the sound.
+struct PlaySoundCommand {
+	uint8_t  opcode;   // 0x00
+	uint8_t  unitType; // 0x01
+	uint32_t unitId;   // 0x02
+	uint16_t soundId;  // 0x06
+};
+
+#pragma pack(pop)
+
+inline constexpr uint32_t PathPointSize          = static_cast<uint32_t>(sizeof(PathPoint));
+inline constexpr uint32_t CorrectPathCommandSize = static_cast<uint32_t>(sizeof(CorrectPathCommand));
+inline constexpr uint32_t PlaySoundCommandSize   = static_cast<uint32_t>(sizeof(PlaySoundCommand));
+
+static_assert(std::is_standard_layout_v<PathPoint> && std::is_trivially_copyable_v<PathPoint>);
+static_assert(std::is_standard_layout_v<CorrectPathCommand> && std::is_trivially_copyable_v<CorrectPathCommand>);
+static_assert(std::is_standard_layout_v<PlaySoundCommand> && std::is_trivially_copyable_v<PlaySoundCommand>);
+
+static_assert(offsetof(PathPoint, x) == 0x00);
+static_assert(offsetof(PathPoint, y) == 0x02);
+static_assert(sizeof(PathPoint) == 0x04);
+
+static_assert(offsetof(CorrectPathCommand, opcode) == 0x00);
+static_assert(offsetof(CorrectPathCommand, start) == 0x01);
+static_assert(offsetof(CorrectPathCommand, pointCount) == 0x05);
+static_assert(offsetof(CorrectPathCommand, points) == 0x06);
+static_assert(sizeof(CorrectPathCommand) == 206);
+
+static_assert(offsetof(PlaySoundCommand, opcode) == 0x00);
+static_assert(offsetof(PlaySoundCommand, unitType) == 0x01);
+static_assert(offsetof(PlaySoundCommand, unitId) == 0x02);
+static_assert(offsetof(PlaySoundCommand, soundId) == 0x06);
+static_assert(sizeof(PlaySoundCommand) == 0x08);
+
+static_assert(GameOpcodeCount == 0xAF);
+static_assert(MaxCorrectPathPoints == 50);
+static_assert(CorrectPathOpcode == 0x2B && PlaySoundOpcode == 0x2C);
+
+}

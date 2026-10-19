@@ -1,7 +1,9 @@
 #include <D2RLPlugin/api.h>
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <utility>
 
 // Service IDs and field layouts shared with plugin DLLs.
@@ -257,7 +259,7 @@ static_assert(offsetof(D2RL::LocalizationService, getStringById) == 8);
 static_assert(offsetof(D2RL::LocalizationService, getStringByKey) == 16);
 static_assert(D2RL::LocalizationServiceRequiredSize == 24);
 
-static_assert(sizeof(D2RL::NetworkService) == 96);
+static_assert(sizeof(D2RL::NetworkService) == 128);
 static_assert(alignof(D2RL::NetworkService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::NetworkService::Id) == 6);
 static_assert(D2RL::NetworkService::AbiVersion == 1);
@@ -274,6 +276,10 @@ static_assert(offsetof(D2RL::NetworkService, observeClientCommands) == 64);
 static_assert(offsetof(D2RL::NetworkService, unobserveClientCommands) == 72);
 static_assert(offsetof(D2RL::NetworkService, wrapClientCommand) == 80);
 static_assert(offsetof(D2RL::NetworkService, unwrapClientCommand) == 88);
+static_assert(offsetof(D2RL::NetworkService, observeServerCommands) == 96);
+static_assert(offsetof(D2RL::NetworkService, unobserveServerCommands) == 104);
+static_assert(offsetof(D2RL::NetworkService, wrapServerCommand) == 112);
+static_assert(offsetof(D2RL::NetworkService, unwrapServerCommand) == 120);
 // The V1 table of SDK 0.3.0 had 64 bytes. Its end must not move, so a plugin that
 // checks it still loads.
 static_assert(D2RL::NetworkServiceRequiredSize == 64);
@@ -282,6 +288,10 @@ static_assert(D2RL::NetworkServiceObserveClientCommandsFieldEnd == 72);
 static_assert(D2RL::NetworkServiceUnobserveClientCommandsFieldEnd == 80);
 static_assert(D2RL::NetworkServiceWrapClientCommandFieldEnd == 88);
 static_assert(D2RL::NetworkServiceUnwrapClientCommandFieldEnd == 96);
+static_assert(D2RL::NetworkServiceObserveServerCommandsFieldEnd == 104);
+static_assert(D2RL::NetworkServiceUnobserveServerCommandsFieldEnd == 112);
+static_assert(D2RL::NetworkServiceWrapServerCommandFieldEnd == 120);
+static_assert(D2RL::NetworkServiceUnwrapServerCommandFieldEnd == 128);
 static_assert(D2RL::Network::MaxPayloadSize == 4096);
 
 // Client command observers: the types and the limits.
@@ -392,6 +402,104 @@ static_assert(D2RL::ClientCommands::MakeOpcodeMask(0x65).words[1] == (uint64_t {
 static_assert(D2RL::ClientCommands::MakeOpcodeMask(0xFF).words[3] == (uint64_t { 1 } << 63));
 static_assert(D2RL::ClientCommands::HasOpcode(D2RL::ClientCommands::MakeOpcodeMask(0x3A, 0x47), 0x47));
 static_assert(!D2RL::ClientCommands::HasOpcode(D2RL::ClientCommands::MakeOpcodeMask(0x3A, 0x47), 0x48));
+
+// Server command observers: the types and the limits.
+static_assert(D2RL::Network::MaxServerCommandObserversPerPlugin == 8);
+static_assert(D2RL::Network::MaxServerCommandObservers == 64);
+static_assert(D2RL::Network::InvalidServerCommandObserverHandle == 0);
+static_assert(sizeof(D2RL::Network::ServerCommandObserverHandle) == 8);
+static_assert(sizeof(D2RL::Network::ServerCommandEvent) == 32);
+static_assert(alignof(D2RL::Network::ServerCommandEvent) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, opcode) == 4);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, size) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, bytes) == 16);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, owner) == 24);
+static_assert(offsetof(D2RL::Network::ServerCommandEvent, flags) == 28);
+static_assert(D2RL::Network::ServerCommandEventSize == 32);
+static_assert(D2RL::Network::ServerCommandEventRequiredSize == 32);
+static_assert(sizeof(D2RL::Network::ServerCommandObserverRegistration) == 56);
+static_assert(alignof(D2RL::Network::ServerCommandObserverRegistration) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandObserverRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ServerCommandObserverRegistration, flags) == 4);
+static_assert(offsetof(D2RL::Network::ServerCommandObserverRegistration, opcodes) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandObserverRegistration, callback) == 40);
+static_assert(offsetof(D2RL::Network::ServerCommandObserverRegistration, userData) == 48);
+static_assert(D2RL::Network::ServerCommandObserverRegistrationSize == 56);
+static_assert(D2RL::Network::ServerCommandObserverRegistrationRequiredSize == 56);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOwner::Native) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOwner::D2RLoader) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOwner::Plugin) == 3);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandFlags::None) == 0);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandFlags::Handled) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandFlags::Dropped) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandFlags::Ignored) == 4);
+
+// Server command wrappers: the types and the limits. The limits are separate from the
+// limits of the client command wrappers.
+static_assert(D2RL::Network::MaxServerCommandWrappersPerOpcode == 8);
+static_assert(D2RL::Network::MaxServerCommandWrappers == 64);
+static_assert(D2RL::Network::InvalidServerCommandWrapperHandle == 0);
+static_assert(D2RL::Network::ServerCommandCallNextError == INT64_MIN);
+static_assert(D2RL::Network::ServerCommandCallNextError == D2RL::Network::ClientCommandCallNextError);
+static_assert(sizeof(D2RL::Network::ServerCommandWrapperHandle) == 8);
+static_assert(sizeof(D2RL::Network::ServerCommandOutcome) == 4);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOutcome::Done) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOutcome::Rejected) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Network::ServerCommandOutcome::PassThrough) == 3);
+static_assert(sizeof(D2RL::Network::ServerCommandRequest) == 48);
+static_assert(alignof(D2RL::Network::ServerCommandRequest) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, opcode) == 4);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, size) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, player) == 16);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, bytes) == 24);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, callNext) == 32);
+static_assert(offsetof(D2RL::Network::ServerCommandRequest, callNextToken) == 40);
+static_assert(D2RL::Network::ServerCommandRequestSize == 48);
+static_assert(D2RL::Network::ServerCommandRequestRequiredSize == 48);
+static_assert(sizeof(D2RL::Network::ServerCommandWrapperRegistration) == 24);
+static_assert(alignof(D2RL::Network::ServerCommandWrapperRegistration) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, opcode) == 4);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, callback) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, userData) == 16);
+static_assert(D2RL::Network::ServerCommandWrapperRegistrationSize == 24);
+static_assert(D2RL::Network::ServerCommandWrapperRegistrationRequiredSize == 24);
+
+// The layouts of server_commands.h: size, field offsets, and opcodes. These are
+// contracts. A change here is a breaking change for plugins.
+static_assert(D2RL::ServerCommands::GameOpcodeCount == 0xAF);
+static_assert(D2RL::ServerCommands::MaxCorrectPathPoints == 50);
+static_assert(D2RL::ServerCommands::CorrectPathOpcode == 0x2B);
+static_assert(D2RL::ServerCommands::PlaySoundOpcode == 0x2C);
+static_assert(alignof(D2RL::ServerCommands::PathPoint) == 1);
+static_assert(sizeof(D2RL::ServerCommands::PathPoint) == 4);
+static_assert(offsetof(D2RL::ServerCommands::PathPoint, x) == 0);
+static_assert(offsetof(D2RL::ServerCommands::PathPoint, y) == 2);
+static_assert(alignof(D2RL::ServerCommands::CorrectPathCommand) == 1);
+static_assert(sizeof(D2RL::ServerCommands::CorrectPathCommand) == 206);
+static_assert(D2RL::ServerCommands::CorrectPathCommandSize == 206);
+static_assert(offsetof(D2RL::ServerCommands::CorrectPathCommand, start) == 1);
+static_assert(offsetof(D2RL::ServerCommands::CorrectPathCommand, pointCount) == 5);
+static_assert(offsetof(D2RL::ServerCommands::CorrectPathCommand, points) == 6);
+static_assert(alignof(D2RL::ServerCommands::PlaySoundCommand) == 1);
+static_assert(sizeof(D2RL::ServerCommands::PlaySoundCommand) == 8);
+static_assert(D2RL::ServerCommands::PlaySoundCommandSize == 8);
+static_assert(offsetof(D2RL::ServerCommands::PlaySoundCommand, unitType) == 1);
+static_assert(offsetof(D2RL::ServerCommands::PlaySoundCommand, unitId) == 2);
+static_assert(offsetof(D2RL::ServerCommands::PlaySoundCommand, soundId) == 6);
+
+// The mask names of ServerCommands are the mask names of ClientCommands. The mask
+// that holds all game opcodes has exactly the bits 0x00 to 0xAE.
+static_assert(std::is_same_v<D2RL::ServerCommands::OpcodeMask, D2RL::ClientCommands::OpcodeMask>);
+static_assert(D2RL::ServerCommands::MakeOpcodeMask(0x2B).words[0] == (uint64_t { 1 } << 0x2B));
+static_assert(D2RL::ServerCommands::AllGameOpcodes().words[0] == ~uint64_t { 0 });
+static_assert(D2RL::ServerCommands::AllGameOpcodes().words[1] == ~uint64_t { 0 });
+static_assert(D2RL::ServerCommands::AllGameOpcodes().words[2] == (~uint64_t { 0 } >> 17U)); // 0x80 to 0xAE: 47 bits.
+static_assert(D2RL::ServerCommands::AllGameOpcodes().words[3] == 0);
+static_assert(D2RL::ServerCommands::HasOpcode(D2RL::ServerCommands::AllGameOpcodes(), 0xAE));
+static_assert(!D2RL::ServerCommands::HasOpcode(D2RL::ServerCommands::AllGameOpcodes(), 0xAF));
 
 static_assert(sizeof(D2RL::PanelService) == 96);
 static_assert(alignof(D2RL::PanelService) == 8);
@@ -690,6 +798,32 @@ static_assert(sizeof(NetworkServiceV2) == 80);
 static_assert(offsetof(NetworkServiceV2, observeClientCommands) == offsetof(D2RL::NetworkService, observeClientCommands));
 static_assert(offsetof(NetworkServiceV2, unobserveClientCommands) == offsetof(D2RL::NetworkService, unobserveClientCommands));
 
+// The table with the client command observers and wrappers and without the server
+// command observers (96 bytes). A plugin built with that header (the SDK before the
+// server command observers) uses this layout.
+struct NetworkServiceV3 {
+	NetworkServiceV2                     base;
+	D2RL::Network::WrapClientCommandFn   wrapClientCommand;
+	D2RL::Network::UnwrapClientCommandFn unwrapClientCommand;
+};
+
+static_assert(sizeof(NetworkServiceV3) == 96);
+static_assert(offsetof(NetworkServiceV3, wrapClientCommand) == offsetof(D2RL::NetworkService, wrapClientCommand));
+static_assert(offsetof(NetworkServiceV3, unwrapClientCommand) == offsetof(D2RL::NetworkService, unwrapClientCommand));
+
+// The table with the server command observers and without the server command wrappers
+// (112 bytes). A plugin built with that header (the SDK before the server command
+// wrappers) uses this layout.
+struct NetworkServiceV4 {
+	NetworkServiceV3                         base;
+	D2RL::Network::ObserveServerCommandsFn   observeServerCommands;
+	D2RL::Network::UnobserveServerCommandsFn unobserveServerCommands;
+};
+
+static_assert(sizeof(NetworkServiceV4) == 112);
+static_assert(offsetof(NetworkServiceV4, observeServerCommands) == offsetof(D2RL::NetworkService, observeServerCommands));
+static_assert(offsetof(NetworkServiceV4, unobserveServerCommands) == offsetof(D2RL::NetworkService, unobserveServerCommands));
+
 static auto __cdecl FakeObserve(const D2RL::PluginContext*, const D2RL::Network::ClientCommandObserverRegistration*, D2RL::Network::ClientCommandObserverHandle* handle) noexcept
 	-> D2RL::Network::Result {
 	*handle = 7;
@@ -709,10 +843,30 @@ static auto __cdecl FakeUnwrap(const D2RL::PluginContext*, D2RL::Network::Client
 	return D2RL::Network::Result::Success;
 }
 
+static auto __cdecl FakeObserveServer(const D2RL::PluginContext*, const D2RL::Network::ServerCommandObserverRegistration*, D2RL::Network::ServerCommandObserverHandle* handle) noexcept
+	-> D2RL::Network::Result {
+	*handle = 11;
+	return D2RL::Network::Result::Success;
+}
+
+static auto __cdecl FakeUnobserveServer(const D2RL::PluginContext*, D2RL::Network::ServerCommandObserverHandle) noexcept -> D2RL::Network::Result {
+	return D2RL::Network::Result::Success;
+}
+
+static auto __cdecl FakeWrapServer(const D2RL::PluginContext*, const D2RL::Network::ServerCommandWrapperRegistration*, D2RL::Network::ServerCommandWrapperHandle* handle) noexcept
+	-> D2RL::Network::Result {
+	*handle = 13;
+	return D2RL::Network::Result::Success;
+}
+
+static auto __cdecl FakeUnwrapServer(const D2RL::PluginContext*, D2RL::Network::ServerCommandWrapperHandle) noexcept -> D2RL::Network::Result {
+	return D2RL::Network::Result::Success;
+}
+
 // A plugin built with the new header must check the field end before it calls an
-// observer function. An old D2RLoader publishes a table of 64 bytes. A new one
-// publishes 80 bytes. The check that every existing plugin does,
-// NetworkServiceRequiredSize, must pass for both.
+// function of a later version. An old D2RLoader publishes a table of 64, 80, 96, or
+// 112 bytes. A new one publishes 128 bytes. The check that every existing plugin does,
+// NetworkServiceRequiredSize, must pass for all of them.
 static void TestNetworkServiceGrowth() {
 	D2RL::NetworkService oldLoader {};
 	oldLoader.serviceSize    = sizeof(NetworkServiceV1);
@@ -734,6 +888,38 @@ static void TestNetworkServiceGrowth() {
 	Check(!D2RL::HasNetworkServiceField(&observerLoader, D2RL::NetworkServiceWrapClientCommandFieldEnd), "The 80-byte table has no wrapClientCommand");
 	Check(!D2RL::HasNetworkServiceField(&observerLoader, D2RL::NetworkServiceUnwrapClientCommandFieldEnd), "The 80-byte table has no unwrapClientCommand");
 
+	// A loader with the client command functions and without the server command
+	// observers (96 bytes). A plugin that wants the server command observers must see
+	// that they are missing, and a plugin that was built before them must still work.
+	D2RL::NetworkService clientOnlyLoader {};
+	clientOnlyLoader.serviceSize             = sizeof(NetworkServiceV3);
+	clientOnlyLoader.serviceVersion          = D2RL::NetworkService::AbiVersion;
+	clientOnlyLoader.observeClientCommands   = FakeObserve;
+	clientOnlyLoader.unobserveClientCommands = FakeUnobserve;
+	clientOnlyLoader.wrapClientCommand       = FakeWrap;
+	clientOnlyLoader.unwrapClientCommand     = FakeUnwrap;
+	Check(D2RL::HasNetworkServiceField(&clientOnlyLoader, D2RL::NetworkServiceRequiredSize), "A plugin of SDK 0.3.0 accepts the 96-byte table");
+	Check(D2RL::HasNetworkServiceField(&clientOnlyLoader, D2RL::NetworkServiceUnwrapClientCommandFieldEnd), "The 96-byte table has the client command functions");
+	Check(!D2RL::HasNetworkServiceField(&clientOnlyLoader, D2RL::NetworkServiceObserveServerCommandsFieldEnd), "The 96-byte table has no observeServerCommands");
+	Check(!D2RL::HasNetworkServiceField(&clientOnlyLoader, D2RL::NetworkServiceUnobserveServerCommandsFieldEnd), "The 96-byte table has no unobserveServerCommands");
+
+	// A loader with the server command observers and without the server command wrappers
+	// (112 bytes). A plugin that wants the server command wrappers must see that they
+	// are missing, and a plugin that was built with this header must still work.
+	D2RL::NetworkService serverObserverLoader {};
+	serverObserverLoader.serviceSize             = sizeof(NetworkServiceV4);
+	serverObserverLoader.serviceVersion          = D2RL::NetworkService::AbiVersion;
+	serverObserverLoader.observeClientCommands   = FakeObserve;
+	serverObserverLoader.unobserveClientCommands = FakeUnobserve;
+	serverObserverLoader.wrapClientCommand       = FakeWrap;
+	serverObserverLoader.unwrapClientCommand     = FakeUnwrap;
+	serverObserverLoader.observeServerCommands   = FakeObserveServer;
+	serverObserverLoader.unobserveServerCommands = FakeUnobserveServer;
+	Check(D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceRequiredSize), "A plugin of SDK 0.3.0 accepts the 112-byte table");
+	Check(D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceUnobserveServerCommandsFieldEnd), "The 112-byte table has the server command observer functions");
+	Check(!D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceWrapServerCommandFieldEnd), "The 112-byte table has no wrapServerCommand");
+	Check(!D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceUnwrapServerCommandFieldEnd), "The 112-byte table has no unwrapServerCommand");
+
 	D2RL::NetworkService newLoader {};
 	newLoader.serviceSize             = D2RL::NetworkServiceSize;
 	newLoader.serviceVersion          = D2RL::NetworkService::AbiVersion;
@@ -741,11 +927,31 @@ static void TestNetworkServiceGrowth() {
 	newLoader.unobserveClientCommands = FakeUnobserve;
 	newLoader.wrapClientCommand       = FakeWrap;
 	newLoader.unwrapClientCommand     = FakeUnwrap;
+	newLoader.observeServerCommands   = FakeObserveServer;
+	newLoader.unobserveServerCommands = FakeUnobserveServer;
+	newLoader.wrapServerCommand       = FakeWrapServer;
+	newLoader.unwrapServerCommand     = FakeUnwrapServer;
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceRequiredSize), "A plugin of SDK 0.3.0 accepts the new table");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceObserveClientCommandsFieldEnd), "The new table has observeClientCommands");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnobserveClientCommandsFieldEnd), "The new table has unobserveClientCommands");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceWrapClientCommandFieldEnd), "The new table has wrapClientCommand");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnwrapClientCommandFieldEnd), "The new table has unwrapClientCommand");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceObserveServerCommandsFieldEnd), "The new table has observeServerCommands");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnobserveServerCommandsFieldEnd), "The new table has unobserveServerCommands");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceWrapServerCommandFieldEnd), "The new table has wrapServerCommand");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnwrapServerCommandFieldEnd), "The new table has unwrapServerCommand");
+
+	// Only the first server observer function: a table of 104 bytes has observe but not unobserve.
+	D2RL::NetworkService serverHalfLoader = newLoader;
+	serverHalfLoader.serviceSize          = D2RL::NetworkServiceObserveServerCommandsFieldEnd;
+	Check(D2RL::HasNetworkServiceField(&serverHalfLoader, D2RL::NetworkServiceObserveServerCommandsFieldEnd), "A table of 104 bytes has observeServerCommands");
+	Check(!D2RL::HasNetworkServiceField(&serverHalfLoader, D2RL::NetworkServiceUnobserveServerCommandsFieldEnd), "A table of 104 bytes has no unobserveServerCommands");
+
+	// Only the first server wrapper function: a table of 120 bytes has wrap but not unwrap.
+	D2RL::NetworkService serverWrapOnlyLoader = newLoader;
+	serverWrapOnlyLoader.serviceSize          = D2RL::NetworkServiceWrapServerCommandFieldEnd;
+	Check(D2RL::HasNetworkServiceField(&serverWrapOnlyLoader, D2RL::NetworkServiceWrapServerCommandFieldEnd), "A table of 120 bytes has wrapServerCommand");
+	Check(!D2RL::HasNetworkServiceField(&serverWrapOnlyLoader, D2RL::NetworkServiceUnwrapServerCommandFieldEnd), "A table of 120 bytes has no unwrapServerCommand");
 
 	// Only the first wrapper function: a table of 88 bytes has wrap but not unwrap.
 	D2RL::NetworkService wrapOnlyLoader = newLoader;
@@ -774,6 +980,17 @@ static void TestNetworkServiceGrowth() {
 	D2RL::Network::ClientCommandWrapperHandle       wrapperHandle = D2RL::Network::InvalidClientCommandWrapperHandle;
 	Check(newLoader.wrapClientCommand(nullptr, &wrapperRegistration, &wrapperHandle) == D2RL::Network::Result::Success && wrapperHandle == 9, "The wrap function pointer calls through");
 	Check(newLoader.unwrapClientCommand(nullptr, wrapperHandle) == D2RL::Network::Result::Success, "The unwrap function pointer calls through");
+
+	D2RL::Network::ServerCommandObserverRegistration serverRegistration {};
+	D2RL::Network::ServerCommandObserverHandle       serverHandle = D2RL::Network::InvalidServerCommandObserverHandle;
+	Check(newLoader.observeServerCommands(nullptr, &serverRegistration, &serverHandle) == D2RL::Network::Result::Success && serverHandle == 11, "The server observe function pointer calls through");
+	Check(newLoader.unobserveServerCommands(nullptr, serverHandle) == D2RL::Network::Result::Success, "The server unobserve function pointer calls through");
+
+	D2RL::Network::ServerCommandWrapperRegistration serverWrapperRegistration {};
+	D2RL::Network::ServerCommandWrapperHandle       serverWrapperHandle = D2RL::Network::InvalidServerCommandWrapperHandle;
+	Check(newLoader.wrapServerCommand(nullptr, &serverWrapperRegistration, &serverWrapperHandle) == D2RL::Network::Result::Success && serverWrapperHandle == 13,
+		"The server wrap function pointer calls through");
+	Check(newLoader.unwrapServerCommand(nullptr, serverWrapperHandle) == D2RL::Network::Result::Success, "The server unwrap function pointer calls through");
 }
 
 // A wrapper as a plugin writes it: it calls callNext through the request and
@@ -822,6 +1039,73 @@ static void TestWrapperTypes() {
 	request.structSize = offsetof(ClientCommandRequest, callNext);
 	Check(!HasClientCommandRequestField(&request, ClientCommandRequestRequiredSize), "A short request has no callNextToken field");
 	Check(HasClientCommandRequestField(&request, offsetof(ClientCommandRequest, callNext)), "A short request has the fields before callNext");
+}
+
+// A server command wrapper as a plugin writes it. The fake callNext stands in for
+// D2RLoader: it knows the token of the active layer.
+static auto __cdecl FakeServerCallNext(const D2RL::Network::ServerCommandRequest* request) noexcept -> int64_t {
+	return request->callNextToken == 88 ? 0 : D2RL::Network::ServerCommandCallNextError;
+}
+
+struct ServerWrapperSeen {
+	int64_t  result = -1;
+	uint32_t opcode = 0;
+	uint32_t size   = 0;
+};
+
+static auto __cdecl PassThroughServerWrapper(const D2RL::PluginContext*, const D2RL::Network::ServerCommandRequest* request, void* userData) noexcept -> D2RL::Network::ServerCommandOutcome {
+	auto* seen   = static_cast<ServerWrapperSeen*>(userData);
+	seen->opcode = request->opcode;
+	seen->size   = request->size;
+	seen->result = request->callNext(request);
+	return D2RL::Network::ServerCommandOutcome::PassThrough;
+}
+
+static auto __cdecl VetoServerWrapper(const D2RL::PluginContext*, const D2RL::Network::ServerCommandRequest*, void*) noexcept -> D2RL::Network::ServerCommandOutcome {
+	return D2RL::Network::ServerCommandOutcome::Rejected;
+}
+
+static void TestServerWrapperTypes() {
+	using namespace D2RL::Network;
+
+	const std::array<uint8_t, 8> bytes { 0x2C, 0x00, 0x15, 0x00, 0x00, 0x00, 0x1B, 0x00 };
+	ServerCommandRequest         request {
+		.structSize    = ServerCommandRequestSize,
+		.opcode        = bytes[0],
+		.size          = static_cast<uint32_t>(bytes.size()),
+		.player        = 11,
+		.bytes         = bytes.data(),
+		.callNext      = FakeServerCallNext,
+		.callNextToken = 88,
+	};
+
+	ServerWrapperSeen                      seen;
+	const ServerCommandWrapperRegistration registration {
+		.structSize = ServerCommandWrapperRegistrationSize,
+		.opcode     = D2RL::ServerCommands::PlaySoundOpcode,
+		.callback   = PassThroughServerWrapper,
+		.userData   = &seen,
+	};
+
+	Check(registration.callback(nullptr, &request, registration.userData) == ServerCommandOutcome::PassThrough, "A server wrapper callback returns its outcome through the registration");
+	Check(seen.result == 0 && seen.opcode == 0x2C && seen.size == 8, "callNext of the server request returns the result of the layer below, and the request shows the command");
+	request.callNextToken = 89;
+	(void)registration.callback(nullptr, &request, registration.userData);
+	Check(seen.result == ServerCommandCallNextError, "callNext returns the error value when the layer is not active");
+
+	const ServerCommandWrapperRegistration veto {
+		.structSize = ServerCommandWrapperRegistrationSize,
+		.opcode     = D2RL::ServerCommands::CorrectPathOpcode,
+		.callback   = VetoServerWrapper,
+	};
+	Check(veto.callback(nullptr, &request, nullptr) == ServerCommandOutcome::Rejected, "A server wrapper can return Rejected");
+	Check(veto.userData == nullptr, "A designated initializer leaves userData empty");
+
+	Check(HasServerCommandRequestField(&request, ServerCommandRequestRequiredSize), "A server request of the full size has all fields");
+	Check(!HasServerCommandRequestField(nullptr, ServerCommandRequestRequiredSize), "A null server request has no fields");
+	request.structSize = offsetof(ServerCommandRequest, callNext);
+	Check(!HasServerCommandRequestField(&request, ServerCommandRequestRequiredSize), "A short server request has no callNextToken field");
+	Check(HasServerCommandRequestField(&request, offsetof(ServerCommandRequest, callNext)), "A short server request has the fields before callNext");
 }
 
 static void TestOpcodeMask() {
@@ -883,6 +1167,120 @@ static void TestClientCommandHelpers() {
 	Check(!D2RL::Network::HasClientCommandEventField(&event, D2RL::Network::ClientCommandEventRequiredSize), "A short event has no flags field");
 }
 
+// The flags and the event check helpers of the server command observers.
+static void TestServerCommandHelpers() {
+	using D2RL::Network::ServerCommandFlags;
+	constexpr auto both = ServerCommandFlags::Handled | ServerCommandFlags::Dropped;
+	Check(D2RL::Network::HasServerCommandFlag(both, ServerCommandFlags::Handled), "The server flags hold Handled");
+	Check(D2RL::Network::HasServerCommandFlag(both, ServerCommandFlags::Dropped), "The server flags hold Dropped");
+	Check(!D2RL::Network::HasServerCommandFlag(both, ServerCommandFlags::Ignored), "The server flags do not hold Ignored");
+	Check(!D2RL::Network::HasServerCommandFlag(ServerCommandFlags::None, ServerCommandFlags::Handled), "None holds no server flag");
+
+	D2RL::Network::ServerCommandEvent event {};
+	Check(!D2RL::Network::HasServerCommandEventField(&event, D2RL::Network::ServerCommandEventRequiredSize), "A server event with structSize 0 has no fields");
+	event.structSize = D2RL::Network::ServerCommandEventSize;
+	Check(D2RL::Network::HasServerCommandEventField(&event, D2RL::Network::ServerCommandEventRequiredSize), "A server event of the full size has all fields");
+	Check(!D2RL::Network::HasServerCommandEventField(nullptr, D2RL::Network::ServerCommandEventRequiredSize), "A null server event has no fields");
+	event.structSize = 28;
+	Check(!D2RL::Network::HasServerCommandEventField(&event, D2RL::Network::ServerCommandEventRequiredSize), "A short server event has no flags field");
+	Check(D2RL::Network::HasServerCommandEventField(&event, offsetof(D2RL::Network::ServerCommandEvent, flags)), "A short server event has the fields before flags");
+}
+
+// The mask names of ServerCommands work on the same mask as the client command
+// observers, and AllGameOpcodes holds the opcodes 0x00 to 0xAE and no other.
+static void TestServerOpcodeMask() {
+	using namespace D2RL::ServerCommands;
+
+	uint32_t         total = 0;
+	const OpcodeMask all   = AllGameOpcodes();
+	for (uint32_t opcode = 0; opcode < D2RL::ClientCommands::OpcodeCount; ++opcode) {
+		const bool has  = HasOpcode(all, static_cast<uint8_t>(opcode));
+		total          += has ? 1U : 0U;
+		Check(has == (opcode < GameOpcodeCount), "AllGameOpcodes holds exactly the opcodes below 0xAF");
+	}
+	Check(total == GameOpcodeCount, "AllGameOpcodes holds 175 opcodes");
+
+	OpcodeMask mask = MakeOpcodeMask(CorrectPathOpcode, PlaySoundOpcode);
+	Check(HasOpcode(mask, 0x2B) && HasOpcode(mask, 0x2C) && !HasOpcode(mask, 0x2A) && !HasOpcode(mask, 0x2D), "MakeOpcodeMask of ServerCommands holds the given opcodes");
+	ClearOpcode(&mask, CorrectPathOpcode);
+	SetOpcode(&mask, 0x00);
+	Check(!HasOpcode(mask, 0x2B) && HasOpcode(mask, 0x2C) && HasOpcode(mask, 0x00), "SetOpcode and ClearOpcode of ServerCommands change one bit");
+}
+
+// An observer as a plugin writes it. It copies the event and the bytes.
+struct ServerSeen {
+	uint32_t                          calls = 0;
+	std::array<uint8_t, 8>            bytes {};
+	D2RL::Network::ServerCommandFlags flags = D2RL::Network::ServerCommandFlags::None;
+	D2RL::Network::ServerCommandOwner owner = D2RL::Network::ServerCommandOwner::Native;
+	uint32_t                          size  = 0;
+};
+
+static void __cdecl SeeServerCommand(const D2RL::PluginContext*, const D2RL::Network::ServerCommandEvent* event, void* userData) noexcept {
+	if (!D2RL::Network::HasServerCommandEventField(event, D2RL::Network::ServerCommandEventRequiredSize)) return;
+
+	auto* seen = static_cast<ServerSeen*>(userData);
+	++seen->calls;
+	seen->size  = event->size;
+	seen->flags = event->flags;
+	seen->owner = event->owner;
+	std::memcpy(seen->bytes.data(), event->bytes, std::min<size_t>(event->size, seen->bytes.size()));
+}
+
+static void TestServerObserverCallback() {
+	using namespace D2RL::Network;
+
+	const std::array<uint8_t, 8> bytes { 0x2C, 0x00, 0x15, 0x00, 0x00, 0x00, 0x1B, 0x00 };
+	const ServerCommandEvent     event {
+		.structSize = ServerCommandEventSize,
+		.opcode     = bytes[0],
+		.size       = static_cast<uint32_t>(bytes.size()),
+		.bytes      = bytes.data(),
+		.owner      = ServerCommandOwner::Native,
+		.flags      = ServerCommandFlags::Handled,
+	};
+
+	ServerSeen                              seen;
+	const ServerCommandObserverRegistration registration {
+		.structSize = ServerCommandObserverRegistrationSize,
+		.opcodes    = D2RL::ServerCommands::MakeOpcodeMask(D2RL::ServerCommands::PlaySoundOpcode),
+		.callback   = SeeServerCommand,
+		.userData   = &seen,
+	};
+	registration.callback(nullptr, &event, registration.userData);
+	Check(seen.calls == 1 && seen.size == 8 && seen.bytes == bytes, "A server observer callback gets the event and the bytes through the registration");
+	Check(seen.owner == ServerCommandOwner::Native && HasServerCommandFlag(seen.flags, ServerCommandFlags::Handled), "A server observer callback gets the owner and the flags");
+	Check(registration.flags == 0, "A designated initializer leaves the registration flags at 0");
+}
+
+// The documented examples of server_commands.h, decoded from raw bytes.
+static void TestServerCommandLayouts() {
+	using namespace D2RL::ServerCommands;
+
+	// A path of 3 points: the start is tile 100,200, and the points follow.
+	std::array<uint8_t, 206> pathBytes {};
+	pathBytes[0]  = 0x2B;
+	pathBytes[1]  = 100;  // start.x
+	pathBytes[3]  = 200;  // start.y
+	pathBytes[5]  = 3;    // pointCount
+	pathBytes[6]  = 101;  // points[0].x
+	pathBytes[8]  = 201;  // points[0].y
+	pathBytes[14] = 0x02; // points[2].x = 0x0102
+	pathBytes[15] = 0x01;
+	pathBytes[16] = 0x04; // points[2].y = 0x0304
+	pathBytes[17] = 0x03;
+	CorrectPathCommand path {};
+	std::memcpy(&path, pathBytes.data(), sizeof(path));
+	Check(path.opcode == CorrectPathOpcode && path.start.x == 100 && path.start.y == 200 && path.pointCount == 3, "CorrectPathCommand decodes the start and the count");
+	Check(path.points[0].x == 101 && path.points[0].y == 201 && path.points[2].x == 0x0102 && path.points[2].y == 0x0304, "CorrectPathCommand decodes the points");
+
+	// A sound of a player: unit type 0, unit ID 0x15, sound ID 27.
+	const std::array<uint8_t, 8> soundBytes { 0x2C, 0x00, 0x15, 0x00, 0x00, 0x00, 0x1B, 0x00 };
+	PlaySoundCommand             sound {};
+	std::memcpy(&sound, soundBytes.data(), sizeof(sound));
+	Check(sound.opcode == PlaySoundOpcode && sound.unitType == 0 && sound.unitId == 0x15 && sound.soundId == 27, "PlaySoundCommand decodes the documented example");
+}
+
 // The documented examples of client_commands.h, decoded from raw bytes.
 static void TestClientCommandLayouts() {
 	using namespace D2RL::ClientCommands;
@@ -920,9 +1318,14 @@ static void TestClientCommandLayouts() {
 auto main() -> int {
 	TestNetworkServiceGrowth();
 	TestWrapperTypes();
+	TestServerWrapperTypes();
 	TestOpcodeMask();
 	TestClientCommandHelpers();
 	TestClientCommandLayouts();
+	TestServerCommandHelpers();
+	TestServerOpcodeMask();
+	TestServerObserverCallback();
+	TestServerCommandLayouts();
 	TestService<D2RL::CustomTableService>(3);
 	TestService<D2RL::DataTableService>(8);
 	TestService<D2RL::DiagnosticsService>(10);
