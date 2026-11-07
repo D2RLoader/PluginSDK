@@ -38,6 +38,7 @@ enum class Result : uint32_t {
 	NetworkError     = 10,
 	TlsError         = 11,
 	ResponseTooLarge = 12,
+	BudgetExhausted  = 13,
 };
 
 enum class Method : uint32_t {
