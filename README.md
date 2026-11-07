@@ -1529,11 +1529,13 @@ already running keeps its list of layers, except for a layer that was removed:
 D2RLoader does not call a removed layer again. A new wrapper starts with the next
 command.
 
-**Commands that the host retries.** The host handler of the opcodes `0x13`, `0x40`,
-`0x41`, and `0x4B` can ask the host to retry the command later (the result 4). The
-chain then runs again for each retry, so your wrapper can see the same command more
-than once. Return `PassThrough` to keep the retry result. If you return `Done` or
-`Rejected`, the host does not retry.
+**Commands that the host retries.** The host handler of some commands can ask the
+host to retry the command later (the result 4). Examples are the move commands, the
+skill commands that start on a unit, and the pick-up command. A list of exact opcodes
+would be easy to get wrong, so treat every command as one that the host may retry.
+The chain then runs again for each retry, so your wrapper can see the same command
+more than once. Return `PassThrough` to keep the retry result. If you return `Done`
+or `Rejected`, the host does not retry.
 
 **Only the host.** Only the host sees client commands. In a game that you join as a
 client, the callback gets no call. A local game has its host in the same process,
@@ -1630,8 +1632,9 @@ is a complete plugin.
   (the handler ran), `Dropped` (a D2RLoader handler refused the command with a check
   of its own, for example a path correction with more than 50 points, or a plugin
   wrapper stopped the command), and `Ignored` (D2RLoader did not run a handler,
-  because the size of the command does not fit its opcode. The game ignores such a
-  command.)
+  because the size of the command does not fit its opcode, or because a unit update
+  names a unit type of 6 or more or is shorter than the bytes that the game reads to
+  find the unit. The game ignores such a command.)
 - **`owner` says who owns the handler**: `Native` (the game) or `D2RLoader`. A command
   for which the game has only an empty function also has the owner `Native`. The owner
   is `Plugin` when at least one plugin wrapper ran for the command (see "Server Command
@@ -1864,8 +1867,8 @@ handled like `PassThrough`. A plugin cannot return a raw number.
 counted the command. The `owner` of the event is `Plugin` when at least one wrapper
 ran. D2RLoader sets the flag `Dropped` when a wrapper returns `Rejected` without
 `callNext`, or when a D2RLoader handler drops the command. A command that the
-client ignores (a wrong size) does not reach the wrappers. Its event has the flag
-`Ignored`.
+client ignores (a wrong size, or a unit update that the game cannot look up safely)
+does not reach the wrappers. Its event has the flag `Ignored`.
 
 **The log.** When you add or remove a wrapper, D2RLoader writes one Info line
 with the chain of that opcode. For example:

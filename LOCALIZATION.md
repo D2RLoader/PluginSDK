@@ -149,9 +149,19 @@ the game's two-byte references automatically when those tables load. These
 temporary numbers are internal; do not save them or use them in JSON.
 
 Key-based strings can exceed 65,535. Game table fields still have a finite pool
-of two-byte references shared by all packages. Original game IDs reserve their
-slots, and only custom strings used by tables consume additional slots. A full
-pool produces an error instead of wrapping or replacing another string.
+of two-byte references shared by all packages. Original game IDs keep their own
+slots, and every other loaded string takes one of the remaining slots. The
+loader sorts the keys of all loaded packages and gives them their slots in that
+order, so the same set of packages always produces the same numbers. If the keys
+do not fit the free slots, the strings do not load, and the log gives the number
+of keys and the number of slots that original game IDs hold.
+
+A plugin can still register or close a string file after the game read its
+tables. Those keys work for every key-based lookup. But a reference already sits
+in a table row, and the game does not read that row again, so the loader gives
+no new reference after that point. A table that needs a reference for such a key
+reports an error that names the key. Reloading the data tables clears the rows
+and lets the loader number the current keys again.
 
 The offline compiler checks your local definitions. It preserves references to
 other packages for validation when D2RLoader has the complete set of packages.

@@ -360,9 +360,11 @@ enum class ServerCommandFlags : uint32_t {
 	// Rejected and did not call callNext) has this flag too. Then `owner` is Plugin.
 	Dropped = 2,
 	// D2RLoader did not run a handler. This happens when the size of the command does
-	// not fit its opcode. The game then ignores the whole command: it does not queue
-	// it for a unit either. The same flag is used for an opcode that has no handler
-	// (the game has no such opcode today).
+	// not fit its opcode. It also happens for a unit update (for example 0x0C to
+	// 0x10) that the game cannot look up safely: its unit type is 6 or more, or the
+	// command is shorter than the bytes that the lookup reads. The game then ignores
+	// the whole command: it does not queue it for a unit either. The same flag is
+	// used for an opcode that has no handler (the game has no such opcode today).
 	Ignored = 4,
 };
 
@@ -696,10 +698,10 @@ using UnobserveClientCommandsFn = Result(__cdecl*)(const PluginContext* context,
 // commands of the local player.
 //
 // The chain runs again for a command that the host retries. The host retries a
-// command when its handler returns the result 4. This happens for the opcodes
-// 0x13, 0x40, 0x41, and 0x4B. Your wrapper then sees the same command more than
-// once, so it must not count the command twice. Return PassThrough to keep the
-// result 4.
+// command when its handler returns the result 4. This happens for some move, skill,
+// and item commands. Treat every command as one that the host may retry. Your
+// wrapper then sees the same command more than once, so it must not count the
+// command twice. Return PassThrough to keep the result 4.
 //
 // Returns Success and writes the handle. Returns InvalidArgument for a null
 // pointer, a small structSize, an opcode without a handler, or a null callback.
