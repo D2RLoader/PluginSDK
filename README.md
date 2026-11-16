@@ -805,6 +805,10 @@ purchase rolls. Inferior previews are unsupported. Crafted and superior previews
 need explicit modifiers because the preview does not choose a crafting recipe
 or a QualityItems row.
 
+D2RLoader 1.3.1 supports one custom player page without saved plugin ownership.
+The `logicalId` field already exists in 1.3.1 for registration and network routing.
+D2RLoader 1.4.0 adds multiple pages and saved plugin ownership in extended saves.
+
 Retail saves allow one custom player page. If another plugin registers a page,
 registration returns `Conflict` and the loader shows an error notification.
 Retail saves do not record which plugin owns that page. If a different plugin
@@ -868,15 +872,17 @@ both pages can register. Call `configurePlayerPageItemPolicy` for each handle
 before items can enter either page. Unregister both handles when the plugin
 unloads.
 
-The loader uses the plugin scope, plugin ID, and `logicalId` to identify a page
-in an extended save. Keep these values stable between plugin releases. Page
-numbers can change when plugins load in a different order. If an offline
-character has items from a missing page plugin, the loader first copies the
-original character save into the `Recovery` folder under `D2RLoader Backups`.
+The loader uses the plugin ID and `logicalId` to identify a page in an extended
+save. Keep both values stable between plugin releases. Installation scope is
+not part of this identity. Moving the same plugin between global and mod folders
+preserves its saved page ownership. Page numbers can change when plugins load
+in a different order. If an offline character has items from a missing page
+plugin, the loader first copies the original character save into the `Recovery`
+folder under `D2RLoader Backups`.
 The character then loads without those items and shows a warning. If the copy
 fails, the load stops. Other item placement errors also stop the load.
 
-This change uses extended character version `0x44520006` and item version `6`.
+D2RLoader 1.4.0 uses extended character version `0x44520006` and item version `6`.
 Earlier extended saves (`0x44520005`, item version `5`) still load. They use
 the new format after the next save. Older custom-page items do not identify
 their plugin. If a character has these items, keep only its original custom
