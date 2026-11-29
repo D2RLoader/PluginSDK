@@ -41,6 +41,11 @@ d2rlplugin_add_sample(D2RLHelloConsolePlugin "d2rl-hello-console"
 	hello-console/hello_console_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLChatCommandSamplePlugin "d2rl-chat-command-sample"
+	chat-command/chat_command_sample_plugin.cpp
+	chat-command/chat_command_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLDataTablesSamplePlugin "d2rl-data-tables-sample"
 	data-tables/data_tables_sample_plugin.cpp
 	data-tables/data_tables_sample_plugin.rc

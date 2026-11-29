@@ -429,6 +429,26 @@ D2RLoader owns service tables. Do not change or free them. Pass your
 the plugin unloads so you can remove registrations, but you cannot add new live
 state after unloading begins.
 
+### In-game Chat Commands
+
+On D2RLoader 1.4.0, a client plugin can query `ChatCommandService` to add a
+command to the game's chat input. Register `"mymod"` without the slash.
+`/mymod status` and `/MYMOD status` both call the plugin with `"status"`.
+The callback can call `reply` to display text only in the typing player's chat.
+Use `MaxNameBytes` and `MaxReplyBytes` from `D2RL::ChatCommands` for the limits.
+
+The native chat list suggests plugin commands as you type. Press Tab to accept
+the selected suggestion, or the only suggestion if it is a plugin command.
+Native commands keep priority. Plugin commands do not appear in `/help`.
+The service is unavailable in headless processes.
+
+D2RLoader removes registrations when the plugin unloads or fails to load.
+Use `unregisterCommand` to stop a command earlier. The loader allows an
+invocation already in progress to finish. Keep its user data alive until it
+returns.
+
+See the [chat command sample](examples/chat-command/chat_command_sample_plugin.cpp).
+
 ### Communication Between Plugins
 
 `PluginCommunicationService` lets one plugin offer a small function table to
