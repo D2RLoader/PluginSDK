@@ -18,6 +18,13 @@ inline constexpr WidgetHandle InvalidHandle = 0;
 // Widget handles are plugin-owned paths, not native pointers. D2RLoader resolves
 // the path on every call, so the same handle survives closing and reopening the
 // panel.
+// Each different path takes one handle, and a second lookup of the same path
+// returns the same handle. For example, a panel, a row in it, and a label in
+// that row take three handles. A plugin can hold 16,384 handles at one time
+// (256 before D2RLoader 1.4.0). At the limit, findPanel and findWidget
+// return Unavailable for a new path. Give a handle back with releaseHandle
+// when the plugin does not need it any more. D2RLoader releases all handles of
+// a plugin when the plugin unloads.
 
 enum class Result : uint32_t {
 	Success         = 0,
@@ -99,6 +106,7 @@ using GetSliderValueFn           = Result(__cdecl*)(const PluginContext* context
 using SetSliderValueFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t value) noexcept;
 using SetWidgetEventMessageFn    = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, EventKind event, const char* target, const char* command) noexcept;
 using GetWidgetScreenRectFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, ScreenRect* rect) noexcept;
+using ReleaseHandleFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
 
 // Every widget call must run on the UI thread, normally through
 // ThreadService::runOnUiThread. findWidget searches below its parent handle.
@@ -143,6 +151,11 @@ using GetWidgetScreenRectFn      = Result(__cdecl*)(const PluginContext* context
 // dropdown change to a target and command. Call it after each panel open.
 // Use nonempty names of at most 127 bytes. For these events, omit the matching
 // message field from the layout and read the resulting UiMessageEvent.
+// releaseHandle gives one handle back and does not change the widget. After the
+// call, the handle returns StaleHandle, and its value is never used again. A
+// later lookup of the same path returns a new handle. Handles that the plugin
+// found through the released handle continue to work. For example, release the
+// handles of list rows that the plugin removed from a layout.
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<Rect> && std::is_trivially_copyable_v<Rect>);
@@ -188,6 +201,7 @@ struct WidgetService {
 	Widgets::SetSliderValueFn           setSliderValue;
 	Widgets::SetWidgetEventMessageFn    setWidgetEventMessage;
 	Widgets::GetWidgetScreenRectFn      getWidgetScreenRect;
+	Widgets::ReleaseHandleFn            releaseHandle;
 };
 
 inline constexpr uint32_t WidgetServiceSize                             = static_cast<uint32_t>(sizeof(WidgetService));
@@ -210,6 +224,7 @@ inline constexpr uint32_t WidgetServiceGetSliderValueFieldEnd           = static
 inline constexpr uint32_t WidgetServiceSetSliderValueFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setSliderValue) + sizeof(Widgets::SetSliderValueFn));
 inline constexpr uint32_t WidgetServiceSetWidgetEventMessageFieldEnd    = static_cast<uint32_t>(offsetof(WidgetService, setWidgetEventMessage) + sizeof(Widgets::SetWidgetEventMessageFn));
 inline constexpr uint32_t WidgetServiceGetWidgetScreenRectFieldEnd      = static_cast<uint32_t>(offsetof(WidgetService, getWidgetScreenRect) + sizeof(Widgets::GetWidgetScreenRectFn));
+inline constexpr uint32_t WidgetServiceReleaseHandleFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, releaseHandle) + sizeof(Widgets::ReleaseHandleFn));
 
 inline auto HasWidgetServiceField(const WidgetService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == WidgetService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -223,6 +238,7 @@ static_assert(offsetof(WidgetService, setImageSprite) == 80);
 static_assert(offsetof(WidgetService, getDropdownSelection) == 88);
 static_assert(offsetof(WidgetService, setDropdownUpdateMessage) == 96);
 static_assert(offsetof(WidgetService, getWidgetScreenRect) == 200);
-static_assert(sizeof(WidgetService) == 208);
+static_assert(offsetof(WidgetService, releaseHandle) == 208);
+static_assert(sizeof(WidgetService) == 216);
 
 }

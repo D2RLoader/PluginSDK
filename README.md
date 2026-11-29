@@ -2208,6 +2208,21 @@ with a null or small output buffer to get `BufferTooSmall` and the required UTF-
 byte count. The count includes the trailing null byte. Call it again with a
 large enough buffer. Like the other widget calls, it must run on the UI thread.
 
+Each different path takes one handle. For example, a panel, a row in it, and a
+label in that row take three handles. A second lookup of the same path returns
+the same handle, so a plugin can look up a widget again at any time. A plugin
+can hold 16,384 handles at one time (256 before D2RLoader 1.4.0). At the
+limit, `findPanel` and `findWidget` return `Unavailable` for a new path.
+
+`releaseHandle` gives one handle back when the plugin does not need it any
+more. It does not change the widget. After the call, the handle returns
+`StaleHandle`, and a later lookup of the same path returns a new handle.
+Handles that the plugin found through the released handle continue to work.
+For example, release the handles of list rows that the plugin does not show
+any more. Check `WidgetServiceReleaseHandleFieldEnd` with
+`HasWidgetServiceField` before calling this optional function. D2RLoader
+releases all handles of a plugin when the plugin unloads.
+
 `setText` changes a text label and accepts up to 4,095 UTF-8 bytes.
 `getText` reads a label. `setInputText` writes an input box and sends its text
 change message. It accepts up to 4,095 UTF-8 bytes and checks the box's length
