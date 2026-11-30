@@ -449,6 +449,53 @@ returns.
 
 See the [chat command sample](examples/chat-command/chat_command_sample_plugin.cpp).
 
+### Combat Rules
+
+On D2RLoader 1.4.0, a plugin can query `CombatService` to change two combat
+rules. The listeners run where the game logic runs: in a single-player game, in
+the host of a multiplayer game, and in the headless server. A multiplayer
+client that does not host the game does not run them.
+
+- A Crushing Blow listener receives each Crushing Blow proc. This covers the
+  Crushing Blow item stat, Mirrored Blades, and native callers of the shared
+  Crushing Blow function. The event has the attacker, the target, the final
+  divisor, the target's life, its physical resistance, and the life that the
+  retail rule removes (`nativeDamage`). Set `damage` to the life to remove.
+  Life uses the game's 8.8 fixed-point format, so 256 is one hit point. Zero
+  cancels the proc. D2RLoader writes the life, marks a kill, and shows the
+  proc overlay.
+- A timed state listener receives each timed state, for example Open Wounds
+  (state 62), Slow from items (state 24), curses, and skill states. Set
+  `stateId` in the listener to one state, or to `AnyState`. The listener runs
+  after the curse resistance checks. It can change `value` and `duration`
+  (in frames, 25 frames are one second) and select an `action`:
+  - `Native` keeps the retail rule. The same skill and level refresh the
+    duration and keep the state, a lower level is rejected, and anything else
+    replaces the state. A refresh also writes a changed `value`.
+  - `Reject` does not apply the state.
+  - `UpdateExisting` writes `value` and `duration` into the existing state.
+    A zero `duration` keeps the existing expiry. `existingValue` and
+    `existingFramesLeft` describe that state.
+  - `ReplaceExisting` removes the existing state and creates a new one.
+
+Listeners run on the game thread, highest `priority` first, then in
+registration order. Each listener sees the changes of the listeners before
+it. A listener that sets nonzero Crushing Blow damage to zero, or selects
+`Reject`, stops the chain. If a listener
+faults, D2RLoader ignores its changes and logs the fault. The `game` and unit
+pointers in an event are valid only during the callback. D2RLoader removes
+the listeners when the plugin unloads.
+
+This listener limits Crushing Blow on players to 50 life:
+
+```cpp
+static void __cdecl Limit(const D2RL::PluginContext*, D2RL::Combat::CrushingBlowEvent* event, void*) noexcept {
+	if (event->target.type == D2RL::Lifecycle::UnitType::Player && event->damage > 50 * 256) event->damage = 50 * 256;
+}
+```
+
+See the [combat sample](examples/combat/combat_sample_plugin.cpp).
+
 ### Communication Between Plugins
 
 `PluginCommunicationService` lets one plugin offer a small function table to

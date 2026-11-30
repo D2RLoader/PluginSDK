@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/chat_commands.h>
+#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/client_commands.h>
 #include <D2RLPlugin/console.h>
 #include <D2RLPlugin/context.h>

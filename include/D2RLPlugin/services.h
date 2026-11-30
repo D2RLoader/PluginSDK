@@ -31,6 +31,7 @@ enum class ServiceId : uint32_t {
 	Overlay             = 20,
 	PluginCommunication = 21,
 	ChatCommand         = 22,
+	Combat              = 23,
 };
 
 enum class ServiceQueryResult : uint32_t {

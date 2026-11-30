@@ -1329,6 +1329,7 @@ auto main() -> int {
 	TestServerObserverCallback();
 	TestServerCommandLayouts();
 	TestService<D2RL::ChatCommandService>(22);
+	TestService<D2RL::CombatService>(23);
 	TestService<D2RL::CustomTableService>(3);
 	TestService<D2RL::DataTableService>(8);
 	TestService<D2RL::DiagnosticsService>(10);
