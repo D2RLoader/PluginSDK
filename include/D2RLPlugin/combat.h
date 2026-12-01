@@ -275,6 +275,39 @@ struct SkillCostEvent {
 	uint32_t                reserved;
 };
 
+enum class DamageType : uint32_t {
+	Physical  = 0,
+	Fire      = 1,
+	Lightning = 2,
+	Cold      = 3,
+	Magic     = 4,
+	Poison    = 5,
+};
+
+// One damage type of a hit, after the game applied resistance and absorb for
+// that type, and before it adds all types into the total damage of the hit.
+// D2RLoader sends one event for each type that has damage above zero before
+// resistance, so a listener also sees a hit on an immune target. Amounts use
+// the game's 8.8 fixed-point format: 256 is one point of life. baseDamage is
+// the amount before resistance. Set damage to the amount that the game uses
+// for this type. A negative value counts as zero. attacker is the unit that
+// deals the hit: for a missile hit, it is the missile. When the game gives no
+// attacker, attacker.type is Invalid and attackerUnit is null. Poison is the
+// poison damage of the hit, which the game then applies over time.
+struct DamageEvent {
+	uint32_t                structSize;
+	uint32_t                flags;
+	DamageType              type;
+	uint32_t                reserved;
+	Lifecycle::UnitIdentity attacker;
+	Lifecycle::UnitIdentity target;
+	void*                   game;
+	void*                   attackerUnit;
+	void*                   targetUnit;
+	int32_t                 baseDamage;
+	int32_t                 damage;
+};
+
 // Listeners run on the game server thread inside the effect, highest priority
 // first, then in registration order. Each listener sees the changes of the
 // listeners before it. The native pointers are D2R Game and Unit objects that
@@ -287,6 +320,7 @@ using ItemEffectCallback      = void(__cdecl*)(const PluginContext* context, Ite
 using ProcCastCallback        = void(__cdecl*)(const PluginContext* context, ProcCastEvent* event, void* userData) noexcept;
 using ReflectedDamageCallback = void(__cdecl*)(const PluginContext* context, ReflectedDamageEvent* event, void* userData) noexcept;
 using SkillCostCallback       = void(__cdecl*)(const PluginContext* context, SkillCostEvent* event, void* userData) noexcept;
+using DamageCallback          = void(__cdecl*)(const PluginContext* context, DamageEvent* event, void* userData) noexcept;
 
 struct CrushingBlowListener {
 	uint32_t             structSize;
@@ -349,6 +383,15 @@ struct SkillCostListener {
 	void*             userData;
 };
 
+struct DamageListener {
+	uint32_t       structSize;
+	uint32_t       flags;
+	int32_t        priority;
+	uint32_t       reserved;
+	DamageCallback callback;
+	void*          userData;
+};
+
 // Set flags and reserved fields to zero. Registrations made during load start
 // after load succeeds. D2RLoader removes every listener when its owner plugin
 // unloads. A listener may unregister itself from its callback.
@@ -358,6 +401,7 @@ using RegisterItemEffectListenerFn      = Result(__cdecl*)(const PluginContext* 
 using RegisterProcCastListenerFn        = Result(__cdecl*)(const PluginContext* context, const ProcCastListener* listener, ListenerHandle* handle) noexcept;
 using RegisterReflectedDamageListenerFn = Result(__cdecl*)(const PluginContext* context, const ReflectedDamageListener* listener, ListenerHandle* handle) noexcept;
 using RegisterSkillCostListenerFn       = Result(__cdecl*)(const PluginContext* context, const SkillCostListener* listener, ListenerHandle* handle) noexcept;
+using RegisterDamageListenerFn          = Result(__cdecl*)(const PluginContext* context, const DamageListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterListenerFn              = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 inline constexpr uint32_t CrushingBlowEventSize               = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
@@ -366,6 +410,7 @@ inline constexpr uint32_t ItemEffectEventSize                 = static_cast<uint
 inline constexpr uint32_t ProcCastEventSize                   = static_cast<uint32_t>(sizeof(ProcCastEvent));
 inline constexpr uint32_t ReflectedDamageEventSize            = static_cast<uint32_t>(sizeof(ReflectedDamageEvent));
 inline constexpr uint32_t SkillCostEventSize                  = static_cast<uint32_t>(sizeof(SkillCostEvent));
+inline constexpr uint32_t DamageEventSize                     = static_cast<uint32_t>(sizeof(DamageEvent));
 inline constexpr uint32_t CrushingBlowListenerSize            = static_cast<uint32_t>(sizeof(CrushingBlowListener));
 inline constexpr uint32_t CrushingBlowListenerRequiredSize    = CrushingBlowListenerSize;
 inline constexpr uint32_t TimedStateListenerSize              = static_cast<uint32_t>(sizeof(TimedStateListener));
@@ -378,6 +423,8 @@ inline constexpr uint32_t ReflectedDamageListenerSize         = static_cast<uint
 inline constexpr uint32_t ReflectedDamageListenerRequiredSize = ReflectedDamageListenerSize;
 inline constexpr uint32_t SkillCostListenerSize               = static_cast<uint32_t>(sizeof(SkillCostListener));
 inline constexpr uint32_t SkillCostListenerRequiredSize       = SkillCostListenerSize;
+inline constexpr uint32_t DamageListenerSize                  = static_cast<uint32_t>(sizeof(DamageListener));
+inline constexpr uint32_t DamageListenerRequiredSize          = DamageListenerSize;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Origin) == sizeof(uint32_t));
@@ -387,18 +434,21 @@ static_assert(sizeof(ProcAction) == sizeof(uint32_t));
 static_assert(sizeof(ProcResult) == sizeof(uint32_t));
 static_assert(sizeof(SkillCostPhase) == sizeof(uint32_t));
 static_assert(sizeof(SkillCostAction) == sizeof(uint32_t));
+static_assert(sizeof(DamageType) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<CrushingBlowEvent> && std::is_trivially_copyable_v<CrushingBlowEvent>);
 static_assert(std::is_standard_layout_v<TimedStateEvent> && std::is_trivially_copyable_v<TimedStateEvent>);
 static_assert(std::is_standard_layout_v<ItemEffectEvent> && std::is_trivially_copyable_v<ItemEffectEvent>);
 static_assert(std::is_standard_layout_v<ProcCastEvent> && std::is_trivially_copyable_v<ProcCastEvent>);
 static_assert(std::is_standard_layout_v<ReflectedDamageEvent> && std::is_trivially_copyable_v<ReflectedDamageEvent>);
 static_assert(std::is_standard_layout_v<SkillCostEvent> && std::is_trivially_copyable_v<SkillCostEvent>);
+static_assert(std::is_standard_layout_v<DamageEvent> && std::is_trivially_copyable_v<DamageEvent>);
 static_assert(std::is_standard_layout_v<CrushingBlowListener> && std::is_trivially_copyable_v<CrushingBlowListener>);
 static_assert(std::is_standard_layout_v<TimedStateListener> && std::is_trivially_copyable_v<TimedStateListener>);
 static_assert(std::is_standard_layout_v<ItemEffectListener> && std::is_trivially_copyable_v<ItemEffectListener>);
 static_assert(std::is_standard_layout_v<ProcCastListener> && std::is_trivially_copyable_v<ProcCastListener>);
 static_assert(std::is_standard_layout_v<ReflectedDamageListener> && std::is_trivially_copyable_v<ReflectedDamageListener>);
 static_assert(std::is_standard_layout_v<SkillCostListener> && std::is_trivially_copyable_v<SkillCostListener>);
+static_assert(std::is_standard_layout_v<DamageListener> && std::is_trivially_copyable_v<DamageListener>);
 static_assert(sizeof(CrushingBlowEvent) == 96);
 static_assert(offsetof(CrushingBlowEvent, game) == 48);
 static_assert(offsetof(CrushingBlowEvent, damage) == 88);
@@ -423,12 +473,18 @@ static_assert(sizeof(SkillCostEvent) == 72);
 static_assert(offsetof(SkillCostEvent, game) == 32);
 static_assert(offsetof(SkillCostEvent, cost) == 52);
 static_assert(offsetof(SkillCostEvent, action) == 64);
+static_assert(sizeof(DamageEvent) == 80);
+static_assert(offsetof(DamageEvent, type) == 8);
+static_assert(offsetof(DamageEvent, game) == 48);
+static_assert(offsetof(DamageEvent, baseDamage) == 72);
+static_assert(offsetof(DamageEvent, damage) == 76);
 static_assert(sizeof(CrushingBlowListener) == 32);
 static_assert(sizeof(TimedStateListener) == 32);
 static_assert(sizeof(ItemEffectListener) == 32);
 static_assert(sizeof(ProcCastListener) == 32);
 static_assert(sizeof(ReflectedDamageListener) == 32);
 static_assert(sizeof(SkillCostListener) == 32);
+static_assert(sizeof(DamageListener) == 32);
 
 }
 
@@ -447,6 +503,7 @@ struct CombatService {
 	Combat::RegisterProcCastListenerFn        registerProcCastListener;
 	Combat::RegisterReflectedDamageListenerFn registerReflectedDamageListener;
 	Combat::RegisterSkillCostListenerFn       registerSkillCostListener;
+	Combat::RegisterDamageListenerFn          registerDamageListener;
 };
 
 inline constexpr uint32_t CombatServiceSize         = static_cast<uint32_t>(sizeof(CombatService));
@@ -457,6 +514,6 @@ inline auto HasCombatServiceField(const CombatService* service, uint32_t fieldEn
 }
 
 static_assert(std::is_standard_layout_v<CombatService> && std::is_trivially_copyable_v<CombatService>);
-static_assert(sizeof(CombatService) == 64);
+static_assert(sizeof(CombatService) == 72);
 
 }

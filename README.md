@@ -524,6 +524,14 @@ that does not host the game does not run them.
   item skills send no event. The client checks the cost for its skill display
   with its own code, so a plugin that moves a cost from mana to life must also
   handle that display.
+- A damage listener receives each damage type of a hit (physical, fire,
+  lightning, cold, magic, and poison) after the game applied resistance and
+  absorb, and before the game adds the types into the total damage of the
+  hit. A type sends an event only when it has damage above zero before
+  resistance, so a listener also sees a hit on an immune target. `baseDamage`
+  is the amount before resistance. Set `damage` (8.8 fixed point) to the
+  amount that the game uses for this type. A negative value counts as zero.
+  For a missile hit, `attacker` is the missile.
 
 Listeners run on the game thread, highest `priority` first, then in
 registration order. Each listener sees the changes of the listeners before
