@@ -347,8 +347,10 @@ static D2RL::Encounters::Result __cdecl DecideAura(const D2RL::PluginContext*, c
 - Use `skillId = -1` for no aura. Otherwise use a Skills.txt row and a level from
   1 to 99. If one aura is not valid, or the callback returns another result, the
   monster keeps `nativeAuras`.
-- With `aura_enchanted_selection = "3.1"`, the original game code gives the
-  auras, and the callback does not run. The default is `"3.2"`.
+- The callback runs with both values of `aura_enchanted_selection`. With
+  `"3.1"`, `nativeAuras` holds the auras of the 3.1 rule, and `flags` never has
+  `AuraRequestBound`, because 3.1 has no special auras for a bound demon. The
+  default is `"3.2"`.
 
 ### Prime evil threat
 
