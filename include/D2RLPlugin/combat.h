@@ -28,13 +28,16 @@ enum class Result : uint32_t {
 };
 
 // The game path that started the effect. Native is a call from D2R code, for
-// example a skill or a curse.
+// example a skill or a curse. Burn and Poison are the fire and poison damage
+// over time of every attack, skill, and item.
 enum class Origin : uint32_t {
 	Native           = 0,
 	ItemCrushingBlow = 1,
 	MirroredBlades   = 2,
 	ItemOpenWounds   = 3,
 	ItemSlow         = 4,
+	Burn             = 5,
+	Poison           = 6,
 };
 
 // Life values use the game's 8.8 fixed-point format: 256 is one hit point.
@@ -82,6 +85,14 @@ enum class StateAction : uint32_t {
 // means no expiry. statId is -1 when the state has no stat value. Change value,
 // duration, and action. existingValue is the stat value of the existing state,
 // and existingFramesLeft its remaining frames (zero when it has no expiry).
+//
+// Burn (state 115) and Poison (state 2): value is the damage per frame, as a
+// positive number in the 8.8 life format, and statId is 74. existingValue is
+// the damage of the existing burn or poison. Poison has its skill id and
+// level, burn has 0. The Native action refreshes the existing state only when
+// value is at least existingValue. UpdateExisting also writes a lower damage.
+// A value or duration of zero or less applies nothing, like Reject. With
+// stacking poison, the existing state is the poison of the same source.
 struct TimedStateEvent {
 	uint32_t                structSize;
 	uint32_t                flags;
@@ -104,14 +115,178 @@ struct TimedStateEvent {
 	uint32_t                reserved;
 };
 
+// The game's effect handler table has the handlers 1 to 40. ItemStatCost.txt
+// selects them in itemeventfunc1 and itemeventfunc2, and skills use the same
+// table.
+inline constexpr uint32_t LastItemEffectHandler = 40;
+
+enum class ItemEffectAction : uint32_t {
+	// Run the handler.
+	Native = 0,
+	// Do not run the handler. Lower-priority listeners do not run.
+	Skip   = 1,
+};
+
+// Runs before an effect handler runs. eventType is the unit event of the
+// effect (itemevent1 or itemevent2 for an item stat). owner is the unit that
+// has the effect, and target is the other unit of the event, or empty. damage
+// points to the game's damage data of the event, or is null. For an item stat,
+// argument is the stat key: the stat id in bits 32 to 47 and the layer in the
+// low 32 bits. Mirrored Blades replaces handler 16 (Crushing Blow) with its own
+// rule; that rule also sends this event with handler 16. Skip stops the handler
+// and the handler returns zero.
+struct ItemEffectEvent {
+	uint32_t                structSize;
+	uint32_t                flags;
+	uint32_t                handler;
+	uint32_t                eventType;
+	Lifecycle::UnitIdentity owner;
+	Lifecycle::UnitIdentity target;
+	void*                   game;
+	void*                   ownerUnit;
+	void*                   targetUnit;
+	const void*             damage;
+	uint64_t                argument;
+	int32_t                 arg1;
+	int32_t                 arg2;
+	ItemEffectAction        action;
+	uint32_t                reserved;
+};
+
+enum class ProcAction : uint32_t {
+	Native = 0,
+	// Do not cast the skill. Lower-priority listeners do not run.
+	Cancel = 1,
+};
+
+enum class ProcResult : uint32_t {
+	// The first call, before the cast.
+	Pending   = 0,
+	// The game's cast function reported success.
+	Cast      = 1,
+	// The game's cast function reported a failure.
+	Failed    = 2,
+	// A listener cancelled the cast.
+	Cancelled = 3,
+};
+
+// An item skill proc: handler 20 (on hit or attack), 21 (when struck), or 30
+// (on death). D2RLoader calls each listener two times for one proc:
+// - The first call comes after a successful roll, before the cast, with result
+//   Pending. Set action to Cancel to stop the cast.
+// - The second call comes after the cast, with result Cast, Failed, or
+//   Cancelled. Every listener gets it, also a listener that did not get the
+//   first call because a listener before it cancelled. D2RLoader ignores
+//   changes in this call.
+// Cast means that the skill setup and its start handlers ran. A skill that
+// starts and then has no effect still counts as Cast. owner is the unit with
+// the item stat. caster is the owner, or the target for a skill with ItemTgtDo.
+// A proc of an ItemTgtDo skill without a target sends no event. statId and
+// layer name the item stat of the proc. gameFrame is the current game frame;
+// 25 frames are one second.
+struct ProcCastEvent {
+	uint32_t                structSize;
+	uint32_t                flags;
+	uint32_t                handler;
+	uint32_t                skillId;
+	Lifecycle::UnitIdentity owner;
+	Lifecycle::UnitIdentity caster;
+	Lifecycle::UnitIdentity target;
+	void*                   game;
+	void*                   ownerUnit;
+	void*                   casterUnit;
+	void*                   targetUnit;
+	uint32_t                gameFrame;
+	int32_t                 level;
+	uint32_t                statId;
+	uint32_t                layer;
+	int32_t                 chance;
+	ProcAction              action;
+	ProcResult              result;
+	uint32_t                reserved;
+};
+
+// The retail result flags of reflected damage.
+inline constexpr uint32_t NativeReflectedResultFlags = 0x4021;
+
+// Damage that an item stat returns to the attacker: handler 6 (physical), 10
+// (lightning), 11 (fire), or 12 (cold). Runs before the game applies the
+// damage. owner is the unit with the item stat, and attacker takes the damage.
+// A listener can set damage (the game's 8.8 fixed-point format, so 256 is one
+// point of life), duration, and resultFlags. When damage is zero or less after
+// the listeners, the game applies no damage. duration is the cold length in
+// frames and is used only for handler 12 (cold); it is 0 for the other
+// handlers. resultFlags are the damage result flags that the game applies the
+// damage with. A value above 0xFFFF is invalid.
+struct ReflectedDamageEvent {
+	uint32_t                structSize;
+	uint32_t                flags;
+	uint32_t                handler;
+	uint32_t                resultFlags;
+	Lifecycle::UnitIdentity owner;
+	Lifecycle::UnitIdentity attacker;
+	void*                   game;
+	void*                   ownerUnit;
+	void*                   attackerUnit;
+	int32_t                 damage;
+	int32_t                 duration;
+};
+
+enum class SkillCostPhase : uint32_t {
+	// The game checks whether the player can pay, before the skill starts.
+	Check   = 0,
+	// The game pays the cost.
+	Payment = 1,
+};
+
+enum class SkillCostAction : uint32_t {
+	Native  = 0,
+	// Only in the Payment phase: D2RLoader pays nothing, because the plugin
+	// pays the cost itself. Lower-priority listeners do not run.
+	Handled = 1,
+};
+
+// The cost of a skill for a player. D2RLoader sends the event in two phases
+// for one cast. In the Check phase, the skill starts only when the resource is
+// at least the cost. Use the same rule in both phases, so that the check and
+// the payment agree. cost uses the game's 8.8 fixed-point format: 256 is one
+// point. resourceStat is 6 (life) or 8 (mana). bloodMana is 1 when the player
+// has the Blood Mana state; then the native resource is life, and the retail
+// Blood Mana rule pays a life cost. Set cost and resourceStat. A cost of zero
+// or less costs nothing. A life cost without Blood Mana needs more life than
+// the cost, so the player keeps some life. D2RLoader ignores action in the
+// Check phase. Charged
+// item skills send no event. The client checks the cost for its skill display
+// with its own code, so a plugin that moves a cost from mana to life must also
+// handle that display.
+struct SkillCostEvent {
+	uint32_t                structSize;
+	uint32_t                flags;
+	SkillCostPhase          phase;
+	uint32_t                skillId;
+	Lifecycle::UnitIdentity caster;
+	void*                   game;
+	void*                   casterUnit;
+	int32_t                 level;
+	int32_t                 cost;
+	uint32_t                resourceStat;
+	uint32_t                bloodMana;
+	SkillCostAction         action;
+	uint32_t                reserved;
+};
+
 // Listeners run on the game server thread inside the effect, highest priority
 // first, then in registration order. Each listener sees the changes of the
 // listeners before it. The native pointers are D2R Game and Unit objects that
 // stay valid only until the callback returns. Do not free units or start a new
 // effect on the same target from the callback. Only the hosting process runs
 // these rules; a multiplayer client does not.
-using CrushingBlowCallback = void(__cdecl*)(const PluginContext* context, CrushingBlowEvent* event, void* userData) noexcept;
-using TimedStateCallback   = void(__cdecl*)(const PluginContext* context, TimedStateEvent* event, void* userData) noexcept;
+using CrushingBlowCallback    = void(__cdecl*)(const PluginContext* context, CrushingBlowEvent* event, void* userData) noexcept;
+using TimedStateCallback      = void(__cdecl*)(const PluginContext* context, TimedStateEvent* event, void* userData) noexcept;
+using ItemEffectCallback      = void(__cdecl*)(const PluginContext* context, ItemEffectEvent* event, void* userData) noexcept;
+using ProcCastCallback        = void(__cdecl*)(const PluginContext* context, ProcCastEvent* event, void* userData) noexcept;
+using ReflectedDamageCallback = void(__cdecl*)(const PluginContext* context, ReflectedDamageEvent* event, void* userData) noexcept;
+using SkillCostCallback       = void(__cdecl*)(const PluginContext* context, SkillCostEvent* event, void* userData) noexcept;
 
 struct CrushingBlowListener {
 	uint32_t             structSize;
@@ -134,35 +309,126 @@ struct TimedStateListener {
 	void*              userData;
 };
 
+// handler selects one handler, 1 to LastItemEffectHandler. AnyHandler
+// receives every handler.
+inline constexpr uint32_t AnyHandler = 0xFFFFFFFFU;
+
+struct ItemEffectListener {
+	uint32_t           structSize;
+	uint32_t           flags;
+	int32_t            priority;
+	uint32_t           handler;
+	ItemEffectCallback callback;
+	void*              userData;
+};
+
+struct ProcCastListener {
+	uint32_t         structSize;
+	uint32_t         flags;
+	int32_t          priority;
+	uint32_t         reserved;
+	ProcCastCallback callback;
+	void*            userData;
+};
+
+struct ReflectedDamageListener {
+	uint32_t                structSize;
+	uint32_t                flags;
+	int32_t                 priority;
+	uint32_t                reserved;
+	ReflectedDamageCallback callback;
+	void*                   userData;
+};
+
+struct SkillCostListener {
+	uint32_t          structSize;
+	uint32_t          flags;
+	int32_t           priority;
+	uint32_t          reserved;
+	SkillCostCallback callback;
+	void*             userData;
+};
+
 // Set flags and reserved fields to zero. Registrations made during load start
 // after load succeeds. D2RLoader removes every listener when its owner plugin
 // unloads. A listener may unregister itself from its callback.
-using RegisterCrushingBlowListenerFn = Result(__cdecl*)(const PluginContext* context, const CrushingBlowListener* listener, ListenerHandle* handle) noexcept;
-using RegisterTimedStateListenerFn   = Result(__cdecl*)(const PluginContext* context, const TimedStateListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterListenerFn           = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterCrushingBlowListenerFn    = Result(__cdecl*)(const PluginContext* context, const CrushingBlowListener* listener, ListenerHandle* handle) noexcept;
+using RegisterTimedStateListenerFn      = Result(__cdecl*)(const PluginContext* context, const TimedStateListener* listener, ListenerHandle* handle) noexcept;
+using RegisterItemEffectListenerFn      = Result(__cdecl*)(const PluginContext* context, const ItemEffectListener* listener, ListenerHandle* handle) noexcept;
+using RegisterProcCastListenerFn        = Result(__cdecl*)(const PluginContext* context, const ProcCastListener* listener, ListenerHandle* handle) noexcept;
+using RegisterReflectedDamageListenerFn = Result(__cdecl*)(const PluginContext* context, const ReflectedDamageListener* listener, ListenerHandle* handle) noexcept;
+using RegisterSkillCostListenerFn       = Result(__cdecl*)(const PluginContext* context, const SkillCostListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterListenerFn              = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
-inline constexpr uint32_t CrushingBlowEventSize            = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
-inline constexpr uint32_t TimedStateEventSize              = static_cast<uint32_t>(sizeof(TimedStateEvent));
-inline constexpr uint32_t CrushingBlowListenerSize         = static_cast<uint32_t>(sizeof(CrushingBlowListener));
-inline constexpr uint32_t CrushingBlowListenerRequiredSize = CrushingBlowListenerSize;
-inline constexpr uint32_t TimedStateListenerSize           = static_cast<uint32_t>(sizeof(TimedStateListener));
-inline constexpr uint32_t TimedStateListenerRequiredSize   = TimedStateListenerSize;
+inline constexpr uint32_t CrushingBlowEventSize               = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
+inline constexpr uint32_t TimedStateEventSize                 = static_cast<uint32_t>(sizeof(TimedStateEvent));
+inline constexpr uint32_t ItemEffectEventSize                 = static_cast<uint32_t>(sizeof(ItemEffectEvent));
+inline constexpr uint32_t ProcCastEventSize                   = static_cast<uint32_t>(sizeof(ProcCastEvent));
+inline constexpr uint32_t ReflectedDamageEventSize            = static_cast<uint32_t>(sizeof(ReflectedDamageEvent));
+inline constexpr uint32_t SkillCostEventSize                  = static_cast<uint32_t>(sizeof(SkillCostEvent));
+inline constexpr uint32_t CrushingBlowListenerSize            = static_cast<uint32_t>(sizeof(CrushingBlowListener));
+inline constexpr uint32_t CrushingBlowListenerRequiredSize    = CrushingBlowListenerSize;
+inline constexpr uint32_t TimedStateListenerSize              = static_cast<uint32_t>(sizeof(TimedStateListener));
+inline constexpr uint32_t TimedStateListenerRequiredSize      = TimedStateListenerSize;
+inline constexpr uint32_t ItemEffectListenerSize              = static_cast<uint32_t>(sizeof(ItemEffectListener));
+inline constexpr uint32_t ItemEffectListenerRequiredSize      = ItemEffectListenerSize;
+inline constexpr uint32_t ProcCastListenerSize                = static_cast<uint32_t>(sizeof(ProcCastListener));
+inline constexpr uint32_t ProcCastListenerRequiredSize        = ProcCastListenerSize;
+inline constexpr uint32_t ReflectedDamageListenerSize         = static_cast<uint32_t>(sizeof(ReflectedDamageListener));
+inline constexpr uint32_t ReflectedDamageListenerRequiredSize = ReflectedDamageListenerSize;
+inline constexpr uint32_t SkillCostListenerSize               = static_cast<uint32_t>(sizeof(SkillCostListener));
+inline constexpr uint32_t SkillCostListenerRequiredSize       = SkillCostListenerSize;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Origin) == sizeof(uint32_t));
 static_assert(sizeof(StateAction) == sizeof(uint32_t));
+static_assert(sizeof(ItemEffectAction) == sizeof(uint32_t));
+static_assert(sizeof(ProcAction) == sizeof(uint32_t));
+static_assert(sizeof(ProcResult) == sizeof(uint32_t));
+static_assert(sizeof(SkillCostPhase) == sizeof(uint32_t));
+static_assert(sizeof(SkillCostAction) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<CrushingBlowEvent> && std::is_trivially_copyable_v<CrushingBlowEvent>);
 static_assert(std::is_standard_layout_v<TimedStateEvent> && std::is_trivially_copyable_v<TimedStateEvent>);
+static_assert(std::is_standard_layout_v<ItemEffectEvent> && std::is_trivially_copyable_v<ItemEffectEvent>);
+static_assert(std::is_standard_layout_v<ProcCastEvent> && std::is_trivially_copyable_v<ProcCastEvent>);
+static_assert(std::is_standard_layout_v<ReflectedDamageEvent> && std::is_trivially_copyable_v<ReflectedDamageEvent>);
+static_assert(std::is_standard_layout_v<SkillCostEvent> && std::is_trivially_copyable_v<SkillCostEvent>);
 static_assert(std::is_standard_layout_v<CrushingBlowListener> && std::is_trivially_copyable_v<CrushingBlowListener>);
 static_assert(std::is_standard_layout_v<TimedStateListener> && std::is_trivially_copyable_v<TimedStateListener>);
+static_assert(std::is_standard_layout_v<ItemEffectListener> && std::is_trivially_copyable_v<ItemEffectListener>);
+static_assert(std::is_standard_layout_v<ProcCastListener> && std::is_trivially_copyable_v<ProcCastListener>);
+static_assert(std::is_standard_layout_v<ReflectedDamageListener> && std::is_trivially_copyable_v<ReflectedDamageListener>);
+static_assert(std::is_standard_layout_v<SkillCostListener> && std::is_trivially_copyable_v<SkillCostListener>);
 static_assert(sizeof(CrushingBlowEvent) == 96);
 static_assert(offsetof(CrushingBlowEvent, game) == 48);
 static_assert(offsetof(CrushingBlowEvent, damage) == 88);
 static_assert(sizeof(TimedStateEvent) == 112);
 static_assert(offsetof(TimedStateEvent, game) == 48);
 static_assert(offsetof(TimedStateEvent, action) == 104);
+static_assert(sizeof(ItemEffectEvent) == 104);
+static_assert(offsetof(ItemEffectEvent, game) == 48);
+static_assert(offsetof(ItemEffectEvent, argument) == 80);
+static_assert(offsetof(ItemEffectEvent, action) == 96);
+static_assert(sizeof(ProcCastEvent) == 128);
+static_assert(offsetof(ProcCastEvent, game) == 64);
+static_assert(offsetof(ProcCastEvent, gameFrame) == 96);
+static_assert(offsetof(ProcCastEvent, action) == 116);
+static_assert(offsetof(ProcCastEvent, result) == 120);
+static_assert(sizeof(ReflectedDamageEvent) == 80);
+static_assert(offsetof(ReflectedDamageEvent, resultFlags) == 12);
+static_assert(offsetof(ReflectedDamageEvent, game) == 48);
+static_assert(offsetof(ReflectedDamageEvent, damage) == 72);
+static_assert(offsetof(ReflectedDamageEvent, duration) == 76);
+static_assert(sizeof(SkillCostEvent) == 72);
+static_assert(offsetof(SkillCostEvent, game) == 32);
+static_assert(offsetof(SkillCostEvent, cost) == 52);
+static_assert(offsetof(SkillCostEvent, action) == 64);
 static_assert(sizeof(CrushingBlowListener) == 32);
 static_assert(sizeof(TimedStateListener) == 32);
+static_assert(sizeof(ItemEffectListener) == 32);
+static_assert(sizeof(ProcCastListener) == 32);
+static_assert(sizeof(ReflectedDamageListener) == 32);
+static_assert(sizeof(SkillCostListener) == 32);
 
 }
 
@@ -172,11 +438,15 @@ struct CombatService {
 	static constexpr ServiceId Id         = ServiceId::Combat;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                               serviceSize;
-	uint32_t                               serviceVersion;
-	Combat::RegisterCrushingBlowListenerFn registerCrushingBlowListener;
-	Combat::RegisterTimedStateListenerFn   registerTimedStateListener;
-	Combat::UnregisterListenerFn           unregisterListener;
+	uint32_t                                  serviceSize;
+	uint32_t                                  serviceVersion;
+	Combat::RegisterCrushingBlowListenerFn    registerCrushingBlowListener;
+	Combat::RegisterTimedStateListenerFn      registerTimedStateListener;
+	Combat::UnregisterListenerFn              unregisterListener;
+	Combat::RegisterItemEffectListenerFn      registerItemEffectListener;
+	Combat::RegisterProcCastListenerFn        registerProcCastListener;
+	Combat::RegisterReflectedDamageListenerFn registerReflectedDamageListener;
+	Combat::RegisterSkillCostListenerFn       registerSkillCostListener;
 };
 
 inline constexpr uint32_t CombatServiceSize         = static_cast<uint32_t>(sizeof(CombatService));
@@ -187,6 +457,6 @@ inline auto HasCombatServiceField(const CombatService* service, uint32_t fieldEn
 }
 
 static_assert(std::is_standard_layout_v<CombatService> && std::is_trivially_copyable_v<CombatService>);
-static_assert(sizeof(CombatService) == 32);
+static_assert(sizeof(CombatService) == 64);
 
 }

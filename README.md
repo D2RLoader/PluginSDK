@@ -451,10 +451,10 @@ See the [chat command sample](examples/chat-command/chat_command_sample_plugin.c
 
 ### Combat Rules
 
-On D2RLoader 1.4.0, a plugin can query `CombatService` to change two combat
-rules. The listeners run where the game logic runs: in a single-player game, in
-the host of a multiplayer game, and in the headless server. A multiplayer
-client that does not host the game does not run them.
+On D2RLoader 1.4.0, a plugin can query `CombatService` to change combat rules.
+The listeners run where the game logic runs: in a single-player game, in the
+host of a multiplayer game, and in the headless server. A multiplayer client
+that does not host the game does not run them.
 
 - A Crushing Blow listener receives each Crushing Blow proc. This covers the
   Crushing Blow item stat, Mirrored Blades, and native callers of the shared
@@ -478,10 +478,57 @@ client that does not host the game does not run them.
     `existingFramesLeft` describe that state.
   - `ReplaceExisting` removes the existing state and creates a new one.
 
+  The listener also receives the fire and poison damage over time of each
+  attack, skill, and item, with `origin` set to `Burn` (state 115) or `Poison`
+  (state 2). Then `value` is the damage per frame as a positive number in the
+  8.8 life format, and `existingValue` is the damage of the existing burn or
+  poison. With `Native`, the game refreshes the existing state only when the
+  new damage is at least the existing damage. `UpdateExisting` also writes a
+  lower damage. A `value` or `duration` of zero or less applies nothing.
+  Poison sends its skill id and level, and burn sends 0. When poison stacks
+  (the `canstack` column of `States.txt`), the existing state is the poison of
+  the same source.
+- An item effect listener runs before an effect handler of the game runs.
+  Item stats select these handlers in the `itemeventfunc1` and
+  `itemeventfunc2` columns of `ItemStatCost.txt`, and skills use the same
+  handlers. Set `handler` in the listener to one handler (1 to 40), or to
+  `AnyHandler`. For an item stat, `argument` is the stat key: the stat id in
+  bits 32 to 47 and the layer in the low 32 bits. Select `Skip` to stop the
+  handler. Mirrored Blades replaces handler 16 (Crushing Blow) with its own
+  rule, and that rule also sends the event with handler 16.
+- A proc cast listener receives each item skill proc: handler 20 (on hit or
+  attack), 21 (when struck), and 30 (on death). It gets two calls for one
+  proc. The first call comes after a successful roll, before the cast, with
+  `result` set to `Pending`. Select `Cancel` to stop the cast. The second call
+  comes after the cast, with `Cast`, `Failed`, or `Cancelled`, and D2RLoader
+  ignores changes in it. Every listener gets the second call. `caster` is the
+  unit that casts: the owner of the item stat, or the target for a skill with
+  `ItemTgtDo`. `gameFrame` is the current game frame. `Cast` means that the
+  skill setup and its start handlers ran. A skill that starts and then has no
+  effect still counts as `Cast`.
+- A reflected damage listener receives the damage that an item stat returns
+  to the attacker: handler 6 (physical), 10 (lightning), 11 (fire), and 12
+  (cold). It can set `damage` (8.8 fixed point, so 256 is one point of life),
+  `duration` (the cold length in frames, used only for handler 12), and
+  `resultFlags`, the damage result flags that the game applies the damage
+  with. When `damage` is zero or less after the listeners, the game applies no
+  damage. The retail flags are `NativeReflectedResultFlags` (0x4021). A flags
+  value above 0xFFFF is invalid.
+- A skill cost listener receives the cost of each skill that a player casts,
+  in two phases: `Check` (before the skill starts) and `Payment`. It can set
+  `cost` (8.8 fixed point, so 256 is one point) and `resourceStat` (6 for
+  life, 8 for mana). Use the same rule in both phases, so that the check and
+  the payment agree. In the `Payment` phase, `Handled` tells D2RLoader that
+  the plugin pays the cost itself. A life cost needs more life than the cost,
+  except with Blood Mana, where the retail Blood Mana rule pays it. Charged
+  item skills send no event. The client checks the cost for its skill display
+  with its own code, so a plugin that moves a cost from mana to life must also
+  handle that display.
+
 Listeners run on the game thread, highest `priority` first, then in
 registration order. Each listener sees the changes of the listeners before
 it. A listener that sets nonzero Crushing Blow damage to zero, or selects
-`Reject`, stops the chain. If a listener
+`Reject`, `Skip`, `Cancel`, or `Handled`, stops the chain. If a listener
 faults, D2RLoader ignores its changes and logs the fault. The `game` and unit
 pointers in an event are valid only during the callback. D2RLoader removes
 the listeners when the plugin unloads.
@@ -494,7 +541,9 @@ static void __cdecl Limit(const D2RL::PluginContext*, D2RL::Combat::CrushingBlow
 }
 ```
 
-See the [combat sample](examples/combat/combat_sample_plugin.cpp).
+The [combat sample](examples/combat/combat_sample_plugin.cpp) also gives item
+skill procs a cooldown of one second for each caster and skill. The cooldown
+starts only when the cast happened.
 
 ### Communication Between Plugins
 
