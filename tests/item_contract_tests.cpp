@@ -7,10 +7,11 @@ static_assert(static_cast<uint32_t>(D2RL::ServiceId::Item) == 15);
 static_assert(static_cast<uint32_t>(D2RL::ServiceId::Http) == 16);
 static_assert(static_cast<uint32_t>(D2RL::ServiceId::ItemInteraction) == 17);
 static_assert(static_cast<uint32_t>(D2RL::ServiceId::Overlay) == 20);
-static_assert(D2RL_PLUGIN_ABI_VERSION == 4);
+static_assert(D2RL_PLUGIN_ABI_VERSION == 5);
 static_assert(D2RL_PLUGIN_MIN_ABI_VERSION == 2);
 static_assert(D2RL_PLUGIN_ROLES_ABI_VERSION == 3);
 static_assert(D2RL_PLUGIN_HTTP_ABI_VERSION == 4);
+static_assert(D2RL_PLUGIN_ENCOUNTER_AURA_ABI_VERSION == 5);
 // These offsets and sizes define the layout shared with plugin DLLs.
 static_assert(offsetof(D2RL::PluginInfo, abiVersion) == 4);
 static_assert(offsetof(D2RL::PluginInfo, id) == 8);

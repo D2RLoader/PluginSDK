@@ -25,8 +25,18 @@ inline constexpr uint32_t       HeraldDecisionReplace               = 1U << 0U;
 inline constexpr uint32_t       HeraldDecisionOverrideTreasureClass = 1U << 1U;
 inline constexpr uint32_t       HeraldDecisionOverrideBossHealth    = 1U << 2U;
 inline constexpr uint32_t       HeraldDecisionOverrideModifiers     = 1U << 3U;
+// The Herald replacement counts as a prime evil for the prime evil threat
+// rule. Needs plugin ABI 5.
+inline constexpr uint32_t       HeraldDecisionMarkPrimeEvil         = 1U << 4U;
 inline constexpr uint32_t       BossDecisionApplyHeraldModifiers    = 1U << 0U;
+// The boss and its clones count as prime evils for the prime evil threat
+// rule. Needs plugin ABI 5.
+inline constexpr uint32_t       BossDecisionMarkPrimeEvil           = 1U << 1U;
 inline constexpr uint8_t        TestSpawnHealthBoostCapped          = 1U << 0U;
+// AuraRequest flags.
+inline constexpr uint32_t       AuraRequestBound                    = 1U << 0U;
+inline constexpr uint32_t       AuraRequestHerald                   = 1U << 1U;
+inline constexpr uint32_t       AuraRequestHasPolicy                = 1U << 2U;
 
 enum class Result : uint32_t {
 	Success         = 0,
@@ -103,16 +113,57 @@ struct BossDecision {
 	ModifierPolicy modifiers;
 };
 
+// One aura. skillId -1 means no aura. Otherwise skillId is a Skills.txt row
+// and level is 1 to 99.
+struct Aura {
+	int32_t skillId;
+	int32_t level;
+};
+
+// The game gives a unique monster with Aura Enchanted its auras: the primary
+// aura (auras[0]) and, for a Herald or with a policy, a secondary aura
+// (auras[1]). nativeAuras is the result of the retail rule, or of the
+// ModifierPolicy when flags has AuraRequestHasPolicy. seed is the value that
+// this roll uses. The game runs the roll again for the same monster, for
+// example for a bound demon and when it loads a saved bound demon. Make your
+// choice only from the request, for example a weighted roll from seed, so that
+// each run gives the same auras. game and unit are D2R pointers that stay valid
+// only until the callback returns.
+struct AuraRequest {
+	uint32_t structSize;
+	uint32_t flags;
+	uint32_t unitId;
+	uint32_t classId;
+	int32_t  monsterLevel;
+	uint32_t seed;
+	void*    game;
+	void*    unit;
+	Aura     nativeAuras[2];
+	uint32_t reserved[2];
+};
+
+// D2RLoader fills auras with nativeAuras. Change them and return Success. Any
+// other result, or an invalid aura, keeps nativeAuras.
+struct AuraDecision {
+	uint32_t structSize;
+	uint32_t reserved;
+	Aura     auras[2];
+};
+
 using DecideHeraldFn = Result(__cdecl*)(const PluginContext* context, const HeraldRequest* request, HeraldDecision* decision, void* userData) noexcept;
 using DecideBossFn   = Result(__cdecl*)(const PluginContext* context, const BossRequest* request, BossDecision* decision, void* userData) noexcept;
+using DecideAuraFn   = Result(__cdecl*)(const PluginContext* context, const AuraRequest* request, AuraDecision* decision, void* userData) noexcept;
 
+// decideAura is optional and can be null. D2RLoader reads it only from a
+// plugin built with plugin ABI 5 or newer.
 struct ProviderRegistration {
 	uint32_t       structSize;
 	uint32_t       flags;
 	DecideHeraldFn decideHerald;
 	DecideBossFn   decideBoss;
 	void*          userData;
-	uint64_t       reserved[2];
+	DecideAuraFn   decideAura;
+	uint64_t       reserved;
 };
 
 enum class TestAction : uint32_t {
@@ -148,6 +199,8 @@ inline constexpr uint32_t HeraldDecisionSize       = static_cast<uint32_t>(sizeo
 inline constexpr uint32_t BossRequestSize          = static_cast<uint32_t>(sizeof(BossRequest));
 inline constexpr uint32_t BossDecisionSize         = static_cast<uint32_t>(sizeof(BossDecision));
 inline constexpr uint32_t ProviderRegistrationSize = static_cast<uint32_t>(sizeof(ProviderRegistration));
+inline constexpr uint32_t AuraRequestSize          = static_cast<uint32_t>(sizeof(AuraRequest));
+inline constexpr uint32_t AuraDecisionSize         = static_cast<uint32_t>(sizeof(AuraDecision));
 inline constexpr uint32_t TestSpawnRequestSize     = static_cast<uint32_t>(sizeof(TestSpawnRequest));
 inline constexpr uint32_t TestSpawnResultSize      = static_cast<uint32_t>(sizeof(TestSpawnResult));
 
@@ -182,6 +235,13 @@ static_assert(sizeof(Encounters::HeraldDecision) == 72);
 static_assert(sizeof(Encounters::BossRequest) == 32);
 static_assert(sizeof(Encounters::BossDecision) == 64);
 static_assert(sizeof(Encounters::ProviderRegistration) == 48);
+static_assert(offsetof(Encounters::ProviderRegistration, decideAura) == 32);
+static_assert(sizeof(Encounters::Aura) == 8);
+static_assert(sizeof(Encounters::AuraRequest) == 64);
+static_assert(offsetof(Encounters::AuraRequest, nativeAuras) == 40);
+static_assert(sizeof(Encounters::AuraDecision) == 24);
+static_assert(std::is_standard_layout_v<Encounters::AuraRequest> && std::is_trivially_copyable_v<Encounters::AuraRequest>);
+static_assert(std::is_standard_layout_v<Encounters::AuraDecision> && std::is_trivially_copyable_v<Encounters::AuraDecision>);
 static_assert(sizeof(Encounters::TestSpawnRequest) == 32);
 static_assert(sizeof(Encounters::TestSpawnResult) == 32);
 static_assert(offsetof(Encounters::HeraldDecision, treasureClassMonsterIndex) == 28);

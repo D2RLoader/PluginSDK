@@ -1,8 +1,8 @@
 #pragma once
 
 #include <D2RLPlugin/chat_commands.h>
-#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/client_commands.h>
+#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/console.h>
 #include <D2RLPlugin/context.h>
 #include <D2RLPlugin/core_exports.h>
@@ -34,6 +34,7 @@
 #include <D2RLPlugin/server_commands.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/shared_events.h>
+#include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
 #include <D2RLPlugin/version.h>
 #include <D2RLPlugin/widgets.h>

@@ -76,6 +76,11 @@ d2rlplugin_add_sample(D2RLSharedEventsSamplePlugin "d2rl-shared-events-sample"
 	shared-events/shared_events_sample_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLStatsSamplePlugin "d2rl-stats-sample"
+	stats/stats_sample_plugin.cpp
+	stats/stats_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLGameRulesSamplePlugin "d2rl-game-rules-sample"
 	game-rules/game_rules_sample_plugin.cpp
 	game-rules/game_rules_sample_plugin.rc

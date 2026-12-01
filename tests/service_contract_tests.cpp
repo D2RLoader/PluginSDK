@@ -1353,6 +1353,7 @@ auto main() -> int {
 	TestService<D2RL::PanelService>(4);
 	TestService<D2RL::ResourceService>(2);
 	TestService<D2RL::SharedEventService>(9);
+	TestService<D2RL::StatService>(24);
 	TestService<D2RL::ThreadService>(13);
 	TestService<D2RL::WidgetService>(12);
 	TestRawQuery();

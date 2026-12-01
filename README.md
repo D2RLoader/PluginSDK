@@ -314,6 +314,51 @@ that monster in the current game, even when its area unloads and loads again.
 Ordinary Heralds are unchanged. Naturally spawned bosses keep their boss status,
 boss loot, and experience.
 
+### Choosing the auras yourself
+
+Set `decideAura` in `ProviderRegistration` to choose the auras of a unique
+monster with Aura Enchanted. This needs plugin ABI 5. D2RLoader does not read
+`decideAura` from a plugin built for an older ABI.
+
+The callback runs each time the game gives the monster its auras. This includes
+a Herald or boss with a `ModifierPolicy`, and a demon bound by Bind Demon. The
+game runs this again for the same monster, for example when a bound demon is
+loaded again. Use only the request to make your choice, for example a weighted
+roll from `request->seed`. Then the monster gets the same auras each time.
+
+```cpp
+static D2RL::Encounters::Result __cdecl DecideAura(const D2RL::PluginContext*, const D2RL::Encounters::AuraRequest* request,
+	D2RL::Encounters::AuraDecision* decision, void*) noexcept {
+	if ((request->flags & D2RL::Encounters::AuraRequestHerald) == 0) {
+		return D2RL::Encounters::Result::Success; // Keep the game's auras.
+	}
+
+	const int32_t skillId = request->seed % 2 == 0 ? 122 : 123; // Fanaticism or Conviction.
+	decision->auras[0] = { skillId, 10 };
+	return D2RL::Encounters::Result::Success;
+}
+```
+
+- `nativeAuras` holds the result of the game's rule, or of the policy when
+  `flags` has `AuraRequestHasPolicy`. `decision->auras` starts with the same
+  values.
+- `auras[0]` is the main aura. `auras[1]` is the second aura, which the game
+  gives only to a Herald or with a policy.
+- Use `skillId = -1` for no aura. Otherwise use a Skills.txt row and a level from
+  1 to 99. If one aura is not valid, or the callback returns another result, the
+  monster keeps `nativeAuras`.
+- With `aura_enchanted_selection = "3.1"`, the original game code gives the
+  auras, and the callback does not run. The default is `"3.2"`.
+
+### Prime evil threat
+
+Set `HeraldDecisionMarkPrimeEvil` in a Herald decision, or
+`BossDecisionMarkPrimeEvil` in a boss decision, to make the monster count as a
+prime evil for the prime evil threat rule. The boss mark also applies to its
+clones. The mark stays for the current game. It changes only the threat rule of
+D2RLoader, not other game code that reads the prime evil flag of MonStats.txt.
+This needs plugin ABI 5.
+
 ## SDK and ABI Versioning
 
 These versions describe different parts of a plugin build:
@@ -321,7 +366,7 @@ These versions describe different parts of a plugin build:
 | Version | Source | Used for |
 |---|---|---|
 | SDK release version, currently `0.4.0` | `D2RL_SDK_VERSION` in `include/D2RLPlugin/version.h` | Identifies the SDK headers and build tools used to build a plugin. |
-| Plugin ABI version, currently `4` | `D2RL_PLUGIN_ABI_VERSION` in the same header | Identifies the data layout and function calls shared by a plugin DLL and the loader. |
+| Plugin ABI version, currently `5` | `D2RL_PLUGIN_ABI_VERSION` in the same header | Identifies the data layout and function calls shared by a plugin DLL and the loader. |
 | Minimum supported plugin ABI, currently `2` | `D2RL_PLUGIN_MIN_ABI_VERSION` in the same header | The oldest plugin ABI the loader accepts. |
 | Service ABI version, such as `EncounterService::AbiVersion = 1` | Each service header | Identifies the data layout and function calls for one service, requested through `QueryService`. |
 | Plugin release version, such as `1.2.0` | That plugin's `PluginInfo::version` | Plugin release identity, logs, and multiplayer matching. |
@@ -552,6 +597,83 @@ static void __cdecl Limit(const D2RL::PluginContext*, D2RL::Combat::CrushingBlow
 The [combat sample](examples/combat/combat_sample_plugin.cpp) also gives item
 skill procs a cooldown of one second for each caster and skill. The cooldown
 starts only when the cast happened.
+
+### Stat Rules
+
+On D2RLoader 1.4.0, a plugin can query `StatService` to change the effective
+value of a stat. The effective value is the value that the game uses: the base
+value of the unit, plus items, states, skills, and the calculations of
+`ItemStatCost.txt`. A rule does not change the base value, and the saved
+character does not change.
+
+A rule belongs to one stat id (a row of `ItemStatCost.txt`). When the game
+calculates that stat for a player or a monster, it calls the rule with the
+result of its own calculation in `nativeValue`. Set `value` to the effective
+value that the unit gets. The game stores the result, so each later read of
+the stat returns it with no callback. A rule never runs for the stats of an
+item, because the game adds the stats of an item to the unit that has it.
+
+- `unitMask` selects `RulePlayers`, `RuleMonsters`, or both. Zero selects
+  both.
+- `dependencies` lists up to 8 other stats that the rule reads. When one of
+  them changes on the unit, D2RLoader calculates the ruled stat again. A rule
+  can read a stat with `readUnitStat`. With `Base` or `Effective`, it returns
+  the stored value and never starts a calculation. With `Native`, it returns the
+  game's own result without the plugin rules of that stat, the same value as
+  `nativeValue` in a rule. It calculates that value at each call and changes
+  nothing.
+- For a condition that is not a stat, for example a state or an area, call
+  `refreshUnitStat` on the game thread that owns the unit. It calculates every
+  layer of the stat again. Do not call it from a rule.
+- `layer` is the stat layer, for example the skill id of a skill stat, and 0
+  for most stats. A rule runs for each layer that the game calculates.
+
+Rules run highest `priority` first, then in registration order. Each rule sees
+the `value` of the rule before it. If a rule faults, D2RLoader ignores its
+change and logs the fault. `ownerUnit` is valid only during the callback. Do
+not change stats or start game actions from a rule.
+
+Rules run in each process that calculates the stat. This includes a
+multiplayer client, which calculates the stats of its units for its own
+display. `StatRuleClientUnit` in `flags` marks such a client copy. Each side of
+a multiplayer game must run the plugin, or the client shows other values than
+the host uses.
+
+D2RLoader removes the rules when the plugin unloads. A stat gets its normal
+value at its next calculation, for example when an item or a state changes.
+
+This rule locks the maximum life (stat 7) of each player at 1. Life uses the
+game's 8.8 fixed-point format, so 256 is one hit point:
+
+```cpp
+static void __cdecl LockMaxLife(const D2RL::PluginContext*, D2RL::Stats::StatRuleEvent* event, void*) noexcept {
+	event->value = 256;
+}
+
+const D2RL::Stats::StatRule rule {
+	.structSize = D2RL::Stats::StatRuleSize,
+	.statId     = 7,
+	.unitMask   = D2RL::Stats::RulePlayers,
+	.callback   = LockMaxLife,
+};
+D2RL::Stats::RuleHandle handle = D2RL::Stats::InvalidHandle;
+stats->registerStatRule(context, &rule, &handle);
+```
+
+The game limits the current life to the new maximum. The
+[stats sample](examples/stats/stats_sample_plugin.cpp) has the full plugin.
+
+`setUnitStat` sets the base value of one stat layer, as the game does when it
+changes a stat itself. The effective value and the stats that depend on it
+change, rules run, and the game sends the change to the players. Call it only
+on the game thread and only for a unit of the game server. Another thread or a
+rule gets `Unavailable`, a client copy of a unit gets `Unsupported`, and the
+unit does not change. A stat that the game saves with the character, for
+example strength (stat 0), is saved with the new value:
+
+```cpp
+stats->setUnitStat(context, player, 0, 0, 50);
+```
 
 ### Communication Between Plugins
 
