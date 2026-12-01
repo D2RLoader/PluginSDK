@@ -230,7 +230,7 @@ static_assert(sizeof(D2RL::Overlay::MeasureTextRequest) == 40);
 static_assert(sizeof(D2RL::Overlay::TextMetrics) == 16);
 static_assert(sizeof(D2RL::Overlay::ClipRequest) == 32);
 
-static_assert(sizeof(D2RL::LifecycleService) == 56);
+static_assert(sizeof(D2RL::LifecycleService) == 72);
 static_assert(alignof(D2RL::LifecycleService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::LifecycleService::Id) == 1);
 static_assert(D2RL::LifecycleService::AbiVersion == 1);
@@ -242,7 +242,12 @@ static_assert(offsetof(D2RL::LifecycleService, registerGameplayEventListener) ==
 static_assert(offsetof(D2RL::LifecycleService, unregisterGameplayEventListener) == 32);
 static_assert(offsetof(D2RL::LifecycleService, registerMonsterDeathListener) == 40);
 static_assert(offsetof(D2RL::LifecycleService, unregisterMonsterDeathListener) == 48);
+static_assert(offsetof(D2RL::LifecycleService, registerCharacterCreatedListener) == 56);
+static_assert(offsetof(D2RL::LifecycleService, unregisterCharacterCreatedListener) == 64);
 static_assert(D2RL::LifecycleServiceRequiredSize == 56);
+static_assert(D2RL::LifecycleServiceCharacterCreatedFieldEnd == 72);
+static_assert(sizeof(D2RL::Lifecycle::CharacterCreatedEvent) == 32);
+static_assert(sizeof(D2RL::Lifecycle::CharacterCreatedListener) == 24);
 static_assert(sizeof(D2RL::Lifecycle::UnitIdentity) == 16);
 static_assert(sizeof(D2RL::Lifecycle::MonsterDeathEvent) == 56);
 static_assert(sizeof(D2RL::Lifecycle::MonsterDeathListener) == 24);

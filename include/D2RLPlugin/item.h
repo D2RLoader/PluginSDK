@@ -83,15 +83,18 @@ enum class SeedMode : uint32_t {
 	Deterministic = 1,
 };
 
+// StartItem marks the item as a character start item, like the charstats.txt
+// items of a new character.
 enum class ItemCreateFlag : uint32_t {
 	AllowDuplicateUnique = 1U << 0U,
+	StartItem            = 1U << 1U,
 };
 
 constexpr auto ItemCreateFlagBit(ItemCreateFlag flag) noexcept -> uint32_t {
 	return static_cast<uint32_t>(flag);
 }
 
-inline constexpr uint32_t AllItemCreateFlags = ItemCreateFlagBit(ItemCreateFlag::AllowDuplicateUnique);
+inline constexpr uint32_t AllItemCreateFlags = ItemCreateFlagBit(ItemCreateFlag::AllowDuplicateUnique) | ItemCreateFlagBit(ItemCreateFlag::StartItem);
 
 enum class SocketedItemPolicy : uint32_t {
 	RejectIfNotEmpty = 0,

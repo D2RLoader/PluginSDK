@@ -675,6 +675,15 @@ The killer may be a player, monster, missile, or another unit type. A missing
 killer uses `UnitType::Invalid` and `InvalidUnitId`. The callback is for
 observation only. Keep it short and queue later work when needed.
 
+Character-created listeners also run on the authoritative game thread. D2R
+sends the event once when it sets up a new character, after it gives the
+charstats.txt start items and before the first save. A loaded character does
+not send it. During the callback, `ItemService` calls with the event's `player`
+handle work, so a plugin can give more start items. For example, CharmInv
+creates its `charminvstart` items there. These functions are optional. Check
+`HasLifecycleServiceField(service, LifecycleServiceCharacterCreatedFieldEnd)`
+before you use them.
+
 ### Resources and Companion MPQs
 
 Use `ResourceService` to give D2RCore a file from memory. Pass the full virtual
@@ -1026,7 +1035,8 @@ table-local ID 1 has combined ID 11. Set and Unique rows are zero-based.
 once-per-game rule for each Unique row stays enabled by default, including for
 random selection. Set `ItemCreateFlag::AllowDuplicateUnique` only when the
 plugin intentionally permits the same Unique row more than once. Set items do
-not use that rule.
+not use that rule. `ItemCreateFlag::StartItem` marks the item as a character
+start item, like the charstats.txt items of a new character.
 
 `editItem` changes supported fields on the existing item. Its handle, runtime
 id, socket contents, and other data stay the same. V1 can change quantity,

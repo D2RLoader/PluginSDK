@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/handles.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -147,6 +148,33 @@ struct MonsterDeathListener {
 // is -1 when the monster has no level. Event pointers are valid only until the
 // listener returns.
 
+struct CharacterCreatedEvent {
+	uint32_t     structSize;
+	uint32_t     flags;
+	PlayerHandle player;
+	uint32_t     playerId;
+	uint32_t     classId;
+	uint32_t     level;
+	uint32_t     reserved;
+};
+
+using CharacterCreatedCallback = void(__cdecl*)(const PluginContext* context, const CharacterCreatedEvent* event, void* userData) noexcept;
+
+struct CharacterCreatedListener {
+	uint32_t                 structSize;
+	uint32_t                 flags;
+	CharacterCreatedCallback callback;
+	void*                    userData;
+};
+
+// Character-created listeners run synchronously on the authoritative game
+// thread when D2R sets up a new character. They run after D2R gives the
+// charstats.txt start items and before the character's first save. A loaded
+// character does not send this event. player belongs to the receiving plugin,
+// and ItemService calls with it work during the callback. classId is the
+// zero-based PlayerClass row. level is the character level, at least 1. The
+// event pointer is valid only until the listener returns.
+
 inline constexpr uint32_t DataTablesLoadedEventSize            = static_cast<uint32_t>(sizeof(DataTablesLoadedEvent));
 inline constexpr uint32_t DataTablesLoadedEventRequiredSize    = static_cast<uint32_t>(offsetof(DataTablesLoadedEvent, revision) + sizeof(uint64_t));
 inline constexpr uint32_t DataTablesLoadedListenerSize         = static_cast<uint32_t>(sizeof(DataTablesLoadedListener));
@@ -159,6 +187,10 @@ inline constexpr uint32_t MonsterDeathEventSize                = static_cast<uin
 inline constexpr uint32_t MonsterDeathEventRequiredSize        = MonsterDeathEventSize;
 inline constexpr uint32_t MonsterDeathListenerSize             = static_cast<uint32_t>(sizeof(MonsterDeathListener));
 inline constexpr uint32_t MonsterDeathListenerRequiredSize     = MonsterDeathListenerSize;
+inline constexpr uint32_t CharacterCreatedEventSize            = static_cast<uint32_t>(sizeof(CharacterCreatedEvent));
+inline constexpr uint32_t CharacterCreatedEventRequiredSize    = CharacterCreatedEventSize;
+inline constexpr uint32_t CharacterCreatedListenerSize         = static_cast<uint32_t>(sizeof(CharacterCreatedListener));
+inline constexpr uint32_t CharacterCreatedListenerRequiredSize = CharacterCreatedListenerSize;
 
 inline auto HasDataTablesLoadedEventField(const DataTablesLoadedEvent* event, uint32_t fieldEndOffset) noexcept -> bool {
 	return event != nullptr && event->structSize >= fieldEndOffset;
@@ -184,12 +216,22 @@ inline auto HasMonsterDeathListenerField(const MonsterDeathListener* listener, u
 	return listener != nullptr && listener->structSize >= fieldEndOffset;
 }
 
+inline auto HasCharacterCreatedEventField(const CharacterCreatedEvent* event, uint32_t fieldEndOffset) noexcept -> bool {
+	return event != nullptr && event->structSize >= fieldEndOffset;
+}
+
+inline auto HasCharacterCreatedListenerField(const CharacterCreatedListener* listener, uint32_t fieldEndOffset) noexcept -> bool {
+	return listener != nullptr && listener->structSize >= fieldEndOffset;
+}
+
 using RegisterDataTablesLoadedListenerFn   = Result(__cdecl*)(const PluginContext* context, const DataTablesLoadedListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterDataTablesLoadedListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterGameplayEventListenerFn      = Result(__cdecl*)(const PluginContext* context, const GameplayEventListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterGameplayEventListenerFn    = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterMonsterDeathListenerFn       = Result(__cdecl*)(const PluginContext* context, const MonsterDeathListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterMonsterDeathListenerFn     = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterCharacterCreatedListenerFn   = Result(__cdecl*)(const PluginContext* context, const CharacterCreatedListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterCharacterCreatedListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 static_assert(sizeof(ListenerHandle) == sizeof(uint64_t));
 static_assert(sizeof(Result) == sizeof(uint32_t));
@@ -222,9 +264,19 @@ static_assert(offsetof(MonsterDeathEvent, monster) == 24);
 static_assert(offsetof(MonsterDeathEvent, killer) == 40);
 static_assert(sizeof(MonsterDeathEvent) == 56);
 static_assert(sizeof(MonsterDeathListener) == 24);
+static_assert(std::is_standard_layout_v<CharacterCreatedEvent> && std::is_trivially_copyable_v<CharacterCreatedEvent>);
+static_assert(std::is_standard_layout_v<CharacterCreatedListener> && std::is_trivially_copyable_v<CharacterCreatedListener>);
+static_assert(offsetof(CharacterCreatedEvent, player) == 8);
+static_assert(offsetof(CharacterCreatedEvent, playerId) == 16);
+static_assert(offsetof(CharacterCreatedEvent, classId) == 20);
+static_assert(offsetof(CharacterCreatedEvent, level) == 24);
+static_assert(sizeof(CharacterCreatedEvent) == 32);
+static_assert(sizeof(CharacterCreatedListener) == 24);
 
 }
 
+// The character-created functions are optional. Check them with
+// HasLifecycleServiceField(service, LifecycleServiceCharacterCreatedFieldEnd).
 struct LifecycleService {
 	static constexpr ServiceId Id         = ServiceId::Lifecycle;
 	static constexpr uint32_t  AbiVersion = 1;
@@ -237,10 +289,14 @@ struct LifecycleService {
 	Lifecycle::UnregisterGameplayEventListenerFn    unregisterGameplayEventListener;
 	Lifecycle::RegisterMonsterDeathListenerFn       registerMonsterDeathListener;
 	Lifecycle::UnregisterMonsterDeathListenerFn     unregisterMonsterDeathListener;
+	Lifecycle::RegisterCharacterCreatedListenerFn   registerCharacterCreatedListener;
+	Lifecycle::UnregisterCharacterCreatedListenerFn unregisterCharacterCreatedListener;
 };
 
 inline constexpr uint32_t LifecycleServiceSize         = static_cast<uint32_t>(sizeof(LifecycleService));
-inline constexpr uint32_t LifecycleServiceRequiredSize = LifecycleServiceSize;
+inline constexpr uint32_t LifecycleServiceRequiredSize = static_cast<uint32_t>(offsetof(LifecycleService, unregisterMonsterDeathListener) + sizeof(Lifecycle::UnregisterMonsterDeathListenerFn));
+inline constexpr uint32_t LifecycleServiceCharacterCreatedFieldEnd
+	= static_cast<uint32_t>(offsetof(LifecycleService, unregisterCharacterCreatedListener) + sizeof(Lifecycle::UnregisterCharacterCreatedListenerFn));
 
 inline auto HasLifecycleServiceField(const LifecycleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == LifecycleService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -256,7 +312,10 @@ static_assert(offsetof(LifecycleService, registerGameplayEventListener) == 24);
 static_assert(offsetof(LifecycleService, unregisterGameplayEventListener) == 32);
 static_assert(offsetof(LifecycleService, registerMonsterDeathListener) == 40);
 static_assert(offsetof(LifecycleService, unregisterMonsterDeathListener) == 48);
+static_assert(offsetof(LifecycleService, registerCharacterCreatedListener) == 56);
+static_assert(offsetof(LifecycleService, unregisterCharacterCreatedListener) == 64);
 static_assert(LifecycleServiceRequiredSize == 56);
-static_assert(sizeof(LifecycleService) == 56);
+static_assert(LifecycleServiceCharacterCreatedFieldEnd == 72);
+static_assert(sizeof(LifecycleService) == 72);
 
 }
