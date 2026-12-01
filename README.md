@@ -659,9 +659,14 @@ unregisters a listener while it is running, that call waits for it to finish.
 The plugin should still check the state of each custom table it owns.
 
 The same service reports game join and leave, local-player readiness, act and
-area changes, character-level changes, quest completion, and resurrection. UI
+area changes, town entry and exit, character-level changes, quest completion,
+and resurrection. UI
 callbacks run in registration order. Immediately after `LocalPlayerReady`, the
-initial `ActChanged` and `LevelChanged` use `-1` as the previous value. A quest
+initial `ActChanged` and `LevelChanged` use `-1` as the previous value.
+`TownChanged` comes after the `LevelChanged` event that caused it. Its current
+value is `1` in an act town and `0` outside, and the first one after
+`LocalPlayerReady` uses `-1` as the previous value. A move between two levels
+outside town sends no `TownChanged`. A quest
 event is emitted only when its `PrimaryGoalDone` flag changes from false to true;
 existing completions are baselined when the player becomes ready. Its difficulty
 and zero-based quest-state row are in the event. Register one listener for each

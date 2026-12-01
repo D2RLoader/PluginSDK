@@ -39,6 +39,7 @@ enum class GameplayEventKind : uint32_t {
 	PlayerResurrected  = 6,
 	PlayerLevelChanged = 7,
 	QuestCompleted     = 8,
+	TownChanged        = 9,
 };
 
 // Values match D2R's native unit types. Invalid marks an identity that is not
@@ -102,8 +103,13 @@ struct GameplayEvent {
 // emitted when PrimaryGoalDone changes from zero to one; difficulty is 0 for
 // Normal, 1 for Nightmare, or 2 for Hell, and questRecordId is the zero-based
 // quest state row. Existing completions are baselined when the player becomes
-// ready. Initial ActChanged/LevelChanged events use -1 as previousValue. Fields
-// not used by an event are zero. A new
+// ready. Initial ActChanged/LevelChanged events use -1 as previousValue.
+// TownChanged comes after the LevelChanged event that caused it. Its
+// currentValue is 1 in an act town (level ids 1, 40, 75, 103, 109) and 0
+// outside. The first TownChanged after LocalPlayerReady uses -1 as
+// previousValue. A level change that does not enter or leave a town sends no
+// TownChanged. A loader without this kind returns Unsupported when the
+// listener registers. Fields not used by an event are zero. A new
 // sessionGeneration also invalidates player and item handles from the old game.
 
 using GameplayEventCallback = void(__cdecl*)(const PluginContext* context, const GameplayEvent* event, void* userData) noexcept;

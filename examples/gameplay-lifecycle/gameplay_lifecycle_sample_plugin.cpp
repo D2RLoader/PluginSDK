@@ -23,6 +23,7 @@ static auto EventName(D2RL::Lifecycle::GameplayEventKind kind) noexcept -> const
 		case D2RL::Lifecycle::GameplayEventKind::PlayerResurrected:  return "player resurrected";
 		case D2RL::Lifecycle::GameplayEventKind::PlayerLevelChanged: return "player level changed";
 		case D2RL::Lifecycle::GameplayEventKind::QuestCompleted:     return "quest completed";
+		case D2RL::Lifecycle::GameplayEventKind::TownChanged:        return "town changed";
 		default:                                                     return "unknown";
 	}
 }
@@ -107,6 +108,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		D2RL::Lifecycle::GameplayEventKind::PlayerResurrected,
 		D2RL::Lifecycle::GameplayEventKind::PlayerLevelChanged,
 		D2RL::Lifecycle::GameplayEventKind::QuestCompleted,
+		D2RL::Lifecycle::GameplayEventKind::TownChanged,
 	};
 	for (const auto kind : Kinds) {
 		const D2RL::Lifecycle::GameplayEventListener listener {
