@@ -263,6 +263,11 @@ Use `ModifierPolicy` from `encounters.h` to choose the extra modifiers, auras,
 and tier damage bonus for Herald replacements or naturally spawned bosses.
 The host applies these settings.
 
+Only one encounter provider can be registered at a time. While a provider is
+registered, each other `registerProvider` call returns `Busy`, also a second
+call from the same plugin. If you have several encounter features, register one
+provider and make all their choices in its callbacks.
+
 Put the policy in your decision's `modifiers` field and set the matching flag:
 
 - `HeraldDecisionOverrideModifiers` replaces the usual random Herald modifiers
@@ -866,7 +871,10 @@ sends the event once when it sets up a new character, after it gives the
 charstats.txt start items and before the first save. A loaded character does
 not send it. During the callback, `ItemService` calls with the event's `player`
 handle work, so a plugin can give more start items. For example, CharmInv
-creates its `charminvstart` items there. These functions are optional. Check
+creates its `charminvstart` items there. The client gets these items when the
+character joins, together with the charstats.txt start items, not at the call.
+The character has no room yet, so a create on the ground returns `Unavailable`.
+These functions are optional. Check
 `HasLifecycleServiceField(service, LifecycleServiceCharacterCreatedFieldEnd)`
 before you use them.
 

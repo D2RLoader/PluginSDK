@@ -177,7 +177,12 @@ struct CharacterCreatedListener {
 // thread when D2R sets up a new character. They run after D2R gives the
 // charstats.txt start items and before the character's first save. A loaded
 // character does not send this event. player belongs to the receiving plugin,
-// and ItemService calls with it work during the callback. classId is the
+// and ItemService calls with it work during the callback. When ItemService
+// calls or the InventoryService quantity and durability setters in the
+// callback create or change items of this player, the client gets those items
+// when the character joins, together with the charstats.txt start items, not
+// at the call. The character has no room yet, so a create with a Ground
+// destination returns Unavailable. classId is the
 // zero-based PlayerClass row. level is the character level, at least 1. The
 // event pointer is valid only until the listener returns.
 
