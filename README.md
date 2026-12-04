@@ -2483,8 +2483,9 @@ const D2RL::Mutations::Rel32PatchRequest call {
 The target must be committed executable memory, for example a function in your
 plugin DLL. Otherwise `stageRelay` returns `InvalidArgument`. It returns
 `Unsupported` when the image has no relay section, and `Unavailable` when the
-plugin already has 256 live relays or the section is full. Commit writes the
-relay slots before the patches that use them.
+plugin already used 256 relays in this load or the section is full. A relay
+that was written counts toward the 256 also after a rollback, until the plugin
+loads again. Commit writes the relay slots before the patches that use them.
 
 A relative target inside the relay section must be the start of your own slot.
 The slot must come from the same transaction or from a transaction that is

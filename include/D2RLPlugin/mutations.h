@@ -117,10 +117,10 @@ struct InlineHookRequest {
 };
 
 // A relay jumps to target, which must be committed executable memory, usually
-// a function of the plugin. Set flags to zero. A plugin can hold up to 256
-// relay slots. A slot that was written once is never given out again in this
-// process, also after rollback or unload. Cancel frees a slot that was not
-// written.
+// a function of the plugin. Set flags to zero. Each load of a plugin can use up
+// to 256 relay slots. A slot that was written once is never given out again in
+// this process, also after rollback or unload, and it counts toward the limit
+// until the plugin loads again. Cancel frees a slot that was not written.
 struct RelayRequest {
 	uint32_t    structSize;
 	uint32_t    flags;
