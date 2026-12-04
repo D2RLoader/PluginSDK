@@ -764,6 +764,91 @@ static void TestRawQuery() {
 	Check(result == D2RL::ServiceQueryResult::Success && service == &table, "Raw free query accepts numeric ID and version");
 }
 
+struct FakeDiagnostics {
+	bool                                                 stockBytes = false;
+	D2RL::ServiceQueryResult                             query      = D2RL::ServiceQueryResult::Success;
+	std::array<D2RL::Diagnostics::ModificationRange, 17> ranges {};
+	uint32_t                                             rangeCount = 0;
+};
+
+static FakeDiagnostics fakeDiagnostics;
+
+static auto __cdecl FakeCheckExpectedBytes(const D2RL::PluginContext*, uint64_t, const void*, uint32_t) noexcept -> bool {
+	return fakeDiagnostics.stockBytes;
+}
+
+static auto __cdecl FakeEnumerateRanges(const D2RL::PluginContext*, const D2RL::Diagnostics::HookQuery*, D2RL::Diagnostics::ModificationRange* ranges, uint32_t capacity, uint32_t* count) noexcept
+	-> D2RL::Diagnostics::Result {
+	*count = fakeDiagnostics.rangeCount;
+	if (capacity < fakeDiagnostics.rangeCount) {
+		return D2RL::Diagnostics::Result::BufferTooSmall;
+	}
+	std::copy_n(fakeDiagnostics.ranges.begin(), fakeDiagnostics.rangeCount, ranges);
+	return D2RL::Diagnostics::Result::Success;
+}
+
+static const D2RL::DiagnosticsService fakeDiagnosticsService {
+	.serviceSize                 = D2RL::DiagnosticsServiceSize,
+	.serviceVersion              = D2RL::DiagnosticsService::AbiVersion,
+	.enumerateModificationRanges = FakeEnumerateRanges,
+};
+
+static auto __cdecl QueryFakeDiagnostics(const D2RL::PluginContext*, D2RL::ServiceId, uint32_t, const void** output) noexcept -> D2RL::ServiceQueryResult {
+	if (fakeDiagnostics.query == D2RL::ServiceQueryResult::Success) {
+		*output = &fakeDiagnosticsService;
+	}
+	return fakeDiagnostics.query;
+}
+
+static auto MakeRange(D2RL::Diagnostics::ModificationState state, D2RL::Diagnostics::ModificationKind kind, D2RL::Diagnostics::CallThroughState callThrough) -> D2RL::Diagnostics::ModificationRange {
+	return { .structSize = D2RL::Diagnostics::ModificationRangeSize, .rva = 0x1000, .size = 5, .state = state, .kind = kind, .callThrough = callThrough };
+}
+
+static void TestCallThroughCheck() {
+	using D2RL::Diagnostics::CallThroughState;
+	using D2RL::Diagnostics::ModificationKind;
+	using D2RL::Diagnostics::ModificationState;
+	const auto hook      = MakeRange(ModificationState::Tracked, ModificationKind::InlineHook, CallThroughState::Yes);
+	const auto untracked = MakeRange(ModificationState::Untracked, ModificationKind::Unknown, CallThroughState::Unknown);
+	const auto patch     = MakeRange(ModificationState::Tracked, ModificationKind::BytePatch, CallThroughState::Unknown);
+	const auto noCall    = MakeRange(ModificationState::Tracked, ModificationKind::InlineHook, CallThroughState::No);
+
+	struct Case {
+		const char*                          name;
+		bool                                 stockBytes;
+		D2RL::ServiceQueryResult             query;
+		D2RL::Diagnostics::ModificationRange last;
+		uint32_t                             rangeCount;
+		bool                                 expected;
+	};
+
+	constexpr auto Available = D2RL::ServiceQueryResult::Success;
+	constexpr auto Missing   = D2RL::ServiceQueryResult::Unavailable;
+	const std::array cases {
+		Case { "Stock bytes pass the call-through check", true, Missing, hook, 0, true },
+		Case { "Only call-through hooks pass the call-through check", false, Available, hook, 2, true },
+		Case { "An untracked range fails the call-through check", false, Available, untracked, 2, false },
+		Case { "A byte patch fails the call-through check", false, Available, patch, 2, false },
+		Case { "A hook without call-through fails the call-through check", false, Available, noCall, 2, false },
+		Case { "More than 16 ranges fail the call-through check", false, Available, hook, 17, false },
+		Case { "Changed bytes without ranges fail the call-through check", false, Available, hook, 0, false },
+		Case { "A missing diagnostics service fails the call-through check", false, Missing, hook, 2, false },
+	};
+
+	D2RL::PluginApi     api { .apiSize = D2RL::PluginApiSize, .checkExpectedBytes = FakeCheckExpectedBytes, .queryService = QueryFakeDiagnostics };
+	D2RL::PluginContext context { .contextSize = D2RL::PluginContextSize, .abiVersion = D2RL_PLUGIN_ABI_VERSION, .api = &api };
+	const uint8_t       expected[] { 0x48, 0x89, 0x5C, 0x24, 0x08 };
+	for (const Case& test : cases) {
+		fakeDiagnostics = { .stockBytes = test.stockBytes, .query = test.query, .rangeCount = test.rangeCount };
+		fakeDiagnostics.ranges.fill(hook);
+		if (test.rangeCount != 0) {
+			fakeDiagnostics.ranges[test.rangeCount - 1] = test.last;
+		}
+		Check(D2RL::CheckExpectedBytesOrCallThrough(&context, 0x1000, expected, sizeof(expected)) == test.expected, test.name);
+	}
+	Check(!D2RL::CheckExpectedBytesOrCallThrough(nullptr, 0x1000, expected, sizeof(expected)), "A null context fails the call-through check");
+}
+
 struct SharedPriceTable {
 	uint32_t value;
 };
@@ -1403,5 +1488,6 @@ auto main() -> int {
 	TestService<D2RL::WidgetService>(12);
 	TestRawQuery();
 	TestPluginServiceLease();
+	TestCallThroughCheck();
 	return failures == 0 ? 0 : 1;
 }

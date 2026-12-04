@@ -2389,6 +2389,11 @@ a loader-managed inline hook with a working pointer to the original function.
 It is `No` when that hook has no working pointer. Byte patches and unknown
 changes report `Unknown`.
 
+Before you hook or call a native function that another plugin may also hook,
+`D2RL::CheckExpectedBytesOrCallThrough(context, rva, expected, size)` returns
+true when the bytes are unchanged or when every change is a D2RLoader-managed
+inline hook that still calls the original function.
+
 ### Atomic Patch Transactions
 
 `MutationService` groups byte patches, relative calls or jumps, and inline hooks

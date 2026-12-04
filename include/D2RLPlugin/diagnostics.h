@@ -1,6 +1,8 @@
 #pragma once
 
+#include <D2RLPlugin/context.h>
 #include <D2RLPlugin/services.h>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -128,5 +130,69 @@ static_assert(std::is_standard_layout_v<DiagnosticsService> && std::is_trivially
 static_assert(offsetof(DiagnosticsService, enumerateModificationRanges) == 16);
 static_assert(DiagnosticsServiceEnumerateModificationRangesFieldEnd == 24);
 static_assert(sizeof(DiagnosticsService) == 24);
+
+namespace Diagnostics {
+
+// CheckExpectedBytesOrCallThrough reads at most this many changed parts.
+inline constexpr uint32_t CallThroughCheckCapacity = 16;
+
+inline auto IsCallThroughHook(const ModificationRange& range) noexcept -> bool {
+	if (range.state != ModificationState::Tracked || range.kind != ModificationKind::InlineHook) {
+		return false;
+	}
+	return range.callThrough == CallThroughState::Yes;
+}
+
+}
+
+// True when the bytes at rva match expected, or when every changed part is a
+// D2RLoader-managed inline hook that can call the original code. Then a call
+// to the native function at rva still reaches its original behavior. False
+// when the diagnostics service is missing, when a part is untracked, a byte
+// patch, or a hook without call-through, or when more than
+// CallThroughCheckCapacity parts changed.
+inline auto CheckExpectedBytesOrCallThrough(const PluginContext* ctx, uint64_t rva, const void* expected, uint32_t expectedSize) noexcept -> bool {
+	if (CheckExpectedBytes(ctx, rva, expected, expectedSize)) {
+		return true;
+	}
+
+	const DiagnosticsService* diagnostics = nullptr;
+	if (QueryService(ctx, &diagnostics) != ServiceQueryResult::Success) {
+		return false;
+	}
+
+	if (!HasDiagnosticsServiceField(diagnostics, DiagnosticsServiceEnumerateModificationRangesFieldEnd)) {
+		return false;
+	}
+
+	const Diagnostics::EnumerateModificationRangesFn enumerate = diagnostics->enumerateModificationRanges;
+	if (enumerate == nullptr) {
+		return false;
+	}
+
+	using Ranges = std::array<Diagnostics::ModificationRange, Diagnostics::CallThroughCheckCapacity>;
+	const Diagnostics::HookQuery query {
+		.structSize   = Diagnostics::HookQuerySize,
+		.rva          = rva,
+		.expected     = expected,
+		.expectedSize = expectedSize,
+	};
+	Ranges   ranges {};
+	uint32_t count = 0;
+	if (enumerate(ctx, &query, ranges.data(), Diagnostics::CallThroughCheckCapacity, &count) != Diagnostics::Result::Success) {
+		return false;
+	}
+
+	if (count == 0 || count > Diagnostics::CallThroughCheckCapacity) {
+		return false;
+	}
+
+	for (uint32_t index = 0; index < count; ++index) {
+		if (!Diagnostics::IsCallThroughHook(ranges[index])) {
+			return false;
+		}
+	}
+	return true;
+}
 
 }
