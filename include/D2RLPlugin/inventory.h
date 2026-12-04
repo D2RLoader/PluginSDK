@@ -206,11 +206,20 @@ struct PlayerPageItemPolicy {
 // page is still staged during plugin load. It is separate from item admission.
 // The default is StockInventoryOnly; Unknown is invalid. The low three flags
 // bits may hold a PlayerPageInactiveCharmTint. Leave every other bit zero.
+// Since D2RLoader 1.4.1, requiredInventoryItemCode can name a base item using
+// Items::MakeItemCode. Zero keeps the page unconditional. A nonzero code is
+// valid only for a policy that enables charms on this page. The player must
+// have a matching item in the main inventory grid. If activating the page
+// would cause a carry-one conflict, the page stays inactive until it clears.
+// This does not change stock charm rules, page access, or stored items.
+// Set reserved to zero.
 struct PlayerPageCharmPolicyConfiguration {
 	uint32_t               structSize;
 	uint32_t               flags;
 	PageRegistrationHandle page;
 	PlayerPageCharmPolicy  policy;
+	uint32_t               reserved;
+	uint32_t               requiredInventoryItemCode;
 };
 
 struct ItemFilter {
@@ -238,6 +247,7 @@ inline constexpr uint32_t PlayerPageItemPolicySize                       = stati
 inline constexpr uint32_t PlayerPageItemPolicyRequiredSize               = static_cast<uint32_t>(offsetof(PlayerPageItemPolicy, userData) + sizeof(void*));
 inline constexpr uint32_t PlayerPageCharmPolicyConfigurationSize         = static_cast<uint32_t>(sizeof(PlayerPageCharmPolicyConfiguration));
 inline constexpr uint32_t PlayerPageCharmPolicyConfigurationRequiredSize = static_cast<uint32_t>(offsetof(PlayerPageCharmPolicyConfiguration, policy) + sizeof(PlayerPageCharmPolicy));
+inline constexpr uint32_t PlayerPageCharmPolicyConfigurationItemCodeSize = static_cast<uint32_t>(offsetof(PlayerPageCharmPolicyConfiguration, requiredInventoryItemCode) + sizeof(uint32_t));
 inline constexpr uint32_t ItemFilterSize                                 = static_cast<uint32_t>(sizeof(ItemFilter));
 inline constexpr uint32_t ItemFilterRequiredSize                         = ItemFilterSize;
 
@@ -397,7 +407,9 @@ static_assert(offsetof(PlayerPageCharmPolicyConfiguration, flags) == 4);
 static_assert(offsetof(PlayerPageCharmPolicyConfiguration, page) == 8);
 static_assert(offsetof(PlayerPageCharmPolicyConfiguration, policy) == 16);
 static_assert(PlayerPageCharmPolicyConfigurationRequiredSize == 20);
-static_assert(sizeof(PlayerPageCharmPolicyConfiguration) == 24);
+static_assert(offsetof(PlayerPageCharmPolicyConfiguration, requiredInventoryItemCode) == 24);
+static_assert(PlayerPageCharmPolicyConfigurationItemCodeSize == 28);
+static_assert(sizeof(PlayerPageCharmPolicyConfiguration) == 32);
 static_assert(sizeof(ItemFilter) == 16);
 
 }

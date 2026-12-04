@@ -1180,6 +1180,21 @@ reruns the normal inventory update so stats, skills, auras, states, and
 requirements are refreshed. There is no pre-save veto yet, so use a disposable
 character while testing a new page provider.
 
+Starting with D2RLoader 1.4.1, a custom page can also require an item in each
+player's main inventory grid. Pass `PlayerPageCharmPolicyConfigurationSize`
+as `structSize` and use `D2RL::Items::MakeItemCode` from `<D2RLPlugin/item.h>`
+to set `requiredInventoryItemCode` to the base item code. For example,
+`D2RL::Items::MakeItemCode("pou")` names an item with the code `pou`. A
+value of zero keeps the policy unconditional. Use this field with
+`PlayerPageOnly` or `StockInventoryAndPlayerPage`.
+
+The cursor, Cube, stash, and other custom pages do not count. When the last
+matching item leaves the main grid, the custom-page charms stop granting their
+bonuses. The player can still open the page and move its items. If activating
+the page would give the player two active charms from the same carry-one
+group, the custom page stays inactive until the conflict clears. The chosen
+policy still controls whether charms in the main grid grant bonuses.
+
 ### Item Creation and Transactions
 
 Use `ItemService` to work with items without a native hook. Queue changes with
