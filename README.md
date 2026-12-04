@@ -1625,6 +1625,20 @@ complete plugin.
 - **`owner` says who handled the command**: `Native` (the game) or `D2RLoader`.
 - **`clientId` is the sender.** It is `InvalidClientCommandClientId` when the host
   knows no client for the command.
+- **`player` is a handle for the sender's player** (SDK 1.4.1). It belongs to your
+  plugin and works like the handle from `getPeerPlayer`: `ItemService` and
+  `InventoryService` calls with it work during the callback. Do not keep it after
+  the call. It is `InvalidPlayerHandle` when the command has no player (no
+  handler, or no player data) or when D2RLoader cannot make a handle. An older
+  D2RLoader sends a 40-byte event without this field. Check it first:
+
+  ```cpp
+  constexpr uint32_t playerEnd = offsetof(D2RL::Network::ClientCommandEvent, player) + sizeof(D2RL::PlayerHandle);
+  if (D2RL::Network::HasClientCommandEventField(event, playerEnd) && event->player != D2RL::InvalidPlayerHandle) {
+      // Use event->player here, for example with ItemService.
+  }
+  ```
+
 - **Limits.** One plugin may register 8 observers, and all plugins together 64.
   A call over a limit returns `Result::LimitReached`.
 - **Registering.** Any thread may call `observeClientCommands`. Do it while the

@@ -166,7 +166,17 @@ constexpr auto HasClientCommandFlag(ClientCommandFlags flags, ClientCommandFlags
 // valid only during the call. Copy what you need.
 //
 // Check structSize before you read a field that a later version may add. The
-// first version has the fields up to and including `flags`.
+// first version has the fields up to and including `flags`. SDK 1.4.1 adds
+// `player`. Read it only when
+// HasClientCommandEventField(event, offsetof(ClientCommandEvent, player) + sizeof(PlayerHandle))
+// is true.
+//
+// `player` is a handle for the player that sent the command. It belongs to your
+// plugin and works like the handle from getPeerPlayer: ItemService and
+// InventoryService calls with it work during the callback, on the game thread. Do
+// not keep it after the command. It is InvalidPlayerHandle when the command has no
+// player (no handler, or no player data), or when D2RLoader cannot make a handle
+// (for example, when too many handles exist), so check it.
 struct ClientCommandEvent {
 	uint32_t           structSize;
 	uint32_t           opcode;   // 0 to 255. The same as bytes[0].
@@ -176,6 +186,7 @@ struct ClientCommandEvent {
 	int64_t            result;   // The result of the handler. See ClientCommandFlags.
 	ClientCommandOwner owner;
 	ClientCommandFlags flags;
+	PlayerHandle       player; // The sender's player, or InvalidPlayerHandle. See above.
 };
 
 // D2RLoader calls this on the game thread, after the handler has run, once for
@@ -844,8 +855,9 @@ static_assert(offsetof(ClientCommandEvent, bytes) == 16);
 static_assert(offsetof(ClientCommandEvent, result) == 24);
 static_assert(offsetof(ClientCommandEvent, owner) == 32);
 static_assert(offsetof(ClientCommandEvent, flags) == 36);
+static_assert(offsetof(ClientCommandEvent, player) == 40);
 static_assert(ClientCommandEventRequiredSize == 40);
-static_assert(sizeof(ClientCommandEvent) == 40);
+static_assert(sizeof(ClientCommandEvent) == 48);
 static_assert(offsetof(ClientCommandObserverRegistration, structSize) == 0);
 static_assert(offsetof(ClientCommandObserverRegistration, flags) == 4);
 static_assert(offsetof(ClientCommandObserverRegistration, opcodes) == 8);
