@@ -73,9 +73,16 @@ enum class ControllerRouteFlags : uint32_t {
 	PairWithPlayerInventory = 0x00000001U,
 };
 
+// Each placement names the stock controller tab that the route tab follows.
+// Pause stays the last stock tab.
 enum class ControllerRoutePlacement : uint32_t {
-	Unknown              = 0,
-	AfterPlayerInventory = 1,
+	Unknown                = 0,
+	AfterPlayerInventory   = 1,
+	AfterParty             = 2,
+	AfterQuestLog          = 3,
+	AfterCharacter         = 4,
+	AfterSkillTree         = 5,
+	AfterHirelingInventory = 6,
 };
 
 constexpr auto FlagsValue(PanelFlags flags) noexcept -> uint32_t {
@@ -186,15 +193,19 @@ struct ChildLayoutRegistration {
 	const char*      localId;
 };
 
-// Add a registered panel to the controller UI switcher during plugin load.
-// The registered panel is the primary left panel; PairWithPlayerInventory
-// opens the stock player inventory as its separate right-side companion and
-// closes that companion with the route, matching the hireling-inventory
-// lifecycle. The panel must belong to the calling plugin and still be staged.
-// D2RCore copies localizedLabelKey before this call returns. In v1, flags must
-// be PairWithPlayerInventory, placement must be AfterPlayerInventory, reserved
-// must be zero, and localizedLabelKey must be a non-empty D2R string key that
-// begins with '@'. Only one controller route can be registered globally.
+// Add a registered panel as a tab of the controller UI switcher during plugin
+// load. The panel must belong to the calling plugin and still be staged.
+// PairWithPlayerInventory makes the panel the primary left panel and opens the
+// stock player inventory as its separate right-side companion. The route
+// closes that companion again, matching the hireling-inventory lifecycle.
+// Flags None makes a standalone route: D2RCore opens and focuses only the
+// plugin panel. A standalone route cannot use a panel with GameplayLeftSlot.
+// placement names the stock tab that the route tab follows. Routes with the
+// same placement keep the plugin load order. When a mod layout has no tab for
+// the placement, the route has no tab. All plugins together can register 8
+// routes. reserved must be zero, and localizedLabelKey must be a non-empty D2R
+// string key that begins with '@'. D2RCore copies localizedLabelKey before
+// this call returns.
 struct ControllerRouteRegistration {
 	uint32_t                 structSize;
 	ControllerRouteFlags     flags;

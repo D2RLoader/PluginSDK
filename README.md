@@ -1446,6 +1446,22 @@ and added widgets; the plugin receives no widget pointers. Unregistering affects
 future layout loads. An existing widget stays until D2R reloads the panel or the
 game restarts.
 
+`registerControllerRoute` adds a plugin panel as a tab of the controller UI
+switcher. Register it while the plugin loads, with a staged panel of the same
+plugin. `placement` names the stock tab that the new tab follows:
+`AfterParty`, `AfterQuestLog`, `AfterCharacter`, `AfterPlayerInventory`,
+`AfterSkillTree`, or `AfterHirelingInventory`. Pause stays the last tab. Tabs
+with the same placement keep the plugin load order. All plugins together can
+register 8 routes; the next one returns `Unavailable`. When a mod layout has no
+tab for the placement, the route has no tab, and D2RCore logs one warning.
+
+With `PairWithPlayerInventory`, the plugin panel opens on the left and the stock
+player inventory opens on the right. With `ControllerRouteFlags::None`, the route
+is standalone: D2RCore opens and focuses only the plugin panel. A standalone
+route cannot use a panel with `GameplayLeftSlot` (`InvalidArgument`). The tab
+strip shows 8 tabs at a time. With more tabs, the strip moves by one tab when
+the selection passes its edge. LB and RB wrap through all tabs.
+
 D2RCore builds the full logical panel name as `<plugin-id>/<local-id>`. The
 matching layout lives at
 `data/global/ui/layouts/<plugin-id>/<local-id>hd.json`, and the JSON

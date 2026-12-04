@@ -551,6 +551,17 @@ static_assert(offsetof(D2RL::PanelService, registerChildLayout) == 64);
 static_assert(offsetof(D2RL::PanelService, unregisterChildLayout) == 72);
 static_assert(offsetof(D2RL::PanelService, registerControllerRoute) == 80);
 static_assert(offsetof(D2RL::PanelService, unregisterControllerRoute) == 88);
+static_assert(sizeof(D2RL::Panels::ControllerRouteRegistration) == 32);
+static_assert(D2RL::Panels::ControllerRouteRegistrationRequiredSize == 32);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRouteFlags::None) == 0);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRouteFlags::PairWithPlayerInventory) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::Unknown) == 0);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterPlayerInventory) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterParty) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterQuestLog) == 3);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterCharacter) == 4);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterSkillTree) == 5);
+static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterHirelingInventory) == 6);
 static_assert(D2RL::PanelServiceRequiredSize == 96);
 
 static_assert(sizeof(D2RL::ResourceService) == 32);
