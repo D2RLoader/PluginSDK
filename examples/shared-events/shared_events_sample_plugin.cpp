@@ -32,6 +32,27 @@ static void __cdecl OnItemTooltip(const D2RL::PluginContext*, D2RL::SharedEvents
 	event->length = static_cast<uint32_t>(size);
 }
 
+static void __cdecl EditItemTooltip(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipEditEvent* event, void*) noexcept {
+	using D2RL::SharedEvents::ItemTooltipEditPart;
+	int size = 0;
+	switch (event->part) {
+		case ItemTooltipEditPart::Defense:
+			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK defense: %d", event->value);
+			break;
+		case ItemTooltipEditPart::WeaponDamage:
+			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK damage: %d to %d", event->value, event->secondValue);
+			break;
+		case ItemTooltipEditPart::Stat:
+			if (event->hasBounds == 0) return;
+			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK stat %u: %d [%d to %d]", event->statId, event->value, event->minimum, event->maximum);
+			break;
+		case ItemTooltipEditPart::Body: return;
+	}
+	if (size <= 0) return;
+	const auto length = static_cast<uint32_t>(size);
+	if (length < event->replacementCapacity) event->replacementLength = length;
+}
+
 static auto __cdecl OnUiMessage(const D2RL::PluginContext* context, const D2RL::SharedEvents::UiMessageEvent* event, void*) noexcept -> D2RL::SharedEvents::UiMessageAction {
 	if (context == nullptr || event == nullptr) {
 		return D2RL::SharedEvents::UiMessageAction::Continue;
@@ -99,12 +120,12 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		return false;
 	}
 
-	static char                                   AttributeText[] = "Plugin SDK line below Durability";
+	static char                                   AttributeText[] = "Plugin SDK line below Defense";
 	const D2RL::SharedEvents::ItemTooltipListener attributeTooltip {
 		.structSize = D2RL::SharedEvents::ItemTooltipListenerSize,
 		.region     = D2RL::SharedEvents::ItemTooltipRegion::Attributes,
 		.position   = D2RL::SharedEvents::ItemTooltipPosition::BelowAnchor,
-		.anchor     = D2RL::SharedEvents::ItemTooltipAnchor::Durability,
+		.anchor     = D2RL::SharedEvents::ItemTooltipAnchor::Defense,
 		.fallback   = D2RL::SharedEvents::ItemTooltipFallback::RegionBottom,
 		.callback   = OnItemTooltip,
 		.userData   = AttributeText,
@@ -134,6 +155,15 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 
 	if (events->registerUiMessageListener(context, &messages, &messageHandle) != D2RL::SharedEvents::Result::Success) {
 		return false;
+	}
+
+	if (D2RL::HasSharedEventServiceField(events, D2RL::SharedEventServiceItemTooltipEditFieldEnd)) {
+		const D2RL::SharedEvents::ItemTooltipEditListener editor {
+			.structSize = D2RL::SharedEvents::ItemTooltipEditListenerSize,
+			.callback   = EditItemTooltip,
+		};
+		D2RL::SharedEvents::ListenerHandle editHandle = D2RL::SharedEvents::InvalidHandle;
+		if (events->registerItemTooltipEditListener(context, &editor, &editHandle) != D2RL::SharedEvents::Result::Success) return false;
 	}
 	return context->RegisterConsoleCommand("shared-events-sample", SendSampleMessage, "Send a UI message through the shared-events sample.");
 }

@@ -575,7 +575,7 @@ static_assert(offsetof(D2RL::ResourceService, unregisterResource) == 16);
 static_assert(offsetof(D2RL::ResourceService, getRegistrationInfo) == 24);
 static_assert(D2RL::ResourceServiceRequiredSize == 32);
 
-static_assert(sizeof(D2RL::SharedEventService) == 40);
+static_assert(sizeof(D2RL::SharedEventService) == 72);
 static_assert(alignof(D2RL::SharedEventService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::SharedEventService::Id) == 9);
 static_assert(D2RL::SharedEventService::AbiVersion == 1);
@@ -586,6 +586,12 @@ static_assert(offsetof(D2RL::SharedEventService, unregisterItemTooltipListener) 
 static_assert(offsetof(D2RL::SharedEventService, registerUiMessageListener) == 24);
 static_assert(offsetof(D2RL::SharedEventService, unregisterUiMessageListener) == 32);
 static_assert(D2RL::SharedEventServiceRequiredSize == 40);
+static_assert(offsetof(D2RL::SharedEventService, registerGroundItemLabelListener) == 40);
+static_assert(offsetof(D2RL::SharedEventService, unregisterGroundItemLabelListener) == 48);
+static_assert(D2RL::SharedEventServiceGroundItemLabelFieldEnd == 56);
+static_assert(offsetof(D2RL::SharedEventService, registerItemTooltipEditListener) == 56);
+static_assert(offsetof(D2RL::SharedEventService, unregisterItemTooltipEditListener) == 64);
+static_assert(D2RL::SharedEventServiceItemTooltipEditFieldEnd == 72);
 
 static_assert(sizeof(D2RL::ThreadService) == 24);
 static_assert(alignof(D2RL::ThreadService) == 8);

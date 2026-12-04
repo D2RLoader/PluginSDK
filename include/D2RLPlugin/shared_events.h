@@ -130,6 +130,83 @@ struct UiMessageListener {
 	void*             userData;
 };
 
+// Runs on the UI thread before a ground label is measured. The localized text
+// does not include the label's outer color marker. Lengths count UTF-8 bytes.
+// Set replacementLength to a nonzero length to replace the text. Terminate the
+// replacement at that length. Change palette independently (valid: 0 to 38).
+// The buffers are valid only during the callback. Invalid edits are ignored.
+// Higher priority runs first. Equal priorities run in registration order.
+// Each listener sees the preceding valid edit. Unload removes the listeners.
+struct GroundItemLabelEvent {
+	uint32_t    structSize;
+	uint32_t    quality; // The same item quality as ItemInfo::quality.
+	ItemHandle  item;
+	const char* text;
+	uint32_t    length;
+	uint32_t    socketCount;
+	uint32_t    ethereal; // 0 or 1.
+	uint32_t    palette;
+	char*       replacement;
+	uint32_t    replacementLength;
+	uint32_t    replacementCapacity; // Includes the trailing null byte.
+};
+
+using GroundItemLabelCallback = void(__cdecl*)(const PluginContext* context, GroundItemLabelEvent* event, void* userData) noexcept;
+
+struct GroundItemLabelListener {
+	uint32_t                structSize;
+	uint32_t                flags; // Set to zero.
+	int32_t                 priority;
+	uint32_t                reserved; // Set to zero.
+	GroundItemLabelCallback callback;
+	void*                   userData;
+};
+
+enum class ItemTooltipEditPart : uint32_t {
+	Body         = 0,
+	Stat         = 1,
+	Defense      = 2,
+	WeaponDamage = 3,
+};
+
+// Body runs after body additions and excludes the action footer. The other
+// parts run during formatting, before body additions. Both use native text
+// order. A stat's value uses the source item's stored units. Defense and
+// weapon damage use display units; damage uses both value and secondValue.
+// hasBounds is 1 only when the current stat or defense line has verified
+// bounds. Minimum and maximum can be equal. Otherwise both fields are zero.
+// Write a UTF-8 replacement and set its byte length, excluding the trailing
+// null byte. Zero length keeps existing text. Pointers are valid only during
+// the callback. Invalid edits and callback faults keep the preceding text.
+struct ItemTooltipEditEvent {
+	uint32_t            structSize;
+	ItemTooltipEditPart part;
+	ItemHandle          item;
+	const char*         text;
+	uint32_t            length;
+	uint32_t            statId;
+	uint32_t            statParameter;
+	int32_t             value;
+	int32_t             secondValue;
+	uint32_t            hasBounds;
+	int32_t             minimum;
+	int32_t             maximum;
+	char*               replacement;
+	uint32_t            replacementLength;
+	uint32_t            replacementCapacity;
+};
+
+using ItemTooltipEditCallback = void(__cdecl*)(const PluginContext* context, ItemTooltipEditEvent* event, void* userData) noexcept;
+
+struct ItemTooltipEditListener {
+	uint32_t                structSize;
+	uint32_t                flags; // Set to zero.
+	int32_t                 priority;
+	uint32_t                reserved; // Set to zero.
+	ItemTooltipEditCallback callback;
+	void*                   userData;
+};
+
 // Top and Bottom require anchor None. AboveAnchor and BelowAnchor require a
 // named anchor and are not supported for ActionFooter. If that native field is
 // absent, fallback selects the region edge or omits the contribution. Lower
@@ -146,11 +223,19 @@ inline constexpr uint32_t ItemTooltipListenerSize         = static_cast<uint32_t
 inline constexpr uint32_t ItemTooltipListenerRequiredSize = ItemTooltipListenerSize;
 inline constexpr uint32_t UiMessageListenerSize           = static_cast<uint32_t>(sizeof(UiMessageListener));
 inline constexpr uint32_t UiMessageListenerRequiredSize   = UiMessageListenerSize;
+inline constexpr uint32_t GroundItemLabelEventSize        = static_cast<uint32_t>(sizeof(GroundItemLabelEvent));
+inline constexpr uint32_t GroundItemLabelListenerSize     = static_cast<uint32_t>(sizeof(GroundItemLabelListener));
+inline constexpr uint32_t ItemTooltipEditEventSize        = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
+inline constexpr uint32_t ItemTooltipEditListenerSize     = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
 
 using RegisterItemTooltipListenerFn   = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterItemTooltipListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterUiMessageListenerFn     = Result(__cdecl*)(const PluginContext* context, const UiMessageListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterUiMessageListenerFn   = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterGroundItemLabelListenerFn   = Result(__cdecl*)(const PluginContext* context, const GroundItemLabelListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterGroundItemLabelListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterItemTooltipEditListenerFn   = Result(__cdecl*)(const PluginContext* context, const ItemTooltipEditListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterItemTooltipEditListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(UiMessageAction) == sizeof(uint32_t));
@@ -167,6 +252,16 @@ static_assert(sizeof(ItemTooltipEvent) == 32);
 static_assert(sizeof(UiMessageEvent) == 56);
 static_assert(sizeof(ItemTooltipListener) == 48);
 static_assert(sizeof(UiMessageListener) == 32);
+static_assert(std::is_standard_layout_v<GroundItemLabelEvent> && std::is_trivially_copyable_v<GroundItemLabelEvent>);
+static_assert(std::is_standard_layout_v<GroundItemLabelListener> && std::is_trivially_copyable_v<GroundItemLabelListener>);
+static_assert(sizeof(GroundItemLabelEvent) == 56);
+static_assert(offsetof(GroundItemLabelEvent, replacement) == 40);
+static_assert(sizeof(GroundItemLabelListener) == 32);
+static_assert(std::is_standard_layout_v<ItemTooltipEditEvent> && std::is_trivially_copyable_v<ItemTooltipEditEvent>);
+static_assert(std::is_standard_layout_v<ItemTooltipEditListener> && std::is_trivially_copyable_v<ItemTooltipEditListener>);
+static_assert(sizeof(ItemTooltipEditEvent) == 72);
+static_assert(offsetof(ItemTooltipEditEvent, replacement) == 56);
+static_assert(sizeof(ItemTooltipEditListener) == 32);
 
 }
 
@@ -180,16 +275,22 @@ struct SharedEventService {
 	SharedEvents::UnregisterItemTooltipListenerFn unregisterItemTooltipListener;
 	SharedEvents::RegisterUiMessageListenerFn     registerUiMessageListener;
 	SharedEvents::UnregisterUiMessageListenerFn   unregisterUiMessageListener;
+	SharedEvents::RegisterGroundItemLabelListenerFn   registerGroundItemLabelListener;
+	SharedEvents::UnregisterGroundItemLabelListenerFn unregisterGroundItemLabelListener;
+	SharedEvents::RegisterItemTooltipEditListenerFn   registerItemTooltipEditListener;
+	SharedEvents::UnregisterItemTooltipEditListenerFn unregisterItemTooltipEditListener;
 };
 
 inline constexpr uint32_t SharedEventServiceSize         = static_cast<uint32_t>(sizeof(SharedEventService));
-inline constexpr uint32_t SharedEventServiceRequiredSize = SharedEventServiceSize;
+inline constexpr uint32_t SharedEventServiceRequiredSize = 40;
+inline constexpr uint32_t SharedEventServiceGroundItemLabelFieldEnd = static_cast<uint32_t>(offsetof(SharedEventService, unregisterGroundItemLabelListener) + sizeof(SharedEvents::UnregisterGroundItemLabelListenerFn));
+inline constexpr uint32_t SharedEventServiceItemTooltipEditFieldEnd = static_cast<uint32_t>(offsetof(SharedEventService, unregisterItemTooltipEditListener) + sizeof(SharedEvents::UnregisterItemTooltipEditListenerFn));
 
 inline auto HasSharedEventServiceField(const SharedEventService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == SharedEventService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<SharedEventService> && std::is_trivially_copyable_v<SharedEventService>);
-static_assert(sizeof(SharedEventService) == 40);
+static_assert(sizeof(SharedEventService) == 72);
 
 }
