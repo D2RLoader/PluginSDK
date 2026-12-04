@@ -186,6 +186,34 @@ Build it with:
 cmake --build build --target D2RLUiPanelSamplePlugin
 ```
 
+## Native dropdown plugin
+
+`dropdown` loads a `DropdownListWidget` with three options in the embedded
+layout. It uses WidgetService version 1 and checks that the running loader's
+service table includes the functions it needs. It works with D2RLoader 1.4.0
+or later when the loader accepts the sample's plugin ABI.
+
+Build it with:
+
+```powershell
+cmake --preset debug
+cmake --build --preset debug --target D2RLDropdownSamplePlugin
+```
+
+Copy `d2rl-dropdown-sample.dll` from `build/obj/debug/bin/debug/d2rloader/plugins/`
+to the game's `d2rloader/plugins` folder. In the game:
+
+1. Run `dropdown-sample` in the console. The dropdown shows `Magic` and the
+   label shows `Selected index: 1`.
+2. Close the console and select `Rare`. The label shows `Selected index: 2`.
+3. Close the panel with Escape and run `dropdown-sample` again. The panel still
+   shows `Rare`. Select `All qualities` to check that the listener is still
+   connected. The label should show `Selected index: 0`.
+
+The sample finds `Quality` and `Selection` by name after each open. If a mod
+replaces the layout, keep both names and the option order. The sample closes
+the panel and logs a warning if it cannot configure either control.
+
 ## Widget and localization plugin
 
 `widget-localization` opens a panel with D2R's normal frame. Its button uses the
@@ -294,7 +322,7 @@ feature needs both.
 | Shared Event | `shared-events` |
 | Diagnostics | `patching` |
 | Game Rule | `game-rules` |
-| Widget | `widget-localization`, `shared-events` |
+| Widget | `widget-localization`, `shared-events`, `dropdown` |
 | Work queue (`ThreadService`) | `item-transaction`, `network-ping`, `game-rules` |
 | Localization | `widget-localization` |
 | Item | `item-transaction` |

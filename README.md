@@ -2673,32 +2673,54 @@ These setters do not send a UI message.
 dropdown change to a target and command. Call it after each panel open. Omit
 the matching message field from the layout. A UI message listener receives
 the custom target before D2R handles the message. Consume a plugin message
-after handling it. The dropdown sends its index as binary data, so read it
-with `getDropdownSelection` in the listener.
+after handling it. For dropdowns, see [Native dropdowns](#native-dropdowns).
 
 `setTooltipText` changes the hover text of a focusable widget, such as a
 button. It accepts up to 16,383 UTF-8 bytes.
 For buttons, it updates both enabled and disabled hover text. Empty text clears it.
-`getDropdownSelection` reads a native dropdown's selected state index.
-For states `["All", "Unique"]`, selecting `"Unique"` returns `1`.
-To receive selection changes, omit `onUpdateMessage` from the dropdown layout.
-Open the panel, find the dropdown, and call `setDropdownUpdateMessage` on the UI thread.
-Repeat this call after each open. For example, use target `"MyPlugin"` and
-command `"QualityChanged"`. Register a UI message listener for that pair.
-Both names must be nonempty, null-terminated strings of at most 127 bytes.
-The setter connects the message directly. It does not register names with the
-layout parser, change the selection, or send a message.
-Set custom targets through the widget service after the panel opens. D2R's
-layout parser does not know plugin-defined target names.
-The dropdown sends its selection as binary data, so `UiMessageEvent::text` is null.
-Read the index with `getDropdownSelection` in the listener. Consume the matching
-message to prevent the native panel handler from processing it.
 `setImageSprite` loads a game UI sprite into an `ImageWidget`. It keeps the
 image's proportions and centers it inside a rectangle in parent coordinates.
 For example, a 98 × 98 rune image stays centered in a 128 × 128 card icon.
 Pass a logical path without `.sprite`, such as
 `items\\misc\\rune\\ber_rune`. Check each optional field with
 `HasWidgetServiceField` before use. Call these functions on the UI thread.
+
+#### Native dropdowns
+
+Use `"type": "DropdownListWidget"` and list the option labels in the widget's
+`fields.states` array. D2R reads and renders these options when it loads your
+plugin layout. The first option is index `0`. For example, with states
+`["All", "Unique"]`, `getDropdownSelection` returns `1` for `"Unique"`.
+Call `setDropdownSelection` on the UI thread after opening the panel to set the
+initial selection. It changes the visible option without sending a change event.
+
+To handle user changes, omit `onUpdateMessage` from the layout and register a
+UI message listener with `SharedEventService`. After each panel open, find the
+dropdown by name and call `setWidgetEventMessage` with
+`Widgets::EventKind::DropdownChanged`. Give it a target and command unique to
+your plugin. Each name must be nonempty, null-terminated, and at most 127 bytes.
+The runtime binding lets you use names the layout parser does not know.
+
+In the listener, match the target and command and call `getDropdownSelection`.
+The dropdown sends the index as binary data, so `UiMessageEvent::text` is null.
+Return `UiMessageAction::Consume` for your message. To preserve the selection
+when reopening the panel, store the index and apply it again before rebinding.
+
+These calls are available in D2RLoader 1.4.0. Query `WidgetService` version 1
+with `context->QueryService(&widgets)`. A version match does not guarantee that
+the service table includes these fields. Check `HasWidgetServiceField` with
+the field end for each function you use, then check its pointer for null:
+
+- `getDropdownSelection`: `WidgetServiceDropdownSelectionFieldEnd`.
+- `setDropdownSelection`: `WidgetServiceSetDropdownSelectionFieldEnd`.
+- `setWidgetEventMessage`: `WidgetServiceSetWidgetEventMessageFieldEnd`.
+- `setDropdownUpdateMessage`: `WidgetServiceSetDropdownUpdateMessageFieldEnd`.
+  This dropdown-specific function binds the same event and can be used when
+  the generic binding is unavailable.
+
+One size check for the last field you use also covers the preceding fields.
+The [dropdown sample](examples/README.md#native-dropdown-plugin) shows the
+layout, service checks, change listener, and reopening logic together.
 
 ### Localization
 

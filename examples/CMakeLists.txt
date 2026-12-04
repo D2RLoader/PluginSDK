@@ -61,6 +61,11 @@ d2rlplugin_add_sample(D2RLUiPanelSamplePlugin "d2rl-ui-panel-sample"
 	ui-panel/ui_panel_sample_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLDropdownSamplePlugin "d2rl-dropdown-sample"
+	dropdown/dropdown_sample_plugin.cpp
+	dropdown/dropdown_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLWidgetLocalizationSamplePlugin "d2rl-widget-localization-sample"
 	widget-localization/widget_localization_sample_plugin.cpp
 	widget-localization/widget_localization_sample_plugin.rc
