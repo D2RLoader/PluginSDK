@@ -324,6 +324,13 @@ using GetLocalPlayerFn                 = Result(__cdecl*)(const PluginContext* c
 using GetCursorItemFn                  = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, ItemHandle* item) noexcept;
 using GetEquippedItemFn                = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, int32_t bodyLocation, ItemHandle* item) noexcept;
 using ForEachInventoryItemFn           = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, const ItemFilter* filter, ItemCallback callback, void* userData) noexcept;
+// Lists the items that lie on the ground in the rooms near player: the rooms
+// that a stock pickup click searches. Each ItemInfo has the container Ground
+// and its x and y are the ground position. A filter works as for
+// forEachInventoryItem; a containerMask without Ground lists nothing. Use the
+// game thread for server items or the UI thread for the items that the
+// client sees. A listed item can be too far for pickUpGroundItem.
+using ForEachGroundItemFn              = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, const ItemFilter* filter, ItemCallback callback, void* userData) noexcept;
 
 // Capture the local player on the UI thread. Use its handle for reads on that
 // thread or in a scheduled game-thread callback. Enumeration is synchronous;
@@ -433,10 +440,13 @@ struct InventoryService {
 	Inventory::GetCursorItemFn                  getCursorItem;
 	Inventory::GetEquippedItemFn                getEquippedItem;
 	Inventory::ForEachInventoryItemFn           forEachInventoryItem;
+	// This field is optional. Check InventoryServiceGroundItemsFieldEnd before calling it.
+	Inventory::ForEachGroundItemFn              forEachGroundItem;
 };
 
 inline constexpr uint32_t InventoryServiceSize                        = static_cast<uint32_t>(sizeof(InventoryService));
-inline constexpr uint32_t InventoryServiceRequiredSize                = InventoryServiceSize;
+inline constexpr uint32_t InventoryServiceRequiredSize                = static_cast<uint32_t>(offsetof(InventoryService, forEachInventoryItem) + sizeof(Inventory::ForEachInventoryItemFn));
+inline constexpr uint32_t InventoryServiceGroundItemsFieldEnd         = static_cast<uint32_t>(offsetof(InventoryService, forEachGroundItem) + sizeof(Inventory::ForEachGroundItemFn));
 inline constexpr uint32_t InventoryServiceConfigurePlayerPageFieldEnd = static_cast<uint32_t>(offsetof(InventoryService, configurePlayerPage) + sizeof(Inventory::ConfigurePlayerPageFn));
 inline constexpr uint32_t InventoryServiceGetPlayerPageConfigurationInfoFieldEnd
     = static_cast<uint32_t>(offsetof(InventoryService, getPlayerPageConfigurationInfo) + sizeof(Inventory::GetPlayerPageConfigurationInfoFn));
@@ -473,6 +483,8 @@ static_assert(InventoryServiceExecuteLocalPlayerMoveFieldEnd == 56);
 static_assert(InventoryServiceIsItemTypeCodeKnownFieldEnd == 64);
 static_assert(InventoryServiceConfigurePlayerPageItemPolicyFieldEnd == 72);
 static_assert(InventoryServiceConfigurePlayerPageCharmPolicyFieldEnd == 80);
-static_assert(sizeof(InventoryService) == 112);
+static_assert(offsetof(InventoryService, forEachGroundItem) == 112);
+static_assert(InventoryServiceGroundItemsFieldEnd == 120);
+static_assert(sizeof(InventoryService) == 120);
 
 }

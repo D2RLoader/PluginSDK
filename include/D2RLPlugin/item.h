@@ -442,6 +442,40 @@ struct SplitStackResult {
 	uint32_t   reserved;
 };
 
+// Where pickUpGroundItem puts the item. Automatic uses the rules of a stock
+// click: a scroll goes into a matching tome, then the belt, then the first
+// free inventory cell. Cursor puts the item on the empty cursor.
+enum class GroundPickupPlacement : uint32_t {
+	Automatic = 0,
+	Cursor    = 1,
+};
+
+// Picks up one ground item for player, as a click on the item does. item
+// comes from InventoryService::forEachGroundItem. maxDistance is the reach in
+// subtiles: zero uses the stock reach of 4, and the maximum is 50. The line
+// from the player to the item must be free. Set flags and reserved to zero.
+struct GroundPickupRequest {
+	uint32_t              structSize;
+	uint32_t              flags;
+	PlayerHandle          player;
+	ItemHandle            item;
+	GroundPickupPlacement placement;
+	uint32_t              maxDistance;
+};
+
+// item is the picked-up item. It keeps its unit id, so it is usually the
+// same handle as the request. container tells where it went: Belt,
+// Inventory, or Cursor. When the item does not exist after the pickup, for
+// example a scroll that went into a tome, item is invalid and container is
+// Unknown. Both values are cleared when the pickup fails.
+struct GroundPickupResult {
+	uint32_t      structSize;
+	uint32_t      flags;
+	ItemHandle    item;
+	ItemContainer container;
+	uint32_t      reserved;
+};
+
 enum class AffixSelection : uint32_t {
 	RandomEligible = 0,
 	ExplicitId     = 1,
@@ -544,6 +578,10 @@ inline constexpr uint32_t SplitStackRequestSize                        = static_
 inline constexpr uint32_t SplitStackRequestRequiredSize                = SplitStackRequestSize;
 inline constexpr uint32_t SplitStackResultSize                         = static_cast<uint32_t>(sizeof(SplitStackResult));
 inline constexpr uint32_t SplitStackResultRequiredSize                 = SplitStackResultSize;
+inline constexpr uint32_t GroundPickupRequestSize                      = static_cast<uint32_t>(sizeof(GroundPickupRequest));
+inline constexpr uint32_t GroundPickupResultSize                       = static_cast<uint32_t>(sizeof(GroundPickupResult));
+inline constexpr uint32_t DefaultGroundPickupDistance                  = 4;
+inline constexpr uint32_t MaxGroundPickupDistance                      = 50;
 inline constexpr uint32_t AffixAugmentRequestSize                      = static_cast<uint32_t>(sizeof(AffixAugmentRequest));
 inline constexpr uint32_t AffixAugmentRequestRequiredSize              = AffixAugmentRequestSize;
 inline constexpr uint32_t AffixAugmentResultSize                       = static_cast<uint32_t>(sizeof(AffixAugmentResult));
@@ -575,6 +613,11 @@ using ExecuteTransactionFn             = Result(__cdecl*)(const PluginContext* c
 using ExecuteExistingItemTransactionFn = Result(__cdecl*)(const PluginContext* context, const ExistingItemTransaction* transaction, ExistingItemTransactionResult* result) noexcept;
 using SplitStackFn                     = Result(__cdecl*)(const PluginContext* context, const SplitStackRequest* request, SplitStackResult* result) noexcept;
 using AugmentItemAffixFn               = Result(__cdecl*)(const PluginContext* context, const AffixAugmentRequest* request, AffixAugmentResult* result) noexcept;
+// Host only, game thread. NotFound: the item is not on the ground near the
+// player, or it is out of reach or behind a wall. Conflict: the player holds
+// a cursor item, or the item has no room. On a failure the item stays on the
+// ground.
+using PickUpGroundItemFn               = Result(__cdecl*)(const PluginContext* context, const GroundPickupRequest* request, GroundPickupResult* result) noexcept;
 // Raw-pointer escape hatch. This requires PluginFlags::NativeHooks and the game
 // thread. The pointer expires when the synchronous callback returns. D2RLoader
 // does not validate or publish changes made through it.
@@ -650,6 +693,14 @@ static_assert(sizeof(SplitStackRequest) == 32);
 static_assert(offsetof(SplitStackResult, cursorItem) == 8);
 static_assert(SplitStackResultRequiredSize == 24);
 static_assert(sizeof(SplitStackResult) == 24);
+static_assert(sizeof(GroundPickupPlacement) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<GroundPickupRequest> && std::is_trivially_copyable_v<GroundPickupRequest>);
+static_assert(std::is_standard_layout_v<GroundPickupResult> && std::is_trivially_copyable_v<GroundPickupResult>);
+static_assert(offsetof(GroundPickupRequest, item) == 16);
+static_assert(offsetof(GroundPickupRequest, maxDistance) == 28);
+static_assert(sizeof(GroundPickupRequest) == 32);
+static_assert(offsetof(GroundPickupResult, container) == 16);
+static_assert(sizeof(GroundPickupResult) == 24);
 static_assert(sizeof(AffixAugmentRequest) == 64);
 static_assert(sizeof(AffixAugmentResult) == 40);
 static_assert(MakeItemCode("r01") == MakeItemCode('r', '0', '1', ' '));
@@ -678,6 +729,8 @@ struct ItemService {
 	// This field is optional. Check ItemServiceTooltipFieldEnd before calling it.
 	Items::GetItemTooltipFn                 getItemTooltip;
 	Items::GetItemPreviewTooltipFn          getItemPreviewTooltip;
+	// This field is optional. Check ItemServiceGroundPickupFieldEnd before calling it.
+	Items::PickUpGroundItemFn               pickUpGroundItem;
 };
 
 inline constexpr uint32_t ItemServiceSize                   = static_cast<uint32_t>(sizeof(ItemService));
@@ -688,6 +741,7 @@ inline constexpr uint32_t ItemServiceAffixAugmentFieldEnd   = static_cast<uint32
 inline constexpr uint32_t ItemServiceDetailsFieldEnd        = static_cast<uint32_t>(offsetof(ItemService, getItemDetails) + sizeof(Items::GetItemDetailsFn));
 inline constexpr uint32_t ItemServiceTooltipFieldEnd        = static_cast<uint32_t>(offsetof(ItemService, getItemTooltip) + sizeof(Items::GetItemTooltipFn));
 inline constexpr uint32_t ItemServicePreviewTooltipFieldEnd = static_cast<uint32_t>(offsetof(ItemService, getItemPreviewTooltip) + sizeof(Items::GetItemPreviewTooltipFn));
+inline constexpr uint32_t ItemServiceGroundPickupFieldEnd   = static_cast<uint32_t>(offsetof(ItemService, pickUpGroundItem) + sizeof(Items::PickUpGroundItemFn));
 
 inline constexpr auto HasItemServiceField(const ItemService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == ItemService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -718,6 +772,8 @@ static_assert(ItemServiceAffixAugmentFieldEnd == 88);
 static_assert(ItemServiceDetailsFieldEnd == 96);
 static_assert(ItemServiceTooltipFieldEnd == 104);
 static_assert(offsetof(ItemService, getItemPreviewTooltip) == 104);
-static_assert(sizeof(ItemService) == 112);
+static_assert(offsetof(ItemService, pickUpGroundItem) == 112);
+static_assert(ItemServiceGroundPickupFieldEnd == 120);
+static_assert(sizeof(ItemService) == 120);
 
 }

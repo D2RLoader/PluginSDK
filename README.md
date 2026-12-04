@@ -1075,6 +1075,27 @@ purchase rolls. Inferior previews are unsupported. Crafted and superior previews
 need explicit modifiers because the preview does not choose a crafting recipe
 or a QualityItems row.
 
+`forEachGroundItem` lists the items that lie on the ground near a player. It
+searches the same rooms as a stock pickup click. Each `ItemInfo` has the
+container `Ground`, and `x` and `y` give the ground position. Call it on the
+game thread for the server items, or on the UI thread for the items that the
+client sees. The field is optional, so check
+`InventoryServiceGroundItemsFieldEnd` first. A listed item can still be too
+far away for a pickup.
+
+```cpp
+static auto __cdecl OnGroundItem(const D2RL::PluginContext*, const D2RL::Items::ItemInfo* item, void* userData) noexcept
+	-> D2RL::Inventory::IterationAction {
+	static_cast<std::vector<D2RL::ItemHandle>*>(userData)->push_back(item->handle);
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+std::vector<D2RL::ItemHandle> groundItems;
+if (D2RL::HasInventoryServiceField(inventory, D2RL::InventoryServiceGroundItemsFieldEnd)) {
+	inventory->forEachGroundItem(context, player, nullptr, OnGroundItem, &groundItems);
+}
+```
+
 D2RLoader 1.3.1 supports one custom player page without saved plugin ownership.
 The `logicalId` field already exists in 1.3.1 for registration and network routing.
 D2RLoader 1.4.0 adds multiple pages and saved plugin ownership in extended saves.
@@ -1335,6 +1356,40 @@ if (D2RL::HasItemServiceField(items, D2RL::ItemServiceSplitStackFieldEnd)) {
 		.structSize = D2RL::Items::SplitStackResultSize,
 	};
 	const auto split = items->splitStack(context, &request, &result);
+}
+```
+
+`pickUpGroundItem` picks up one ground item for a player, as a click on the
+item does. The game moves the item and sends the same item packets as for a
+click. Call it on the game thread of a local game or a TCP/IP host. A remote
+client gets `NotAuthoritative`, and other threads get `Busy`.
+
+- `placement` `Automatic` uses the stock rules: a scroll goes into a matching
+  tome, a potion into the belt, and other items into the first free inventory
+  cell. `Cursor` puts the item on the cursor.
+- `maxDistance` is the reach in subtiles. Zero uses the stock reach of 4. The
+  maximum is 50. The line to the item must also be free.
+- `NotFound`: the item is not on the ground near the player, or it is out of
+  reach or behind a wall. `Conflict`: the player holds a cursor item, or the
+  item has no room. In both cases the item stays where it is.
+
+The item keeps its unit id, so the result usually gives the same handle back,
+with its new container. Check `ItemServiceGroundPickupFieldEnd` first.
+
+```cpp
+if (D2RL::HasItemServiceField(items, D2RL::ItemServiceGroundPickupFieldEnd)) {
+	const D2RL::Items::GroundPickupRequest request {
+		.structSize = D2RL::Items::GroundPickupRequestSize,
+		.player     = player,
+		.item       = groundItem,
+		.placement  = D2RL::Items::GroundPickupPlacement::Automatic,
+	};
+	D2RL::Items::GroundPickupResult result {
+		.structSize = D2RL::Items::GroundPickupResultSize,
+	};
+	if (items->pickUpGroundItem(context, &request, &result) == D2RL::Items::Result::Success) {
+		// result.container is Belt, Inventory, or Cursor.
+	}
 }
 ```
 

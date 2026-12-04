@@ -130,7 +130,7 @@ static_assert(static_cast<uint32_t>(D2RL::Panels::PanelFlags::TextEntry) == 4);
 static_assert(sizeof(D2RL::Input::KeyEvent) == 32);
 static_assert(sizeof(D2RL::Input::KeyListenerRegistration) == 24);
 
-static_assert(sizeof(D2RL::InventoryService) == 112);
+static_assert(sizeof(D2RL::InventoryService) == 120);
 static_assert(alignof(D2RL::InventoryService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::InventoryService::Id) == 5);
 static_assert(D2RL::InventoryService::AbiVersion == 1);
@@ -150,8 +150,10 @@ static_assert(offsetof(D2RL::InventoryService, getCursorItem) == 88);
 static_assert(offsetof(D2RL::InventoryService, getEquippedItem) == 96);
 static_assert(offsetof(D2RL::InventoryService, forEachInventoryItem) == 104);
 static_assert(D2RL::InventoryServiceRequiredSize == 112);
+static_assert(offsetof(D2RL::InventoryService, forEachGroundItem) == 112);
+static_assert(D2RL::InventoryServiceGroundItemsFieldEnd == 120);
 
-static_assert(sizeof(D2RL::ItemService) == 112);
+static_assert(sizeof(D2RL::ItemService) == 120);
 static_assert(alignof(D2RL::ItemService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ItemService::Id) == 15);
 static_assert(D2RL::ItemService::AbiVersion == 1);
@@ -177,6 +179,8 @@ static_assert(D2RL::ItemServiceAffixAugmentFieldEnd == 88);
 static_assert(D2RL::ItemServiceDetailsFieldEnd == 96);
 static_assert(D2RL::ItemServiceTooltipFieldEnd == 104);
 static_assert(D2RL::ItemServicePreviewTooltipFieldEnd == 112);
+static_assert(offsetof(D2RL::ItemService, pickUpGroundItem) == 112);
+static_assert(D2RL::ItemServiceGroundPickupFieldEnd == 120);
 
 static_assert(sizeof(D2RL::ItemInteractionService) == 32);
 static_assert(alignof(D2RL::ItemInteractionService) == 8);
