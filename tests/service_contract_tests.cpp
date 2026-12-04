@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -651,6 +652,25 @@ static_assert(D2RL::WidgetServiceSetDropdownUpdateMessageFieldEnd == 104);
 static_assert(D2RL::WidgetServiceSetWidgetEventMessageFieldEnd == 200);
 static_assert(D2RL::WidgetServiceGetWidgetScreenRectFieldEnd == 208);
 static_assert(D2RL::WidgetServiceReleaseHandleFieldEnd == 216);
+
+// Public reimplemented game functions. Plugins import them by ordinal, so these numbers never change.
+namespace Reimpl = D2RL::Reimplementations;
+static_assert(Reimpl::GetActFromLevelIdInfo.ordinal == 2'008);
+static_assert(Reimpl::PlaceOutdoorPresetGroupInfo.ordinal == 2'009);
+static_assert(Reimpl::GetNamespacedStringIdOrDefaultInfo.ordinal == 2'010);
+static_assert(Reimpl::GetNamespacedStringByIdInfo.ordinal == 2'011);
+static_assert(std::string_view(Reimpl::GetActFromLevelIdInfo.name) == "GetActFromLevelId");
+static_assert(std::string_view(Reimpl::PlaceOutdoorPresetGroupInfo.name) == "PlaceOutdoorPresetGroup");
+static_assert(std::string_view(Reimpl::GetNamespacedStringIdOrDefaultInfo.name) == "GetNamespacedStringIdOrDefault");
+static_assert(std::string_view(Reimpl::GetNamespacedStringByIdInfo.name) == "GetNamespacedStringById");
+static_assert(Reimpl::GetActFromLevelIdInfo.stability == Reimpl::Stability::Supported);
+static_assert(Reimpl::PlaceOutdoorPresetGroupInfo.stability == Reimpl::Stability::TargetSpecific);
+static_assert(Reimpl::GetNamespacedStringIdOrDefaultInfo.stability == Reimpl::Stability::Supported);
+static_assert(Reimpl::GetNamespacedStringByIdInfo.stability == Reimpl::Stability::Supported);
+static_assert(sizeof(Reimpl::StringView) == 16);
+static_assert(alignof(Reimpl::StringView) == 8);
+static_assert(offsetof(Reimpl::StringView, data) == 0);
+static_assert(offsetof(Reimpl::StringView, size) == 8);
 
 static int failures = 0;
 

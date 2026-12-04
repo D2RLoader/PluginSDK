@@ -2884,6 +2884,10 @@ The first supported functions are:
 * `SetUnitCastId` at ordinal 2005
 * `TryGetMonumodConstant` at ordinal 2006
 * `CastAmplifyDamage` at ordinal 2007
+* `GetActFromLevelId` at ordinal 2008
+* `PlaceOutdoorPresetGroup` at ordinal 2009 (target-specific)
+* `GetNamespacedStringIdOrDefault` at ordinal 2010
+* `GetNamespacedStringById` at ordinal 2011
 
 The level helpers return zero for a null pointer or an object with no current
 level. `GetItemHandednessForUnit` returns a named handedness value. It treats a
@@ -2902,6 +2906,41 @@ version. It returns false if the version, table, row, or output is invalid.
 the normal and alternate chance. Monster flags decide whether it can run, then
 D2R's normal radius function applies the curse. Its game and unit arguments must
 be matching live objects. Passing null does nothing.
+
+`GetActFromLevelId` takes a game version (`GameVersionClassic`, `GameVersionLod`,
+or `GameVersionRotw`) and a level ID. It returns the zero-based act from the
+`Act` column of the `Levels` table, so act I is 0. It returns 0 for an invalid
+level ID or act. It reads the data tables. Call it on the game thread while the
+tables are loaded, for example from a game callback.
+
+`PlaceOutdoorPresetGroup` tries to place one outdoor preset at a random free
+position of a level that the game is building. Its arguments are the game
+version, the DRLG level, the `LvlPrest` row, the variant, and the native offset
+and flags values for the fit check. It returns 1 when it placed the preset and 0
+when no position fits. Call it only on the thread that builds this level, while
+the level's outdoor grids exist. A null level or layout stops the process. This
+function is target-specific: its arguments follow the current game build.
+
+`GetNamespacedStringIdOrDefault` returns the string number of a key, such as
+`d2r:Key` or `my_mod:Key`. A key without a namespace uses `d2r`. If the key is
+empty, its `data` is null, or no string table defines it, the function returns
+your `missing` value. Pass the key as a `StringView`: `data` points to the
+characters and `size` is the length in bytes, without a terminating NUL.
+`GetNamespacedStringById` returns the text of a string number, or the game's
+missing-string text. Call both functions on the game thread after the string
+tables are loaded. Copy the returned text if you need it later. It stays valid
+only until the next string table reload.
+
+In this example, `getStringIdOrDefault` (type `GetNamespacedStringIdOrDefaultFn`)
+and `getStringById` (type `GetNamespacedStringByIdFn`) are the functions at
+ordinals 2010 and 2011 of `D2RCore.dll`:
+
+```cpp
+using namespace D2RL::Reimplementations;
+const StringView key { "my_mod:Greeting", 15 };
+const uint16_t   id   = getStringIdOrDefault(&key, 0);
+const char*      text = getStringById(id);
+```
 
 Every other non-null argument must point to the right live D2R object. Call these
 functions only from a game callback where that object is valid. They cannot make

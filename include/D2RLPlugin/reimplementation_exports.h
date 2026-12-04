@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace D2RL::Reimplementations {
@@ -38,6 +39,26 @@ inline constexpr uint8_t GameVersionLod                                      = 2
 inline constexpr uint8_t GameVersionRotw                                     = 3;
 using TryGetMonumodConstantFn                                                = bool(__fastcall*)(uint8_t gameVersion, uint32_t rowId, int32_t* outValue) noexcept;
 using CastAmplifyDamageFn                                                    = void(__fastcall*)(void* game, void* unit) noexcept;
+// Returns the zero-based act of a Levels row, or 0 for an invalid level or act. Reads the data tables,
+// so call it on the game thread while the tables are loaded, for example from a game callback.
+using GetActFromLevelIdFn                                                    = uint8_t(__fastcall*)(uint8_t gameVersion, int32_t levelId) noexcept;
+// `level` is the D2R DRLG level. Call it only on the thread that generates this outdoor level, while the
+// outdoor grids exist. A null level or layout stops the process. Returns 1 when it placed the preset.
+using PlaceOutdoorPresetGroupFn = uint32_t(__fastcall*)(uint8_t gameVersion, void* level, int32_t presetId, int32_t variant, int32_t offset, int32_t flags) noexcept;
+
+// Same layout as D2R's blz::string_view. `data` need not end with NUL.
+struct StringView {
+	const char* data;
+	size_t      size;
+};
+
+static_assert(sizeof(StringView) == 16);
+// Returns the string number of a key such as `d2r:Key` or `mymod:Key`, or `missing`. Call it on the game
+// thread after the string tables are loaded.
+using GetNamespacedStringIdOrDefaultFn = uint16_t(__fastcall*)(const StringView* key, uint16_t missing) noexcept;
+// Returns the text of a string number, or the game's missing-string text. Call it on the game thread after
+// the string tables are loaded. Copy the text: it is valid only until the next string table reload.
+using GetNamespacedStringByIdFn        = const char*(__fastcall*)(uint16_t id) noexcept;
 
 inline constexpr ExportInfo GetLevelIdFromUnitInfo { "GetLevelIdFromUnit", 2'000, Stability::Supported };
 inline constexpr ExportInfo GetLevelIdFromRoomContextInfo { "GetLevelIdFromRoomContext", 2'001, Stability::Supported };
@@ -47,6 +68,10 @@ inline constexpr ExportInfo GenerateUnitCastIdInfo { "GenerateUnitCastId", 2'004
 inline constexpr ExportInfo SetUnitCastIdInfo { "SetUnitCastId", 2'005, Stability::Supported };
 inline constexpr ExportInfo TryGetMonumodConstantInfo { "TryGetMonumodConstant", 2'006, Stability::Supported };
 inline constexpr ExportInfo CastAmplifyDamageInfo { "CastAmplifyDamage", 2'007, Stability::Supported };
+inline constexpr ExportInfo GetActFromLevelIdInfo { "GetActFromLevelId", 2'008, Stability::Supported };
+inline constexpr ExportInfo PlaceOutdoorPresetGroupInfo { "PlaceOutdoorPresetGroup", 2'009, Stability::TargetSpecific };
+inline constexpr ExportInfo GetNamespacedStringIdOrDefaultInfo { "GetNamespacedStringIdOrDefault", 2'010, Stability::Supported };
+inline constexpr ExportInfo GetNamespacedStringByIdInfo { "GetNamespacedStringById", 2'011, Stability::Supported };
 
 static_assert(sizeof(Stability) == sizeof(uint32_t));
 
