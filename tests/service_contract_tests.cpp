@@ -167,7 +167,7 @@ static_assert(offsetof(D2RL::ItemInteractionService, supportedContainerMask) == 
 static_assert(D2RL::ItemInteractionServiceRequiredSize == 24);
 static_assert(D2RL::ItemInteractionServiceSupportedContainerMaskFieldEnd == 28);
 
-static_assert(sizeof(D2RL::MutationService) == 64);
+static_assert(sizeof(D2RL::MutationService) == 72);
 static_assert(alignof(D2RL::MutationService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::MutationService::Id) == 19);
 static_assert(D2RL::MutationService::AbiVersion == 1);
@@ -180,7 +180,14 @@ static_assert(offsetof(D2RL::MutationService, stageInlineHook) == 32);
 static_assert(offsetof(D2RL::MutationService, commit) == 40);
 static_assert(offsetof(D2RL::MutationService, getInlineHookOriginal) == 48);
 static_assert(offsetof(D2RL::MutationService, cancelTransaction) == 56);
+static_assert(offsetof(D2RL::MutationService, stageRelay) == 64);
 static_assert(D2RL::MutationServiceRequiredSize == 64);
+static_assert(D2RL::MutationServiceStageRelayFieldEnd == 72);
+static_assert(sizeof(D2RL::Mutations::RelayRequest) == 16);
+static_assert(offsetof(D2RL::Mutations::RelayRequest, structSize) == 0);
+static_assert(offsetof(D2RL::Mutations::RelayRequest, flags) == 4);
+static_assert(offsetof(D2RL::Mutations::RelayRequest, target) == 8);
+static_assert(D2RL::Mutations::RelayRequestRequiredSize == 16);
 
 static_assert(sizeof(D2RL::OverlayService) == 88);
 static_assert(alignof(D2RL::OverlayService) == 8);

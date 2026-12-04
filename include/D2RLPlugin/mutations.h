@@ -12,8 +12,16 @@ struct PluginContext;
 
 namespace Mutations {
 
-// A mutation is a byte patch or inline hook. A transaction applies every
-// staged mutation together, or restores the original bytes when commit fails.
+// A mutation is a byte patch, inline hook, or image relay. A transaction applies
+// every staged mutation together, or restores the original bytes when commit
+// fails.
+//
+// An image relay is a 16-byte slot inside D2R.exe that jumps to plugin code.
+// Use it when a relative call or jump must reach a function outside D2R.exe:
+// stage the relay, then stage a relative patch whose targetRva is the returned
+// relay RVA. A relative patch may target a relay slot only when the same plugin
+// staged it in the same transaction, or wrote it in an earlier transaction that
+// is still committed. No plugin may write inside the relay section.
 using TransactionHandle = uint64_t;
 using OperationHandle   = uint64_t;
 
@@ -79,8 +87,8 @@ struct BytePatchRequest {
 };
 
 // A relative patch writes a near call or jump followed by NOP bytes. The
-// target is another RVA in D2R.exe. Size must be at least 5 bytes. Set flags and
-// reserved to zero.
+// target is another RVA in D2R.exe, or a relay slot from stageRelay. Size must
+// be at least 5 bytes. Set flags and reserved to zero.
 struct Rel32PatchRequest {
 	uint32_t       structSize;
 	uint32_t       flags;
@@ -108,6 +116,17 @@ struct InlineHookRequest {
 	uintptr_t   reserved2;
 };
 
+// A relay jumps to target, which must be committed executable memory, usually
+// a function of the plugin. Set flags to zero. A plugin can hold up to 256
+// relay slots. A slot that was written once is never given out again in this
+// process, also after rollback or unload. Cancel frees a slot that was not
+// written.
+struct RelayRequest {
+	uint32_t    structSize;
+	uint32_t    flags;
+	const void* target;
+};
+
 struct CommitResult {
 	uint32_t        structSize;
 	// OriginalStateRestored means that no operation from a failed commit remains
@@ -124,6 +143,8 @@ inline constexpr uint32_t Rel32PatchRequestSize         = static_cast<uint32_t>(
 inline constexpr uint32_t Rel32PatchRequestRequiredSize = Rel32PatchRequestSize;
 inline constexpr uint32_t InlineHookRequestSize         = static_cast<uint32_t>(sizeof(InlineHookRequest));
 inline constexpr uint32_t InlineHookRequestRequiredSize = InlineHookRequestSize;
+inline constexpr uint32_t RelayRequestSize              = static_cast<uint32_t>(sizeof(RelayRequest));
+inline constexpr uint32_t RelayRequestRequiredSize      = RelayRequestSize;
 inline constexpr uint32_t CommitResultSize              = static_cast<uint32_t>(sizeof(CommitResult));
 inline constexpr uint32_t CommitResultRequiredSize      = CommitResultSize;
 
@@ -134,6 +155,7 @@ using StageInlineHookFn       = Result(__cdecl*)(const PluginContext* context, T
 using CommitFn                = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, CommitResult* result) noexcept;
 using GetInlineHookOriginalFn = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, OperationHandle operation, void** original) noexcept;
 using CancelTransactionFn     = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction) noexcept;
+using StageRelayFn            = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, const RelayRequest* request, OperationHandle* operation, uint64_t* relayRva) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(FailureReason) == sizeof(uint32_t));
@@ -141,10 +163,13 @@ static_assert(sizeof(CommitFlags) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<BytePatchRequest> && std::is_trivially_copyable_v<BytePatchRequest>);
 static_assert(std::is_standard_layout_v<Rel32PatchRequest> && std::is_trivially_copyable_v<Rel32PatchRequest>);
 static_assert(std::is_standard_layout_v<InlineHookRequest> && std::is_trivially_copyable_v<InlineHookRequest>);
+static_assert(std::is_standard_layout_v<RelayRequest> && std::is_trivially_copyable_v<RelayRequest>);
 static_assert(std::is_standard_layout_v<CommitResult> && std::is_trivially_copyable_v<CommitResult>);
 static_assert(sizeof(BytePatchRequest) == 48);
 static_assert(sizeof(Rel32PatchRequest) == 48);
 static_assert(sizeof(InlineHookRequest) == 48);
+static_assert(sizeof(RelayRequest) == 16);
+static_assert(offsetof(RelayRequest, target) == 8);
 static_assert(sizeof(CommitResult) == 24);
 
 }
@@ -168,16 +193,23 @@ struct MutationService {
 	// Cancels a transaction that did not commit. Successful changes remain until
 	// the plugin unloads.
 	Mutations::CancelTransactionFn     cancelTransaction;
+	// Reserves a relay slot that jumps to request->target and writes its RVA to
+	// relayRva at once. Commit writes the slot before the patches that use it.
+	// Check HasMutationServiceField with MutationServiceStageRelayFieldEnd first.
+	Mutations::StageRelayFn            stageRelay;
 };
 
-inline constexpr uint32_t MutationServiceSize         = static_cast<uint32_t>(sizeof(MutationService));
-inline constexpr uint32_t MutationServiceRequiredSize = MutationServiceSize;
+inline constexpr uint32_t MutationServiceSize               = static_cast<uint32_t>(sizeof(MutationService));
+inline constexpr uint32_t MutationServiceRequiredSize       = static_cast<uint32_t>(offsetof(MutationService, cancelTransaction) + sizeof(Mutations::CancelTransactionFn));
+inline constexpr uint32_t MutationServiceStageRelayFieldEnd = static_cast<uint32_t>(offsetof(MutationService, stageRelay) + sizeof(Mutations::StageRelayFn));
 
 inline auto HasMutationServiceField(const MutationService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == MutationService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<MutationService> && std::is_trivially_copyable_v<MutationService>);
-static_assert(sizeof(MutationService) == 64);
+static_assert(sizeof(MutationService) == 72);
+static_assert(MutationServiceRequiredSize == 64);
+static_assert(MutationServiceStageRelayFieldEnd == 72);
 
 }
