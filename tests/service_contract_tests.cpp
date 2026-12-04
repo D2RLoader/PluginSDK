@@ -31,7 +31,7 @@ static_assert(offsetof(D2RL::DataTableService, findRowById) == 24);
 static_assert(offsetof(D2RL::DataTableService, findRowByCode) == 32);
 static_assert(D2RL::DataTableServiceRequiredSize == 40);
 
-static_assert(sizeof(D2RL::DiagnosticsService) == 24);
+static_assert(sizeof(D2RL::DiagnosticsService) == 32);
 static_assert(alignof(D2RL::DiagnosticsService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::DiagnosticsService::Id) == 10);
 static_assert(D2RL::DiagnosticsService::AbiVersion == 1);
@@ -41,6 +41,8 @@ static_assert(offsetof(D2RL::DiagnosticsService, queryHookStatus) == 8);
 static_assert(offsetof(D2RL::DiagnosticsService, enumerateModificationRanges) == 16);
 static_assert(D2RL::DiagnosticsServiceRequiredSize == 16);
 static_assert(D2RL::DiagnosticsServiceEnumerateModificationRangesFieldEnd == 24);
+static_assert(offsetof(D2RL::DiagnosticsService, enumerateTrackedModifications) == 24);
+static_assert(D2RL::DiagnosticsServiceEnumerateTrackedModificationsFieldEnd == 32);
 static_assert(static_cast<uint32_t>(D2RL::Diagnostics::Result::BufferTooSmall) == 5);
 static_assert(static_cast<uint32_t>(D2RL::Diagnostics::CallThroughState::Unknown) == 0);
 static_assert(static_cast<uint32_t>(D2RL::Diagnostics::CallThroughState::No) == 1);

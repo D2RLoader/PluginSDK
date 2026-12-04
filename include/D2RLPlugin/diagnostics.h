@@ -93,6 +93,12 @@ using QueryHookStatusFn             = Result(__cdecl*)(const PluginContext* cont
 // Call once with ranges set to null and capacity set to zero. count receives the
 // required number of entries. BufferTooSmall means the query found entries.
 using EnumerateModificationRangesFn = Result(__cdecl*)(const PluginContext* context, const HookQuery* query, ModificationRange* ranges, uint32_t capacity, uint32_t* count) noexcept;
+// Lists every patch and inline hook that plugins made through D2RLoader, sorted
+// by RVA and then by the order of registration. Each entry is Tracked, with
+// kind BytePatch or InlineHook, its callThrough state, and its owner. The count
+// rules are the same as for EnumerateModificationRangesFn. D2RLoader's own
+// patches and bytes that a DLL writes directly are not in the list.
+using EnumerateTrackedModificationsFn = Result(__cdecl*)(const PluginContext* context, ModificationRange* entries, uint32_t capacity, uint32_t* count) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(ModificationState) == sizeof(uint32_t));
@@ -114,13 +120,16 @@ struct DiagnosticsService {
 	uint32_t                                   serviceSize;
 	uint32_t                                   serviceVersion;
 	Diagnostics::QueryHookStatusFn             queryHookStatus;
-	Diagnostics::EnumerateModificationRangesFn enumerateModificationRanges;
+	Diagnostics::EnumerateModificationRangesFn   enumerateModificationRanges;
+	Diagnostics::EnumerateTrackedModificationsFn enumerateTrackedModifications;
 };
 
 inline constexpr uint32_t DiagnosticsServiceSize         = static_cast<uint32_t>(sizeof(DiagnosticsService));
 inline constexpr uint32_t DiagnosticsServiceRequiredSize = 16;
 inline constexpr uint32_t DiagnosticsServiceEnumerateModificationRangesFieldEnd
     = static_cast<uint32_t>(offsetof(DiagnosticsService, enumerateModificationRanges) + sizeof(Diagnostics::EnumerateModificationRangesFn));
+inline constexpr uint32_t DiagnosticsServiceEnumerateTrackedModificationsFieldEnd
+    = static_cast<uint32_t>(offsetof(DiagnosticsService, enumerateTrackedModifications) + sizeof(Diagnostics::EnumerateTrackedModificationsFn));
 
 inline auto HasDiagnosticsServiceField(const DiagnosticsService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == DiagnosticsService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -129,7 +138,9 @@ inline auto HasDiagnosticsServiceField(const DiagnosticsService* service, uint32
 static_assert(std::is_standard_layout_v<DiagnosticsService> && std::is_trivially_copyable_v<DiagnosticsService>);
 static_assert(offsetof(DiagnosticsService, enumerateModificationRanges) == 16);
 static_assert(DiagnosticsServiceEnumerateModificationRangesFieldEnd == 24);
-static_assert(sizeof(DiagnosticsService) == 24);
+static_assert(offsetof(DiagnosticsService, enumerateTrackedModifications) == 24);
+static_assert(DiagnosticsServiceEnumerateTrackedModificationsFieldEnd == 32);
+static_assert(sizeof(DiagnosticsService) == 32);
 
 namespace Diagnostics {
 
