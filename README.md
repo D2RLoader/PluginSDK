@@ -540,6 +540,46 @@ that does not host the game does not run them.
   Poison sends its skill id and level, and burn sends 0. When poison stacks
   (the `canstack` column of `States.txt`), the existing state is the poison of
   the same source.
+
+  From D2RLoader 1.4.1, the event also has these fields. Check
+  `HasTimedStateEventField(event, TimedStateEventRootOwnerFieldEnd)` before
+  you use them:
+  - `difficulty`: 0 Normal, 1 Nightmare, 2 Hell.
+  - `existingLevel`: the level of the existing state, or 0 without one.
+  - `sourceRootOwner` and `sourceRootOwnerUnit`: the unit at the top of the
+    source's owner chain. A missile goes to the unit that fired it, and a
+    summon, a minion, or a hireling goes to its owner. For example, the
+    missile of a Necromancer's skeleton mage gives the Necromancer. A source
+    without an owner is its own root owner.
+
+  A listener can also change `level`, and the state keeps it. A plugin can
+  store a count there, for example the number of stacked hits. With `Native`,
+  the game compares the new level with `existingLevel`: the same level
+  refreshes, a lower level is rejected, and a higher level replaces the state.
+  So a plugin that stores a count usually selects `UpdateExisting`. Burn and
+  poison ignore a changed level, because the game finds a poison stack by its
+  level. An older D2RLoader ignores a changed level too.
+
+  ```cpp
+  // Open Wounds from a player or a player's summon stacks up to three hits.
+  static void __cdecl StackOpenWounds(const D2RL::PluginContext*, D2RL::Combat::TimedStateEvent* event, void*) noexcept {
+      if (!D2RL::Combat::HasTimedStateEventField(event, D2RL::Combat::TimedStateEventRootOwnerFieldEnd)) return;
+      if (event->sourceRootOwner.type != D2RL::Lifecycle::UnitType::Player) return;
+      if (event->hasExisting == 0) {
+          event->level = 1;
+          return;
+      }
+
+      if (event->existingLevel < 3) {
+          event->value = event->existingValue + event->value;
+          event->level = event->existingLevel + 1;
+      } else {
+          event->value = event->existingValue;
+          event->level = event->existingLevel;
+      }
+      event->action = D2RL::Combat::StateAction::UpdateExisting;
+  }
+  ```
 - An item effect listener runs before an effect handler of the game runs.
   Item stats select these handlers in the `itemeventfunc1` and
   `itemeventfunc2` columns of `ItemStatCost.txt`, and skills use the same

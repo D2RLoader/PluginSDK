@@ -28,14 +28,28 @@ static void __cdecl LimitCrushingBlow(const D2RL::PluginContext*, D2RL::Combat::
 	if (event->damage > Limit) event->damage = Limit;
 }
 
-// A new Open Wounds hit adds its drain to the existing drain, up to three hits.
+// Open Wounds from a player, or from a player's summon or its missiles, stacks
+// up to three hits. The state keeps the hit count in its level. An older
+// D2RLoader without the level fields keeps the retail rule.
 static void __cdecl StackOpenWounds(const D2RL::PluginContext*, D2RL::Combat::TimedStateEvent* event, void*) noexcept {
-	if (event->hasExisting == 0) return;
+	if (!D2RL::Combat::HasTimedStateEventField(event, D2RL::Combat::TimedStateEventRootOwnerFieldEnd)) return;
+	if (event->sourceRootOwner.type != D2RL::Lifecycle::UnitType::Player) return;
 
-	const int32_t limit = event->value * 3;
-	const int32_t total = event->existingValue + event->value;
-	event->value        = total > limit ? limit : total;
-	event->action       = D2RL::Combat::StateAction::UpdateExisting;
+	constexpr int32_t MaxHits = 3;
+	if (event->hasExisting == 0) {
+		event->level = 1;
+		return;
+	}
+
+	const int32_t hits = event->existingLevel;
+	if (hits >= MaxHits) {
+		event->value = event->existingValue;
+		event->level = hits;
+	} else {
+		event->value = event->existingValue + event->value;
+		event->level = hits + 1;
+	}
+	event->action = D2RL::Combat::StateAction::UpdateExisting;
 }
 
 static void RecordCast(uint64_t key, uint32_t frame) noexcept {

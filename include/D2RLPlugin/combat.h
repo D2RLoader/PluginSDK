@@ -73,8 +73,9 @@ enum class StateAction : uint32_t {
 	// Do not apply the state. Lower-priority listeners do not run.
 	Reject = 1,
 	// Keep the existing state and write value and duration into it. A zero
-	// duration keeps the existing expiry. Without an existing state, this works
-	// like Native.
+	// duration keeps the existing expiry. A changed level is also written.
+	// Otherwise the state keeps its level. Without an existing state, this
+	// works like Native.
 	UpdateExisting = 2,
 	// Remove the existing state and create a new one.
 	ReplaceExisting = 3,
@@ -93,6 +94,24 @@ enum class StateAction : uint32_t {
 // value is at least existingValue. UpdateExisting also writes a lower damage.
 // A value or duration of zero or less applies nothing, like Reject. With
 // stacking poison, the existing state is the poison of the same source.
+//
+// From D2RLoader 1.4.1, the event has the fields below. Check
+// HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd first. An
+// older D2RLoader sends a smaller event and ignores a changed level.
+// - difficulty is the game difficulty: 0 Normal, 1 Nightmare, 2 Hell.
+// - existingLevel is the level of the existing state, 0 without one. Burn has
+//   level 0.
+// - sourceRootOwner is the unit at the top of the source's owner chain: a
+//   missile goes to the unit that fired it, and a minion, a summon, or a
+//   hireling goes to its owner, until the owner is not a monster. A player's
+//   summon and the missiles of that summon give the player. It is the source
+//   itself when the source has no owner, and Invalid when there is no source.
+//   sourceRootOwnerUnit is its native unit.
+// - A listener can change level. The state keeps the level, so a plugin can
+//   store a count in it. Native compares the changed level with existingLevel:
+//   the same level refreshes, a lower level is rejected, and a higher level
+//   replaces the state. Burn and poison ignore a changed level, because the
+//   game finds a poison stack by its level.
 struct TimedStateEvent {
 	uint32_t                structSize;
 	uint32_t                flags;
@@ -113,6 +132,10 @@ struct TimedStateEvent {
 	uint32_t                existingFramesLeft;
 	StateAction             action;
 	uint32_t                reserved;
+	uint32_t                difficulty;
+	int32_t                 existingLevel;
+	Lifecycle::UnitIdentity sourceRootOwner;
+	void*                   sourceRootOwnerUnit;
 };
 
 // The game's effect handler table has the handlers 1 to 40. ItemStatCost.txt
@@ -406,6 +429,7 @@ using UnregisterListenerFn              = Result(__cdecl*)(const PluginContext* 
 
 inline constexpr uint32_t CrushingBlowEventSize               = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
 inline constexpr uint32_t TimedStateEventSize                 = static_cast<uint32_t>(sizeof(TimedStateEvent));
+inline constexpr uint32_t TimedStateEventRootOwnerFieldEnd    = static_cast<uint32_t>(offsetof(TimedStateEvent, sourceRootOwnerUnit) + sizeof(void*));
 inline constexpr uint32_t ItemEffectEventSize                 = static_cast<uint32_t>(sizeof(ItemEffectEvent));
 inline constexpr uint32_t ProcCastEventSize                   = static_cast<uint32_t>(sizeof(ProcCastEvent));
 inline constexpr uint32_t ReflectedDamageEventSize            = static_cast<uint32_t>(sizeof(ReflectedDamageEvent));
@@ -425,6 +449,10 @@ inline constexpr uint32_t SkillCostListenerSize               = static_cast<uint
 inline constexpr uint32_t SkillCostListenerRequiredSize       = SkillCostListenerSize;
 inline constexpr uint32_t DamageListenerSize                  = static_cast<uint32_t>(sizeof(DamageListener));
 inline constexpr uint32_t DamageListenerRequiredSize          = DamageListenerSize;
+
+inline auto HasTimedStateEventField(const TimedStateEvent* event, uint32_t fieldEndOffset) noexcept -> bool {
+	return event != nullptr && event->structSize >= fieldEndOffset;
+}
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Origin) == sizeof(uint32_t));
@@ -452,9 +480,14 @@ static_assert(std::is_standard_layout_v<DamageListener> && std::is_trivially_cop
 static_assert(sizeof(CrushingBlowEvent) == 96);
 static_assert(offsetof(CrushingBlowEvent, game) == 48);
 static_assert(offsetof(CrushingBlowEvent, damage) == 88);
-static_assert(sizeof(TimedStateEvent) == 112);
+static_assert(sizeof(TimedStateEvent) == 144);
 static_assert(offsetof(TimedStateEvent, game) == 48);
 static_assert(offsetof(TimedStateEvent, action) == 104);
+static_assert(offsetof(TimedStateEvent, difficulty) == 112);
+static_assert(offsetof(TimedStateEvent, existingLevel) == 116);
+static_assert(offsetof(TimedStateEvent, sourceRootOwner) == 120);
+static_assert(offsetof(TimedStateEvent, sourceRootOwnerUnit) == 136);
+static_assert(TimedStateEventRootOwnerFieldEnd == 144);
 static_assert(sizeof(ItemEffectEvent) == 104);
 static_assert(offsetof(ItemEffectEvent, game) == 48);
 static_assert(offsetof(ItemEffectEvent, argument) == 80);
