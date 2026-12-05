@@ -1,7 +1,7 @@
 // Builds the API reference pages from the public SDK headers.
 // Run: node docs/generator/build.ts             checks the headers and writes the page sources to build/reference/
 //      node docs/generator/build.ts --publish   also writes the pages and the sidebar menu to the wiki
-//      node docs/generator/build.ts --service WidgetService   checks one service table, also one that is not in the services list
+//      node docs/generator/build.ts --service WidgetService   checks one table, also one that is not in a list of read.ts
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -27,7 +27,7 @@ try {
 	const reference = readReference(root, only);
 	if (only) {
 		// A check of one service writes no files, so that several checks can run at the same time.
-		console.log(`${only}: ${reference.services[0].functions.length} functions, no problem.`);
+		console.log(`${only}: ${reference.tables[0].functions.length} functions, no problem.`);
 		process.exit(0);
 	}
 
@@ -42,7 +42,7 @@ try {
 		writeFileSync(file, `<!-- ${page.title}: ${page.description} -->\n\n${page.content}`);
 	}
 	writeFileSync(join(out, "navigation.json"), `${JSON.stringify(navigation, null, "\t")}\n`);
-	console.log(`Built ${pages.length} pages for ${reference.services.length} service(s) in ${out}`);
+	console.log(`Built ${pages.length} pages for ${reference.tables.length} table(s) in ${out}`);
 
 	if (process.argv.includes("--publish")) {
 		const { D2RL_WIKI_URL: url, D2RL_WIKI_SITE: site, D2RL_WIKI_TOKEN: token } = process.env;

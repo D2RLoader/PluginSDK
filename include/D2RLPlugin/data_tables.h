@@ -253,7 +253,7 @@ struct DataTableService {
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.2.0
 	DataTables::GetTableFn      getTable;
@@ -276,7 +276,7 @@ struct DataTableService {
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.2.0
 	DataTables::GetRowFn        getRow;
@@ -302,7 +302,7 @@ struct DataTableService {
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.2.0
 	DataTables::FindRowByIdFn   findRowById;
@@ -327,7 +327,7 @@ struct DataTableService {
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.2.0
 	DataTables::FindRowByCodeFn findRowByCode;

@@ -7,7 +7,7 @@ This folder builds the function reference of the Plugin SDK from the public head
 | File | Job |
 |-|-|
 | `build.ts` | The entry point. It holds the wiki path of the reference (`sdk/api`) and the locale (`en`). |
-| `read.ts` | Reads the service tables and their comments with clang, and checks the tags. It holds the `services` list. |
+| `read.ts` | Reads the function tables and their comments with clang, and checks the tags. It holds the `coreTables` list and the `services` list. |
 | `pages.ts` | Makes the HTML of the pages and the sidebar menu. |
 | `wiki.ts` | Writes the pages and the menu to a Wiki.js 3 site through its REST API. |
 | `reference.css` | The look of the pages and of the sidebar marks. |
@@ -58,19 +58,30 @@ The last line of the output gives the numbers, for example `0 created, 2 updated
 
 Each generated page has the tag `sdk-generated`. The command replaces and deletes only pages with this tag. If a page without the tag is at a path that the reference needs, the command stops and names the page. Do not remove the tag in the wiki.
 
+## Tables and paths
+
+The reference has one page for each function table and one page for each function of the table.
+
+| Table | List in `read.ts` | Path of the table page |
+|-|-|-|
+| `PluginApi`, the functions that each plugin gets with its context | `coreTables` | `sdk/api/plugin-api` |
+| A service, for example `WidgetService` | `services` | `sdk/api/services/widget` |
+
+A function page is one level below its table page, for example `sdk/api/services/widget/set-text`. The index page and the sidebar menu show the core tables first, and then the services by name.
+
 ## What comes from where
 
 | Part of a page | Source |
 |-|-|
-| Function name, return type, argument types | The service table and the function type in the header. Clang reads them. |
+| Function name, return type, argument types | The function table and the function type in the header. Clang reads them. |
 | Description, argument names and texts, return text | The `///` comment above the table member. |
 | Side, thread, time, first release | The four tags in that comment. |
 | NEW badge | `@since` equals `D2RL_SDK_VERSION` in `version.h`. |
-| Example | The optional file `docs/examples/<service>/<function>.cpp`. |
+| Example | The optional file `docs/examples/<table>/<function>.cpp`. |
 
 ## Comment format
 
-Put a `///` comment above each member of a service table:
+Put a `///` comment above each function member of a table:
 
 ```cpp
 /// Changes the label of a TextBoxWidget. It does not edit an input field.
@@ -95,7 +106,7 @@ Widgets::SetTextFn setText;
 | `@retval <value> <text>` | One line for each value of the result enum that the function can return | When the function returns this value. Write the line for the success value first. |
 | `@return <text>` | Text | What the function returns. For a function that does not return an enum. Omit it for `void`. |
 | `@side` | `client`, `server`, `shared` | Where the function works: in the game client, on the host of the game, or on both |
-| `@thread` | `ui`, `game`, `ui-or-game`, `callback`, `any` | The thread that must make the call. `ui-or-game`: the UI thread or the game thread, but no other thread. `callback`: only inside the callback that gave the function its handle, on the thread of that callback. |
+| `@thread` | `ui`, `game`, `ui-or-game`, `callback`, `owner`, `any` | The thread that must make the call. `ui-or-game`: the UI thread or the game thread, but no other thread. `callback`: only inside the callback that gave the function its handle, on the thread of that callback. `owner`: the thread that owns the data that the function reads or writes, for example a unit or the loaded data tables. Use it when the correct thread depends on the data, and name the thread in the comment text. When the owning thread is always the UI thread or always the game thread, use `ui` or `game`. If D2RLoader does not check the thread of a function, say so in the comment text. |
 | `@when` | `load`, `active`, `any` | `load`: only while the plugin loads. `active`: only after the plugin loaded. `any`: both. |
 | `@since` | An SDK release, for example `0.4.0` | The first release that has the function |
 
@@ -118,9 +129,11 @@ The generator cannot compare the argument names with the names in the function t
 2. Check the one service: `node docs/generator/build.ts --service <Name>`, for example `--service WidgetService`. This works before the service is in the list. Correct each problem that the command reports.
 3. Add the name of the service to the `services` list at the top of `read.ts`, and build.
 
+A table that is not a service goes into the `coreTables` list. The `--service` option also checks such a table, for example `--service PluginApi`.
+
 ## Add an example
 
-Write the example to `docs/examples/<service>/<function>.cpp`, with both names in lower case and with hyphens, for example `docs/examples/widget/set-text.cpp`. The page shows the file below the return value.
+Write the example to `docs/examples/<table>/<function>.cpp`, with both names in lower case and with hyphens, for example `docs/examples/widget/set-text.cpp`. The folder name is the last part of the path of the table page. The page shows the file below the return value.
 
 ## The look
 

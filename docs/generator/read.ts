@@ -1,16 +1,18 @@
-// Reads the service tables and their doc comments from the public SDK headers.
+// Reads the function tables and their doc comments from the public SDK headers.
 // Clang reads the headers. This file only arranges and checks what clang reports.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-// Services whose table members all have a doc comment. Add a service when its header is converted.
+// The tables whose members all have a doc comment.
+// A core table is not a service: each plugin gets it with its context. Add a service when its header is converted.
+const coreTables = ["PluginApi"];
 const services = ["ChatCommandService", "CombatService", "CustomTableService", "DataTableService", "DiagnosticsService", "EncounterService", "GameRuleService", "HttpService", "InputService", "InventoryService", "ItemInteractionService", "ItemService", "LifecycleService", "LocalizationService", "MutationService", "NetworkService", "OverlayService", "PanelService", "PluginCommunicationService", "ResourceService", "SharedEventService", "StatService", "ThreadService", "WidgetService"];
 
 const tagValues: Record<string, string[]> = {
 	side: ["client", "server", "shared"],
-	thread: ["ui", "game", "ui-or-game", "callback", "any"],
+	thread: ["ui", "game", "ui-or-game", "callback", "owner", "any"],
 	when: ["load", "active", "any"],
 };
 
@@ -28,10 +30,12 @@ export type Fn = {
 };
 // What readFunction needs from the headers as a whole: the SDK release, and the value names of each enum by the id of its declaration.
 type Headers = { root: string; sdkVersion: string; enums: Map<string, string[]> };
-export type Service = { name: string; slug: string; header: string; functions: Fn[] };
-export type Reference = { sdkVersion: string; services: Service[] };
+export type Table = { name: string; slug: string; header: string; core: boolean; functions: Fn[] };
+// The core tables come first, then the services by name.
+export type Reference = { sdkVersion: string; tables: Table[] };
 
 const kebab = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+const tableSlug = (name: string) => kebab(name.replace(/Service$/, ""));
 const typeText = (type: string) => type.replace(/ ([*&])/g, "$1");
 
 function readAst(include: string): Node {
@@ -82,8 +86,8 @@ function checkReturn(where: string, returnNode: Node | undefined, returns: strin
 	}
 }
 
-function readFunction(headers: Headers, service: string, field: Node, alias: Node, errors: string[]): Fn | undefined {
-	const where = `${service}.${field.name}`;
+function readFunction(headers: Headers, table: string, field: Node, alias: Node, errors: string[]): Fn | undefined {
+	const where = `${table}.${field.name}`;
 	const proto = find(alias, "FunctionProtoType");
 	if (!proto) return undefined;
 
@@ -120,7 +124,7 @@ function readFunction(headers: Headers, service: string, field: Node, alias: Nod
 	}
 
 	const slug = kebab(field.name ?? "");
-	const examplePath = join(headers.root, "docs", "examples", kebab(service.replace(/Service$/, "")), `${slug}.cpp`);
+	const examplePath = join(headers.root, "docs", "examples", tableSlug(table), `${slug}.cpp`);
 	return {
 		name: field.name ?? "", slug, returnType, paragraphs, results,
 		args: argTypes.map((type, index) => ({ type, name: params[index]?.name ?? "", text: params[index]?.text ?? "" })),
@@ -131,9 +135,9 @@ function readFunction(headers: Headers, service: string, field: Node, alias: Nod
 }
 
 // Throws an error that lists each problem when a comment or a tag is missing or wrong.
-// With only, it reads that one service, also when the service is not in the services list.
+// With only, it reads that one table, also when the table is not in a list.
 export function readReference(root: string, only?: string): Reference {
-	const wanted = only ? [only] : services;
+	const wanted = only ? [only] : [...coreTables, ...services];
 	const include = join(root, "include");
 	const errors: string[] = [];
 	const versionHeader = readFileSync(join(include, "D2RLPlugin", "version.h"), "utf8");
@@ -167,11 +171,11 @@ export function readReference(root: string, only?: string): Reference {
 			if (fn) functions.push(fn);
 		}
 		functions.sort((a, b) => a.name.localeCompare(b.name));
-		return { name, slug: kebab(name.replace(/Service$/, "")), header, functions };
+		return { name, slug: tableSlug(name), header, core: coreTables.includes(name), functions };
 	});
 
-	read.sort((a, b) => a.name.localeCompare(b.name));
+	read.sort((a, b) => Number(b.core) - Number(a.core) || a.name.localeCompare(b.name));
 
 	if (errors.length > 0) throw new Error(`${errors.length} problem(s):\n${errors.map((error) => `  ${error}`).join("\n")}`);
-	return { sdkVersion, services: read };
+	return { sdkVersion, tables: read };
 }

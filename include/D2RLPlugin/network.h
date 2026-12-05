@@ -991,6 +991,10 @@ struct NetworkService {
 	/// When called outside a network callback, this waits for calls to the channel's callbacks to finish.
 	/// Do not hold a lock that a callback needs. From inside a network callback, removal does not wait.
 	/// D2RLoader attempts to notify remote peers. Success does not confirm that they received the notice.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The notice uses the
+	/// packet functions of the game. They have no lock, and the game may end the process when a different thread
+	/// calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel to remove.
 	/// @retval Success D2RLoader removed the channel.
@@ -1001,7 +1005,7 @@ struct NetworkService {
 	/// @retval Unavailable D2RLoader could not complete the removal.
 	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
 	/// @side shared
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when any
 	/// @since 0.2.0
 	Network::UnregisterChannelFn       unregisterChannel;
@@ -1009,6 +1013,9 @@ struct NetworkService {
 	/// Reads the channel state, the local client's connection state, and the reason for a rejection.
 	///
 	/// This call can refresh the session and run a connection state callback before it returns.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The call reads the
+	/// game session without a lock, and the callback runs on the calling thread.
 	/// @param context The plugin context.
 	/// @param handle The channel to read.
 	/// @param info Receives the channel information. Set structSize to the buffer size in bytes,
@@ -1021,7 +1028,7 @@ struct NetworkService {
 	/// @retval Unavailable D2RLoader could not complete the query.
 	/// @retval CallbackFault A structured exception occurred, for example because info is unreadable or unwritable.
 	/// @side shared
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when any
 	/// @since 0.2.0
 	Network::GetChannelInfoFn          getChannelInfo;
@@ -1031,6 +1038,9 @@ struct NetworkService {
 	/// Local games and TCP/IP hosts connect within the same process. A TCP/IP client starts a handshake.
 	/// Read the result with getChannelInfo or the connection state callback. Retry after a timeout or HostUnavailable.
 	/// A compatibility token mismatch is reported as a Rejected connection with the reason Incompatible.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
+	/// of the game have no lock, and the game may end the process when a different thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel to connect.
 	/// @retval Success The channel is connected, or D2RLoader accepted a TCP/IP connection request for sending.
@@ -1044,7 +1054,7 @@ struct NetworkService {
 	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
 	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
 	/// @side shared
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
 	Network::ConnectToHostFn           connectToHost;
@@ -1053,6 +1063,9 @@ struct NetworkService {
 	///
 	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
 	/// In the same process, the host message callback can run before the call returns.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
+	/// of the game have no lock, and the game may end the process when a different thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The connected channel.
 	/// @param messageId The plugin-defined message ID.
@@ -1070,7 +1083,7 @@ struct NetworkService {
 	/// @retval Unavailable The session is ending, or D2RLoader could not prepare or send the message.
 	/// @retval CallbackFault A structured exception occurred, for example because the payload is unreadable.
 	/// @side shared
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
 	Network::SendToHostFn              sendToHost;
@@ -1080,6 +1093,9 @@ struct NetworkService {
 	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
 	/// The local client's callback can run before the call returns. D2RLoader defers a reply to the remote sender
 	/// from that sender's host message callback on the same channel until after callback dispatch.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
+	/// of the game have no lock, and the game may end the process when a different thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel that owns the peer connection.
 	/// @param peer The connected peer. Use the peer handle from the host message callback to reply.
@@ -1100,7 +1116,7 @@ struct NetworkService {
 	/// @retval Unavailable The session is ending, or D2RLoader could not prepare or queue the message.
 	/// @retval CallbackFault A structured exception occurred, for example because the payload is unreadable.
 	/// @side server
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
 	Network::SendToClientFn            sendToClient;

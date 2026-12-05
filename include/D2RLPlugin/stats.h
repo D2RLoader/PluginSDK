@@ -191,7 +191,8 @@ struct StatService {
 	/// Native reads the game's result without applying the rules of that stat. It uses the effective value when no rule
 	/// for the stat is active. When it calculates a value, it does not store it. The calculation can apply rules of other
 	/// stats outside a stat rule callback. Native applies the game's read minimum, so it can differ from nativeValue.
-	/// Use the thread that owns the unit. D2RLoader does not check the calling thread.
+	/// Call it on the thread that owns the unit. For a server unit, that is the game thread.
+	/// D2RLoader does not check the calling thread.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit A valid D2R Unit pointer. A rule can use its event's ownerUnit until the callback returns.
 	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
@@ -205,7 +206,7 @@ struct StatService {
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a fault while reading the stat or writing value.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.4.0
 	Stats::ReadUnitStatFn       readUnitStat;
@@ -213,7 +214,8 @@ struct StatService {
 	/// Recalculates all layers of one stat on a player or monster, including a client copy.
 	///
 	/// Use this when a condition that is not a stat changes, for example a state or an area.
-	/// Call it on the game thread that owns the unit. D2RLoader does not check the thread, but it refuses calls from a rule.
+	/// Call it on the thread that owns the unit. For a server unit, that is the game thread.
+	/// D2RLoader does not check the thread, but it refuses calls from a rule.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit A valid D2R Unit pointer for a player or monster.
 	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
@@ -223,7 +225,7 @@ struct StatService {
 	/// @retval InvalidArgument context or unit is null, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @side shared
-	/// @thread game
+	/// @thread owner
 	/// @when any
 	/// @since 0.4.0
 	Stats::RefreshUnitStatFn    refreshUnitStat;

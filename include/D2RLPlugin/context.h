@@ -25,23 +25,230 @@ using UnloadPluginFn  = void(__cdecl*)() noexcept;
 struct PluginApi {
 	uint32_t                 apiSize;
 	uint32_t                 reserved0;
+	/// Writes an informational entry to the plugin log.
+	/// @param ctx The plugin context. A null context or a context without a log has no effect.
+	/// @param message A null-terminated string. Null writes an empty message. Long entries are truncated.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	LogFn                    logInfo;
+	/// Writes a warning entry to the plugin log.
+	/// @param ctx The plugin context. A null context or a context without a log has no effect.
+	/// @param message A null-terminated string. Null writes an empty message. Long entries are truncated.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	LogFn                    logWarn;
+	/// Writes an error entry to the plugin log.
+	/// @param ctx The plugin context. A null context or a context without a log has no effect.
+	/// @param message A null-terminated string. Null writes an empty message. Long entries are truncated.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	LogFn                    logError;
+	/// Creates the plugin config file if it is missing. It leaves an existing file unchanged.
+	///
+	/// D2RLoader uses the config path for the plugin's load scope. If creating the file changes multiplayer
+	/// compatibility, an active TCP/IP host must start a new game before accepting more players.
+	/// @param ctx The plugin context. It must contain a config path and must not be null.
+	/// @param defaultToml Null-terminated TOML text for a new file. Null creates an empty file.
+	/// @return True if the file exists or D2RLoader writes it. False if the context has no usable config path,
+	/// D2RLoader cannot create the parent directory, or it cannot write the file.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	EnsureConfigFn           ensureConfig;
+	/// Reads the plugin config file as text. D2RLoader requires two consecutive reads to match.
+	///
+	/// To ask for the buffer size, pass null for output and provide requiredSize. This first call returns false.
+	/// @param ctx The plugin context. It must contain a config path and must not be null.
+	/// @param output Receives the file text and a final null character. It may be null to ask for the size.
+	/// @param outputSize The buffer size in bytes, including space for the final null character.
+	/// @param requiredSize Receives the required size in bytes, including the final null character.
+	/// It may be null. D2RLoader sets it after reading the file, even if output is null or too small.
+	/// @return True if D2RLoader copies the text. False if there is no usable path, the file is missing, a read
+	/// fails, the file exceeds 1 MiB, the two reads differ, or output is null or too small.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	ReadConfigFn             readConfig;
+	/// Writes the full plugin config file. It replaces the contents of an existing file.
+	///
+	/// A true result confirms the write. It does not confirm that the text is valid TOML. If the write changes
+	/// multiplayer compatibility, an active TCP/IP host must start a new game before accepting more players.
+	/// @param ctx The plugin context. It must contain a config path and must not be null.
+	/// @param tomlText Null-terminated TOML text. Null writes an empty file.
+	/// @return True if D2RLoader writes the file. False if the context has no usable config path, D2RLoader cannot
+	/// create the parent directory, or it cannot write the file.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	WriteConfigFn            writeConfig;
+	/// Replaces bytes in the loaded D2R.exe image after checking their current values.
+	///
+	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
+	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
+	/// @param expected The current bytes to match. This buffer must not be null.
+	/// @param expectedSize The number of expected bytes. It must equal size.
+	/// @param bytes The replacement bytes. This buffer must not be null.
+	/// @param size The number of bytes to replace. It must be greater than zero.
+	/// @return True if D2RLoader writes and records the patch. False if the range is invalid or overlaps the relay
+	/// section, bytes or expected is null, the sizes differ, D2RLoader cannot compare the bytes, the bytes differ,
+	/// or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	PatchBytesFn             patchBytes;
+	/// Fills a range in the loaded D2R.exe image with one byte value after checking the current bytes.
+	///
+	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
+	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
+	/// @param expected The current bytes to match. This buffer must not be null.
+	/// @param expectedSize The number of expected bytes. It must equal size.
+	/// @param value The byte value to write at each offset.
+	/// @param size The number of bytes to fill. It must be greater than zero.
+	/// @return True if D2RLoader writes and records the patch. False if the range is invalid or overlaps the relay
+	/// section, expected is null, the sizes differ, D2RLoader cannot prepare or compare the bytes, the bytes differ,
+	/// or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	PatchFillFn              patchFill;
+	/// Writes an integer to the loaded D2R.exe image after checking the current bytes.
+	///
+	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
+	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
+	/// @param expected The current bytes to match. This buffer must not be null.
+	/// @param expectedSize The number of expected bytes. It must equal size.
+	/// @param value The integer to write. D2RLoader writes its low size bytes in little-endian order.
+	/// @param size The number of bytes to write: 1, 2, 4, or 8.
+	/// @return True if D2RLoader writes and records the patch. False if size is unsupported, the range is invalid
+	/// or overlaps the relay section, expected is null, the sizes differ, D2RLoader cannot compare the bytes, the
+	/// bytes differ, or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore
+	/// the expected bytes.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	PatchWriteFn             patchWrite;
+	/// Writes a relative jump or call with a signed 32-bit displacement after checking the current bytes.
+	///
+	/// D2RLoader applies this change immediately. It fills any bytes after the five-byte instruction with NOPs.
+	/// A failed write or restore can leave changed bytes in memory.
+	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
+	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
+	/// @param expected The current bytes to match. This buffer must not be null.
+	/// @param expectedSize The number of expected bytes. It must equal size.
+	/// @param targetRva The target byte offset inside D2R.exe. It must be outside the relay section.
+	/// @param size The number of bytes to replace, including any NOPs. It must be at least 5.
+	/// @param kind Jump or Call.
+	/// @return True if D2RLoader writes and records the patch. False if kind is invalid, size is below 5, the source
+	/// range or target is invalid or overlaps the relay section, the target is out of reach, expected is null, the
+	/// sizes differ, D2RLoader cannot prepare or compare the bytes, the bytes differ, or D2RLoader cannot write or
+	/// record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	PatchRel32Fn             patchRel32;
 	uintptr_t                reserved[4];
+	/// Compares bytes in the loaded D2R.exe image with the expected bytes. It does not change memory.
+	/// @param ctx The plugin context for logging. It may be null.
+	/// @param rva The byte offset from the base of D2R.exe.
+	/// @param expected The bytes to match. This buffer must not be null.
+	/// @param expectedSize The number of bytes to compare. It must be greater than zero.
+	/// @return True if all bytes match. False if the range is invalid, expected is null, D2RLoader cannot compare
+	/// the bytes, or the bytes differ.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	CheckExpectedBytesFn     checkExpectedBytes;
 	uintptr_t                reserved2[4];
+	/// Registers a command for the D2R console. Local commands run in the local console, and a TCP/IP client can
+	/// send a remote-enabled command to its host.
+	///
+	/// During loading, call from the plugin's load callback. D2RLoader saves the request and tries to register it
+	/// after the plugin becomes active. A true result at load time does not confirm that the console accepted it.
+	/// After loading, register on the UI thread that owns the local console. Do not register while the host game
+	/// thread dispatches a remote console command. D2RLoader does not check the calling thread.
+	/// @param ctx The plugin context. It must not be null. D2RLoader must know this plugin.
+	/// @param command The registration. It must not be null. Set registrationSize to at least
+	/// ConsoleCommandRegistrationRequiredSize. Use a non-null callback and a null-terminated name of 1 to 64 bytes
+	/// with no ASCII whitespace. Separate aliases with commas or ASCII whitespace. Names and aliases ignore ASCII
+	/// case. Description, usage, aliases, and userData may be null. The console reads up to 512 bytes of description,
+	/// 256 bytes of usage, and 512 bytes of aliases. D2RLoader copies the text and keeps the callback and userData
+	/// pointers. Keep them valid while the command can run.
+	/// @return True if D2RLoader saves the request during load or registers it after load. False if the registration
+	/// is null or too small, the name is null or empty, the callback is null, D2RLoader cannot find the plugin or
+	/// save the request, the console rejects a name or alias that is invalid or conflicts with a command or variable,
+	/// or the console cannot register the command because of an exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.2.0
 	RegisterConsoleCommandFn registerConsoleCommand;
+	/// Writes a message to the local D2R console. It does nothing if the console does not exist.
+	///
+	/// Call on the UI thread that owns the local console. D2RLoader does not check the calling thread or queue the message.
+	/// @param ctx The plugin context. D2RLoader ignores it, so it may be null.
+	/// @param message A null-terminated string. Null and empty strings have no effect. A newline starts a new line.
+	/// @param kind The message kind. An unknown value is treated as Output.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	WriteConsoleMessageFn    writeConsoleMessage;
+	/// Installs an inline hook in the loaded D2R.exe image after checking the current bytes.
+	///
+	/// The plugin must opt in with PluginFlags::NativeHooks. During loading, call from the plugin's load callback.
+	/// The hook runs where the game calls the hooked code. D2RLoader removes tracked hooks during plugin shutdown.
+	/// @param ctx The plugin context. It must not be null. D2RLoader must know this plugin.
+	/// @param hook The registration. It must not be null. Set registrationSize to at least
+	/// InlineHookRegistrationRequiredSize. Set rva to a byte offset inside D2R.exe, outside the relay section.
+	/// Provide non-null expected bytes, a nonzero expectedSize in bytes, and a non-null target function.
+	/// Set original to a writable pointer if you need to call the original function. Otherwise, it may be null.
+	/// D2RLoader uses the original field only if registrationSize includes it.
+	/// @return True if D2RLoader enables and records the hook. False if the registration is invalid, D2RLoader
+	/// cannot find the plugin, NativeHooks is not set, the range is invalid or overlaps the relay section,
+	/// D2RLoader cannot compare the bytes, the bytes differ, or D2RLoader cannot initialize the hook system,
+	/// create, enable, or record the hook, or catches an error while installing it.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	InstallInlineHookFn      installInlineHook;
 	uintptr_t                reserved3[4];
+	/// Gets a D2RLoader service table by ID and exact ABI version.
+	///
+	/// D2RLoader owns the table. Do not change or free it. Check the table size before using fields that may be
+	/// absent. A query can also succeed during plugin cleanup. Each function in the table has its own call rules.
+	/// @param context The plugin context. It must not be null.
+	/// @param serviceId The requested service ID.
+	/// @param serviceVersion The requested service ABI version. It must match exactly.
+	/// @param service Receives the table pointer. It must be writable and must not be null.
+	/// D2RLoader clears it before checking the plugin, service ID, or version.
+	/// @retval Success service receives the table pointer.
+	/// @retval UnknownService D2RLoader does not recognize serviceId.
+	/// @retval UnsupportedVersion D2RLoader knows the service, but serviceVersion does not match its ABI version.
+	/// @retval Unavailable The service does not provide a table in the current runtime mode.
+	/// @retval OwnerInactive D2RLoader cannot obtain access to the plugin. It must be loading, active, faulted, or closing.
+	/// @retval InvalidArgument context or service is null, service is not writable, or D2RLoader caught a fault.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	QueryServiceFn           queryService;
 };
 

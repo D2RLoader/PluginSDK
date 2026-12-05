@@ -528,7 +528,8 @@ struct InventoryService {
 
 	/// Moves an item between the cursor and a custom page of the local player on the game host.
 	///
-	/// Call synchronously from a game-thread callback in a local or hosted game. A TCP/IP client must use the panel binding
+	/// Call synchronously from a game-thread callback in a local or hosted game. D2RLoader does not check the calling thread,
+	/// and its lock does not protect the inventory from other game code. A TCP/IP client must use the panel binding
 	/// to send the move to the host. The loader finds the player on each call and handles native item sizes without exposing
 	/// pointers. CursorToPage can put one overlapping item on the cursor as part of the move.
 	/// @param context The plugin context.
@@ -560,6 +561,9 @@ struct InventoryService {
 	Inventory::ExecuteLocalPlayerMoveFn         executeLocalPlayerMove;
 
 	/// Tests whether the active RotW ItemTypes table contains an item type code.
+	///
+	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The call reads the table
+	/// rows in place, and a table reload can free them while a different thread reads them.
 	/// @param context The plugin context.
 	/// @param itemType An item type code of 1 to 4 ASCII bytes, padded with zeros if shorter than 4 bytes.
 	/// @param known Non-null output. The loader first writes false.
@@ -569,7 +573,7 @@ struct InventoryService {
 	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
 	/// @retval CallbackFault The loader caught a fault, for example while writing known.
 	/// @side shared
-	/// @thread any
+	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
 	Inventory::IsItemTypeCodeKnownFn            isItemTypeCodeKnown;
