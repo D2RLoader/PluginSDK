@@ -8,6 +8,21 @@
 #include <utility>
 
 // Service IDs and field layouts shared with plugin DLLs.
+static_assert(sizeof(D2RL::ChatCommandService) == 40);
+static_assert(alignof(D2RL::ChatCommandService) == 8);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommandService::Id) == 22);
+static_assert(D2RL::ChatCommandService::AbiVersion == 1);
+static_assert(offsetof(D2RL::ChatCommandService, serviceSize) == 0);
+static_assert(offsetof(D2RL::ChatCommandService, serviceVersion) == 4);
+static_assert(offsetof(D2RL::ChatCommandService, registerCommand) == 8);
+static_assert(offsetof(D2RL::ChatCommandService, unregisterCommand) == 16);
+static_assert(offsetof(D2RL::ChatCommandService, reply) == 24);
+static_assert(D2RL::ChatCommandServiceRequiredSize == 32);
+static_assert(offsetof(D2RL::ChatCommandService, postLocalLine) == 32);
+static_assert(D2RL::ChatCommandServicePostLocalLineFieldEnd == 40);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::OwnerMismatch) == 6);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::Busy) == 7);
+
 static_assert(sizeof(D2RL::CustomTableService) == 40);
 static_assert(alignof(D2RL::CustomTableService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::CustomTableService::Id) == 3);

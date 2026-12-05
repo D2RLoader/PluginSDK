@@ -528,6 +528,25 @@ Use `unregisterCommand` to stop a command earlier. The loader allows an
 invocation already in progress to finish. Keep its user data alive until it
 returns.
 
+From D2RLoader 1.4.1, `postLocalLine` shows one line in the local player's chat
+without a chat command. Use it for a message from a timer, a network message, or
+a UI task. Only the local player sees the line, and D2RLoader sends no packet.
+
+- Call it on the UI thread. On another thread it returns `Busy`. Queue a UI task
+  with `ThreadService` and call it there.
+- The local player must be in a game. Else it returns `Unavailable`.
+- D2RLoader does not keep a line for later. When the result is not `Success`,
+  the line is not shown.
+- The text has the same limit as a reply: `MaxReplyBytes` bytes of UTF-8.
+
+D2RLoader 1.4.0 does not have this function, so check the table first:
+
+```cpp
+if (D2RL::HasChatCommandServiceField(chat, D2RL::ChatCommandServicePostLocalLineFieldEnd)) {
+	chat->postLocalLine(ctx, "The trade is complete.");
+}
+```
+
 See the [chat command sample](examples/chat-command/chat_command_sample_plugin.cpp).
 
 ### Combat Rules

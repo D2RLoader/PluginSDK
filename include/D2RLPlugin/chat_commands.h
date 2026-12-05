@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/services.h>
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -19,6 +20,7 @@ enum class Result : uint32_t {
 	NotFound        = 4,
 	OwnerInactive   = 5,
 	OwnerMismatch   = 6,
+	Busy            = 7,
 };
 
 // Runs on the client chat thread. arguments is a borrowed UTF-8 string valid
@@ -38,6 +40,11 @@ using UnregisterCommandFn = Result(__cdecl*)(const PluginContext* context, const
 // Call from this plugin's chat callback. Posts nonempty, null-terminated UTF-8
 // text of at most MaxReplyBytes bytes to local system chat. Sends no packet.
 using ReplyFn = Result(__cdecl*)(const PluginContext* context, const char* text) noexcept;
+
+// Call on the UI thread while the local player is in a game. Posts nonempty,
+// null-terminated UTF-8 text of at most MaxReplyBytes bytes to local system chat.
+// Sends no packet. It does not need a chat callback.
+using PostLocalLineFn = Result(__cdecl*)(const PluginContext* context, const char* text) noexcept;
 
 }
 
@@ -112,16 +119,45 @@ struct ChatCommandService {
 	/// @when active
 	/// @since 0.4.0
 	ChatCommands::ReplyFn             reply;
+
+	/// Posts one line to the local player's system chat from any plugin code. It sends no network packet.
+	///
+	/// Use this function for a message that does not answer a chat command, for example from a timer, a network
+	/// message, or a task of the thread service. Only the local player sees the line.
+	/// The function works on the UI thread only. On another thread, queue a UI task with ThreadService and call it there.
+	/// D2RLoader does not keep a line for later. When the function does not return Success, the line is not shown.
+	/// D2RLoader passes the text to the game unchanged.
+	/// Check HasChatCommandServiceField with ChatCommandServicePostLocalLineFieldEnd before the call. D2RLoader 1.4.0
+	/// does not have this function.
+	///
+	/// @param context The plugin context.
+	/// @param text A nonempty, null-terminated UTF-8 string of at most MaxReplyBytes bytes.
+	/// @retval Success D2RLoader passed the line to local system chat.
+	/// @retval InvalidArgument context is null, or text is null, empty, unreadable, too long, or not valid UTF-8.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval Unavailable The local player is not in a game.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context. The context must belong to a loading or active
+	/// plugin.
+	/// @side client
+	/// @thread ui
+	/// @when in-game
+	/// @since 0.5.0
+	ChatCommands::PostLocalLineFn     postLocalLine;
 };
 
-inline constexpr uint32_t ChatCommandServiceSize         = static_cast<uint32_t>(sizeof(ChatCommandService));
-inline constexpr uint32_t ChatCommandServiceRequiredSize = ChatCommandServiceSize;
+inline constexpr uint32_t ChatCommandServiceSize                  = static_cast<uint32_t>(sizeof(ChatCommandService));
+inline constexpr uint32_t ChatCommandServiceReplyFieldEnd         = static_cast<uint32_t>(offsetof(ChatCommandService, reply) + sizeof(ChatCommands::ReplyFn));
+inline constexpr uint32_t ChatCommandServicePostLocalLineFieldEnd = static_cast<uint32_t>(offsetof(ChatCommandService, postLocalLine) + sizeof(ChatCommands::PostLocalLineFn));
+// The part of the service that SDK 0.4.0 has: registerCommand, unregisterCommand, and reply.
+inline constexpr uint32_t ChatCommandServiceRequiredSize          = ChatCommandServiceReplyFieldEnd;
 
 inline auto HasChatCommandServiceField(const ChatCommandService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == ChatCommandService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<ChatCommandService> && std::is_trivially_copyable_v<ChatCommandService>);
-static_assert(sizeof(ChatCommandService) == 32);
+static_assert(ChatCommandServiceRequiredSize == 32);
+static_assert(ChatCommandServicePostLocalLineFieldEnd == 40);
+static_assert(sizeof(ChatCommandService) == 40);
 
 }
