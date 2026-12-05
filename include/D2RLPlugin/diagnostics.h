@@ -197,7 +197,7 @@ struct DiagnosticsService {
 	/// @side shared
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	Diagnostics::EnumerateTrackedModificationsFn enumerateTrackedModifications;
 };
 

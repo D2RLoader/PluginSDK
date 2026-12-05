@@ -196,7 +196,7 @@ struct GameRuleService {
 	/// @side shared
 	/// @thread any
 	/// @when load
-	/// @since 0.4.0
+	/// @since 0.5.0
 	GameRules::RegisterTownLevelFn       registerTownLevel;
 	/// Registers a callback that can choose the town of an act for a player restart, town portal, Portal Shrine,
 	/// or preset blue portal.
@@ -227,7 +227,7 @@ struct GameRuleService {
 	/// @side server
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	GameRules::RegisterTownRuleFn        registerTownRule;
 	/// Removes a town rule owned by this plugin. A rule can remove itself from its callback.
 	///
@@ -244,7 +244,7 @@ struct GameRuleService {
 	/// @side shared
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	GameRules::UnregisterTownRuleFn      unregisterTownRule;
 };
 

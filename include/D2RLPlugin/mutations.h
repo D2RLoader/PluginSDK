@@ -365,7 +365,7 @@ struct MutationService {
 	/// @side shared
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	Mutations::StageRelayFn            stageRelay;
 };
 

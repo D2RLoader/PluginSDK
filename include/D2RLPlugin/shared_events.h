@@ -379,7 +379,7 @@ struct SharedEventService {
 	/// @side client
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	SharedEvents::RegisterGroundItemLabelListenerFn   registerGroundItemLabelListener;
 	/// Removes a listener that edits ground item labels.
 	///
@@ -394,7 +394,7 @@ struct SharedEventService {
 	/// @side shared
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	SharedEvents::UnregisterGroundItemLabelListenerFn unregisterGroundItemLabelListener;
 	/// Registers a listener that edits existing item tooltip text.
 	///
@@ -428,7 +428,7 @@ struct SharedEventService {
 	/// @side client
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	SharedEvents::RegisterItemTooltipEditListenerFn   registerItemTooltipEditListener;
 	/// Removes a listener that edits existing item tooltip text.
 	///
@@ -443,7 +443,7 @@ struct SharedEventService {
 	/// @side shared
 	/// @thread any
 	/// @when any
-	/// @since 0.4.0
+	/// @since 0.5.0
 	SharedEvents::UnregisterItemTooltipEditListenerFn unregisterItemTooltipEditListener;
 };
 

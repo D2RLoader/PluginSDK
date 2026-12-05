@@ -1070,7 +1070,7 @@ struct ItemService {
 	/// @side server
 	/// @thread game
 	/// @when active
-	/// @since 0.4.0
+	/// @since 0.5.0
 	Items::PickUpGroundItemFn               pickUpGroundItem;
 };
 

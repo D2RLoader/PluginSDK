@@ -737,7 +737,7 @@ struct InventoryService {
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
-	/// @since 0.4.0
+	/// @since 0.5.0
 	Inventory::ForEachGroundItemFn              forEachGroundItem;
 };
 
