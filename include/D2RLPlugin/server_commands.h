@@ -51,11 +51,16 @@ constexpr auto AllGameOpcodes() noexcept -> OpcodeMask {
 
 // The opcodes that have a published layout. The names in the comments are the
 // names that the game uses.
+inline constexpr uint8_t WarpXYOpcode      = 0x15; // SCMD_WARP_XY
 inline constexpr uint8_t CorrectPathOpcode = 0x2B; // SCMD_CORRECT_PATH
 inline constexpr uint8_t PlaySoundOpcode   = 0x2C; // SCMD_PLAY_SOUND
 
 // The largest number of points in a path correction.
 inline constexpr uint32_t MaxCorrectPathPoints = 50;
+
+// The bits of WarpXYCommand::flags. D2RLoader has not checked the other bits.
+inline constexpr uint8_t WarpXYRefreshLocalView = 0x01; // more camera and UI refresh work, when the unit is the local player
+inline constexpr uint8_t WarpXYMovePathTarget   = 0x02; // the target of the unit's path moves by the distance of the jump
 
 #pragma pack(push, 1)
 
@@ -63,6 +68,27 @@ inline constexpr uint32_t MaxCorrectPathPoints = 50;
 struct PathPoint {
 	uint16_t x; // 0x00
 	uint16_t y; // 0x02
+};
+
+// 0x15: the host moves a unit to a tile in one jump, without a walk (the game calls
+// this a warp). The command has 11 bytes.
+// - unitType: the type of the unit that moves. 0 is a player, and 1 is a monster.
+//   D2RLoader drops a command with a type above 5, and the event then has the flag
+//   Dropped.
+// - unitId: the ID of that unit. The client ignores the command when it has no unit
+//   with this type and ID.
+// - x and y: the tile that the unit moves to.
+// - flags: the WarpXY bits above.
+// The client also ignores the command when the unit is on that tile already.
+// Example: the host moves the monster with the ID 0x2A to the tile 5120,5730 and
+// sends unitType 1, unitId 0x2A, x 5120, y 5730, and flags 0.
+struct WarpXYCommand {
+	uint8_t  opcode;   // 0x00
+	uint8_t  unitType; // 0x01
+	uint32_t unitId;   // 0x02
+	uint16_t x;        // 0x06
+	uint16_t y;        // 0x08
+	uint8_t  flags;    // 0x0A
 };
 
 // 0x2B: the host corrects the path of the local player. The command always has 206
@@ -96,16 +122,26 @@ struct PlaySoundCommand {
 #pragma pack(pop)
 
 inline constexpr uint32_t PathPointSize          = static_cast<uint32_t>(sizeof(PathPoint));
+inline constexpr uint32_t WarpXYCommandSize      = static_cast<uint32_t>(sizeof(WarpXYCommand));
 inline constexpr uint32_t CorrectPathCommandSize = static_cast<uint32_t>(sizeof(CorrectPathCommand));
 inline constexpr uint32_t PlaySoundCommandSize   = static_cast<uint32_t>(sizeof(PlaySoundCommand));
 
 static_assert(std::is_standard_layout_v<PathPoint> && std::is_trivially_copyable_v<PathPoint>);
+static_assert(std::is_standard_layout_v<WarpXYCommand> && std::is_trivially_copyable_v<WarpXYCommand>);
 static_assert(std::is_standard_layout_v<CorrectPathCommand> && std::is_trivially_copyable_v<CorrectPathCommand>);
 static_assert(std::is_standard_layout_v<PlaySoundCommand> && std::is_trivially_copyable_v<PlaySoundCommand>);
 
 static_assert(offsetof(PathPoint, x) == 0x00);
 static_assert(offsetof(PathPoint, y) == 0x02);
 static_assert(sizeof(PathPoint) == 0x04);
+
+static_assert(offsetof(WarpXYCommand, opcode) == 0x00);
+static_assert(offsetof(WarpXYCommand, unitType) == 0x01);
+static_assert(offsetof(WarpXYCommand, unitId) == 0x02);
+static_assert(offsetof(WarpXYCommand, x) == 0x06);
+static_assert(offsetof(WarpXYCommand, y) == 0x08);
+static_assert(offsetof(WarpXYCommand, flags) == 0x0A);
+static_assert(sizeof(WarpXYCommand) == 0x0B);
 
 static_assert(offsetof(CorrectPathCommand, opcode) == 0x00);
 static_assert(offsetof(CorrectPathCommand, start) == 0x01);
@@ -121,6 +157,7 @@ static_assert(sizeof(PlaySoundCommand) == 0x08);
 
 static_assert(GameOpcodeCount == 0xAF);
 static_assert(MaxCorrectPathPoints == 50);
-static_assert(CorrectPathOpcode == 0x2B && PlaySoundOpcode == 0x2C);
+static_assert(WarpXYOpcode == 0x15 && CorrectPathOpcode == 0x2B && PlaySoundOpcode == 0x2C);
+static_assert(WarpXYRefreshLocalView == 0x01 && WarpXYMovePathTarget == 0x02);
 
 }

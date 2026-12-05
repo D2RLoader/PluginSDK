@@ -429,6 +429,19 @@ static_assert(sizeof(D2RL::ClientCommands::DebugDataRequestCommand) == 13);
 static_assert(offsetof(D2RL::ClientCommands::DebugDataRequestCommand, category) == 1);
 static_assert(offsetof(D2RL::ClientCommands::DebugDataRequestCommand, argument1) == 5);
 static_assert(offsetof(D2RL::ClientCommands::DebugDataRequestCommand, argument2) == 9);
+static_assert(D2RL::ClientCommands::AdvancedStashItemOpcode == 0x63);
+static_assert(D2RL::ClientCommands::AdvancedStashMove == 0 && D2RL::ClientCommands::AdvancedStashTakeOne == 1);
+static_assert(D2RL::ClientCommands::AdvancedStashTakeMany == 2 && D2RL::ClientCommands::AdvancedStashMoveAll == 3);
+static_assert(D2RL::ClientCommands::AdvancedStashTakeToInventory == 1 && D2RL::ClientCommands::AdvancedStashTakeToCube == 2 && D2RL::ClientCommands::AdvancedStashTakeToBelt == 3);
+static_assert(alignof(D2RL::ClientCommands::AdvancedStashItemCommand) == 1);
+static_assert(sizeof(D2RL::ClientCommands::AdvancedStashItemCommand) == 25);
+static_assert(D2RL::ClientCommands::AdvancedStashItemCommandSize == 25);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, subcommand) == 1);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, itemId) == 5);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, stashId) == 9);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, param0) == 13);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, param1) == 17);
+static_assert(offsetof(D2RL::ClientCommands::AdvancedStashItemCommand, param2) == 21);
 static_assert(alignof(D2RL::ClientCommands::SetChronicleCosmeticsCommand) == 1);
 static_assert(sizeof(D2RL::ClientCommands::SetChronicleCosmeticsCommand) == 13);
 static_assert(offsetof(D2RL::ClientCommands::SetChronicleCosmeticsCommand, stateId) == 1);
@@ -518,6 +531,16 @@ static_assert(alignof(D2RL::ServerCommands::PathPoint) == 1);
 static_assert(sizeof(D2RL::ServerCommands::PathPoint) == 4);
 static_assert(offsetof(D2RL::ServerCommands::PathPoint, x) == 0);
 static_assert(offsetof(D2RL::ServerCommands::PathPoint, y) == 2);
+static_assert(D2RL::ServerCommands::WarpXYOpcode == 0x15);
+static_assert(D2RL::ServerCommands::WarpXYRefreshLocalView == 0x01 && D2RL::ServerCommands::WarpXYMovePathTarget == 0x02);
+static_assert(alignof(D2RL::ServerCommands::WarpXYCommand) == 1);
+static_assert(sizeof(D2RL::ServerCommands::WarpXYCommand) == 11);
+static_assert(D2RL::ServerCommands::WarpXYCommandSize == 11);
+static_assert(offsetof(D2RL::ServerCommands::WarpXYCommand, unitType) == 1);
+static_assert(offsetof(D2RL::ServerCommands::WarpXYCommand, unitId) == 2);
+static_assert(offsetof(D2RL::ServerCommands::WarpXYCommand, x) == 6);
+static_assert(offsetof(D2RL::ServerCommands::WarpXYCommand, y) == 8);
+static_assert(offsetof(D2RL::ServerCommands::WarpXYCommand, flags) == 10);
 static_assert(alignof(D2RL::ServerCommands::CorrectPathCommand) == 1);
 static_assert(sizeof(D2RL::ServerCommands::CorrectPathCommand) == 206);
 static_assert(D2RL::ServerCommands::CorrectPathCommandSize == 206);
@@ -1443,6 +1466,12 @@ static void TestServerCommandLayouts() {
 	PlaySoundCommand             sound {};
 	std::memcpy(&sound, soundBytes.data(), sizeof(sound));
 	Check(sound.opcode == PlaySoundOpcode && sound.unitType == 0 && sound.unitId == 0x15 && sound.soundId == 27, "PlaySoundCommand decodes the documented example");
+
+	// The monster 0x2A jumps to the tile 5120,5730 (0x1400,0x1662).
+	const std::array<uint8_t, 11> warpBytes { 0x15, 0x01, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x14, 0x62, 0x16, 0x00 };
+	WarpXYCommand                 warp {};
+	std::memcpy(&warp, warpBytes.data(), sizeof(warp));
+	Check(warp.opcode == WarpXYOpcode && warp.unitType == 1 && warp.unitId == 0x2A && warp.x == 5'120 && warp.y == 5'730 && warp.flags == 0, "WarpXYCommand decodes the documented example");
 }
 
 // The documented examples of client_commands.h, decoded from raw bytes.
@@ -1465,6 +1494,14 @@ static void TestClientCommandLayouts() {
 	DebugDataRequestCommand       debug {};
 	std::memcpy(&debug, debugBytes.data(), sizeof(debug));
 	Check(debug.opcode == DebugDataRequestOpcode && debug.category == 3 && static_cast<int32_t>(debug.argument1) == -2 && debug.argument2 == 9, "DebugDataRequestCommand decodes a category 3 request");
+
+	// One item of the stack 412 comes out of the stash 90 and goes to the inventory.
+	const std::array<uint8_t, 25> stashBytes { 0x63, 0x01, 0x00, 0x00, 0x00, 0x9C, 0x01, 0x00, 0x00, 0x5A, 0x00, 0x00, 0x00, 0x01 };
+	AdvancedStashItemCommand      stash {};
+	std::memcpy(&stash, stashBytes.data(), sizeof(stash));
+	Check(stash.opcode == AdvancedStashItemOpcode && stash.subcommand == AdvancedStashTakeOne && stash.itemId == 412 && stash.stashId == 90,
+		"AdvancedStashItemCommand decodes the IDs of the documented example");
+	Check(stash.param0 == AdvancedStashTakeToInventory && stash.param1 == 0 && stash.param2 == 0, "AdvancedStashItemCommand decodes the parameters of the documented example");
 
 	const std::array<uint8_t, 13> cosmeticBytes { 0x65, 0xDA, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 	SetChronicleCosmeticsCommand  cosmetic {};

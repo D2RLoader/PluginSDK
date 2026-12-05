@@ -1760,7 +1760,15 @@ layout has no padding, and numbers are little-endian.
 | `0x47` | Drop gold | `DropGoldCommand` |
 | `0x61` | Share data of a player | `ClientShareCommandHeader` (the payload follows) |
 | `0x62` | Request debug data | `DebugDataRequestCommand` |
+| `0x63` | Act on the advanced stash | `AdvancedStashItemCommand` (25 bytes, 4 subcommands) |
 | `0x65` | Turn a Chronicle reward cosmetic on or off | `SetChronicleCosmeticsCommand` |
+
+`AdvancedStashItemCommand` has one layout for four actions. `subcommand` selects the
+action: `AdvancedStashMove` (an item goes in), `AdvancedStashTakeOne` and
+`AdvancedStashTakeMany` (items of a stack come out), and `AdvancedStashMoveAll` (all
+stacks move to another advanced stash). The meaning of `itemId`, `param0`, `param1`,
+and `param2` depends on the subcommand. The comment at the layout in
+`client_commands.h` gives it for each one.
 
 `MakeOpcodeMask(StatChangeOpcode, DropGoldOpcode)` builds a mask with the
 opcodes `0x3A` and `0x47`. `SetOpcode`, `ClearOpcode`, and `HasOpcode` change or
@@ -2101,8 +2109,14 @@ padding, and numbers are little-endian.
 
 | Opcode | Command | Layout |
 |---|---|---|
+| `0x15` | The host moves a unit to a tile in one jump | `WarpXYCommand` (11 bytes) |
 | `0x2B` | The host corrects the path of the local player | `CorrectPathCommand` (206 bytes, up to 50 points) |
 | `0x2C` | A unit plays a sound | `PlaySoundCommand` (8 bytes) |
+
+The game calls the command `0x15` a warp. `unitType` and `unitId` name the unit, and
+`x` and `y` are the tile that it moves to. `flags` holds the bits
+`WarpXYRefreshLocalView` and `WarpXYMovePathTarget`. The client ignores the command
+when it has no such unit, or when the unit is on that tile already.
 
 `pointCount` in `CorrectPathCommand` is one byte, so it can hold up to 255. Check it
 before you read `points[pointCount - 1]`. D2RLoader drops a command with a count

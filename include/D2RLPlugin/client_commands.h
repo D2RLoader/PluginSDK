@@ -29,7 +29,22 @@ inline constexpr uint8_t StatChangeOpcode            = 0x3A; // CCMD_STATCHANGE
 inline constexpr uint8_t DropGoldOpcode              = 0x47; // CCMD_PLAYERDROPGOLD
 inline constexpr uint8_t ClientShareOpcode           = 0x61; // CCMD_CLIENTSHARE
 inline constexpr uint8_t DebugDataRequestOpcode      = 0x62; // CCMD_DEBUGDATAREQUEST
+inline constexpr uint8_t AdvancedStashItemOpcode     = 0x63; // CCMD_ADVANCEDSTASHITEMCMD
 inline constexpr uint8_t SetChronicleCosmeticsOpcode = 0x65; // CCMD_SET_CHRONICLE_COSMETICS
+
+// The values of AdvancedStashItemCommand::subcommand. The host refuses any other
+// value.
+inline constexpr uint32_t AdvancedStashMove     = 0; // an item goes into the advanced stash
+inline constexpr uint32_t AdvancedStashTakeOne  = 1; // one item of a stack comes out
+inline constexpr uint32_t AdvancedStashTakeMany = 2; // up to a count of items of a stack come out
+inline constexpr uint32_t AdvancedStashMoveAll  = 3; // all stacks move to another advanced stash
+
+// The values of the mode byte of AdvancedStashTakeOne and AdvancedStashTakeMany. The
+// mode says where the item that comes out goes. Any other value puts it on the
+// cursor.
+inline constexpr uint8_t AdvancedStashTakeToInventory = 1; // the first free cell of the inventory
+inline constexpr uint8_t AdvancedStashTakeToCube      = 2; // the first free cell of the Horadric Cube
+inline constexpr uint8_t AdvancedStashTakeToBelt      = 3; // a belt slot that the host selects
 
 // A set of opcodes. It has one bit for each opcode. Opcode N is bit (N % 64) of
 // words[N / 64]. A zero-filled mask holds no opcode.
@@ -111,6 +126,49 @@ struct DebugDataRequestCommand {
 	uint32_t argument2; // 0x09
 };
 
+// 0x63: the player acts on its advanced stash (the stash tabs for gems, runes, and
+// materials). The command always has 25 bytes.
+// - subcommand: one of the four AdvancedStash values above.
+// - stashId: the unit ID of the advanced stash of the player. The host accepts the
+//   command only when that unit exists, is an advanced stash, and belongs to the
+//   player who sends the command.
+// - itemId, param0, param1, and param2: their meaning depends on the subcommand.
+//
+// AdvancedStashMove (0): the item with the unit ID itemId goes into the stash.
+// - param0: the unit ID of the page that the item comes from.
+// - param1: the position of the item in that page, in the packed form of the game.
+//   D2RLoader has not published that form.
+// - param2: 0 when the item comes from the inventory of the player. Any other value
+//   when it comes from a shared stash page.
+// The game client sends 0 in all three parameters when the player moves an item.
+//
+// AdvancedStashTakeOne (1): one item of the stack comes out. itemId is the unit ID
+// of the stack item.
+// - param0: only the low byte counts. It is the mode (AdvancedStashTakeToInventory,
+//   AdvancedStashTakeToCube, AdvancedStashTakeToBelt, or any other value for the
+//   cursor).
+// - param1 and param2: not read.
+//
+// AdvancedStashTakeMany (2): as AdvancedStashTakeOne, but param1 is the largest
+// number of items that come out.
+//
+// AdvancedStashMoveAll (3): all stacks of the stash at stashId move into the
+// advanced stash with the unit ID itemId. param0, param1, and param2 are not read.
+//
+// The host answers a command that it does not accept with result 1.
+// Example: a player takes one rune out of a stack and wants it in the inventory.
+// The stash has the unit ID 90, and the stack item has the unit ID 412. The command
+// has subcommand 1, itemId 412, stashId 90, and param0 1.
+struct AdvancedStashItemCommand {
+	uint8_t  opcode;     // 0x00
+	uint32_t subcommand; // 0x01
+	uint32_t itemId;     // 0x05
+	uint32_t stashId;    // 0x09
+	uint32_t param0;     // 0x0D
+	uint32_t param1;     // 0x11
+	uint32_t param2;     // 0x15
+};
+
 // 0x65: the player turns one Chronicle reward cosmetic on or off.
 // - stateId: 218 (backlight), 219 (footprints), or 220 (portal). The host returns
 //   3 for any other state.
@@ -130,6 +188,7 @@ inline constexpr uint32_t StatChangeCommandSize            = static_cast<uint32_
 inline constexpr uint32_t DropGoldCommandSize              = static_cast<uint32_t>(sizeof(DropGoldCommand));
 inline constexpr uint32_t ClientShareCommandHeaderSize     = static_cast<uint32_t>(sizeof(ClientShareCommandHeader));
 inline constexpr uint32_t DebugDataRequestCommandSize      = static_cast<uint32_t>(sizeof(DebugDataRequestCommand));
+inline constexpr uint32_t AdvancedStashItemCommandSize     = static_cast<uint32_t>(sizeof(AdvancedStashItemCommand));
 inline constexpr uint32_t SetChronicleCosmeticsCommandSize = static_cast<uint32_t>(sizeof(SetChronicleCosmeticsCommand));
 
 static_assert(sizeof(OpcodeMask) == 32);
@@ -139,6 +198,7 @@ static_assert(std::is_standard_layout_v<StatChangeCommand> && std::is_trivially_
 static_assert(std::is_standard_layout_v<DropGoldCommand> && std::is_trivially_copyable_v<DropGoldCommand>);
 static_assert(std::is_standard_layout_v<ClientShareCommandHeader> && std::is_trivially_copyable_v<ClientShareCommandHeader>);
 static_assert(std::is_standard_layout_v<DebugDataRequestCommand> && std::is_trivially_copyable_v<DebugDataRequestCommand>);
+static_assert(std::is_standard_layout_v<AdvancedStashItemCommand> && std::is_trivially_copyable_v<AdvancedStashItemCommand>);
 static_assert(std::is_standard_layout_v<SetChronicleCosmeticsCommand> && std::is_trivially_copyable_v<SetChronicleCosmeticsCommand>);
 
 static_assert(offsetof(StatChangeCommand, opcode) == 0x00);
@@ -162,6 +222,15 @@ static_assert(offsetof(DebugDataRequestCommand, argument1) == 0x05);
 static_assert(offsetof(DebugDataRequestCommand, argument2) == 0x09);
 static_assert(sizeof(DebugDataRequestCommand) == 0x0D);
 
+static_assert(offsetof(AdvancedStashItemCommand, opcode) == 0x00);
+static_assert(offsetof(AdvancedStashItemCommand, subcommand) == 0x01);
+static_assert(offsetof(AdvancedStashItemCommand, itemId) == 0x05);
+static_assert(offsetof(AdvancedStashItemCommand, stashId) == 0x09);
+static_assert(offsetof(AdvancedStashItemCommand, param0) == 0x0D);
+static_assert(offsetof(AdvancedStashItemCommand, param1) == 0x11);
+static_assert(offsetof(AdvancedStashItemCommand, param2) == 0x15);
+static_assert(sizeof(AdvancedStashItemCommand) == 0x19);
+
 static_assert(offsetof(SetChronicleCosmeticsCommand, opcode) == 0x00);
 static_assert(offsetof(SetChronicleCosmeticsCommand, stateId) == 0x01);
 static_assert(offsetof(SetChronicleCosmeticsCommand, selectedValue) == 0x05);
@@ -169,5 +238,8 @@ static_assert(offsetof(SetChronicleCosmeticsCommand, auxiliaryFlag) == 0x09);
 static_assert(sizeof(SetChronicleCosmeticsCommand) == 0x0D);
 
 static_assert(StatChangeOpcode == 0x3A && DropGoldOpcode == 0x47 && ClientShareOpcode == 0x61 && DebugDataRequestOpcode == 0x62 && SetChronicleCosmeticsOpcode == 0x65);
+static_assert(AdvancedStashItemOpcode == 0x63);
+static_assert(AdvancedStashMove == 0 && AdvancedStashTakeOne == 1 && AdvancedStashTakeMany == 2 && AdvancedStashMoveAll == 3);
+static_assert(AdvancedStashTakeToInventory == 1 && AdvancedStashTakeToCube == 2 && AdvancedStashTakeToBelt == 3);
 
 }
