@@ -109,53 +109,9 @@ using GetWidgetScreenRectFn      = Result(__cdecl*)(const PluginContext* context
 using ReleaseHandleFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
 
 // Every widget call must run on the UI thread, normally through
-// ThreadService::runOnUiThread. findWidget searches below its parent handle.
-// dispatchUiAction broadcasts the same target/command/text shape used by native
-// panel messages. getInputText accepts InputTextBoxWidget and derived widgets.
-// It copies UTF-8 text including the trailing null byte. Pass a null or small
-// buffer first to receive BufferTooSmall and the required byte count.
-// setText changes a TextBoxWidget label. It does not edit an input field.
-// Pass a null-terminated UTF-8 string of at most 4,095 bytes.
-// setTooltipText changes the hover text of a FocusableWidget, such as a button.
-// Pass a null-terminated UTF-8 string of at most 16,383 bytes. Empty text clears it.
-// For buttons, this sets both enabled and disabled hover text.
-// setImageSprite changes an ImageWidget sprite and fits it inside box without
-// changing its proportions. box coordinates are local to the image's parent.
-// Pass an empty filename to clear the image. The path has no .sprite suffix.
-// getDropdownSelection reads the zero-based state index of a DropdownListWidget.
-// For states ["All", "Unique"], selecting "Unique" returns 1.
-// setDropdownUpdateMessage connects a DropdownListWidget to a UI message listener.
-// Call it after opening the panel. Repeat the call after each open.
-// Both names must be nonempty, null-terminated strings of at most 127 bytes.
-// The setter accepts custom names without registering them with the layout parser.
-// Omit onUpdateMessage from the layout.
-// The dropdown sends binary selection data, so UiMessageEvent::text is null.
-// Read the selection with getDropdownSelection.
-// The setter does not change the selection or send a message.
-// getText reads a TextBoxWidget label. It does not read an input box.
-// getWidgetState reports current visibility, active state, and keyboard focus.
-// setInputText changes an InputTextBoxWidget and sends its update message.
-// It accepts at most 4,095 UTF-8 bytes and checks the widget's length limit.
-// The byte limit is conservative for text with multibyte UTF-8 characters.
-// clearInputText also clears autocomplete. focusWidget requires an open, active
-// panel and a visible, active focusable widget in that panel.
-// setWidgetRect changes local bounds through D2R's native layout setters.
-// getWidgetScreenRect reads scaled bounds in native UI screen coordinates.
-// Compare two widgets with this function. Do not mix these bounds with local
-// Rect values or overlay canvas coordinates. Hidden widgets can also be measured.
-// For example, show a wider left panel only when its right edge stays left of
-// the inventory's left edge. Leave space between the two frames.
-// Dropdown indices start at zero. Setters for dropdown, toggle, and slider do
-// not send a UI message. A slider value must be within its min/max range.
-// setWidgetEventMessage routes a button click, input change, input Enter, or
-// dropdown change to a target and command. Call it after each panel open.
-// Use nonempty names of at most 127 bytes. For these events, omit the matching
-// message field from the layout and read the resulting UiMessageEvent.
-// releaseHandle gives one handle back and does not change the widget. After the
-// call, the handle returns StaleHandle, and its value is never used again. A
-// later lookup of the same path returns a new handle. Handles that the plugin
-// found through the released handle continue to work. For example, release the
-// handles of list rows that the plugin removed from a layout.
+// ThreadService::runOnUiThread. The comment on each WidgetService member
+// describes that function. The reference pages are generated from those
+// comments, see docs/generator/README.md.
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<Rect> && std::is_trivially_copyable_v<Rect>);
@@ -174,34 +130,540 @@ struct WidgetService {
 	static constexpr ServiceId Id         = ServiceId::Widget;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                            serviceSize;
-	uint32_t                            serviceVersion;
-	Widgets::FindPanelFn                findPanel;
-	Widgets::FindWidgetFn               findWidget;
-	Widgets::GetWidgetRectFn            getWidgetRect;
-	Widgets::SetWidgetVisibleFn         setWidgetVisible;
-	Widgets::SetWidgetEnabledFn         setWidgetEnabled;
-	Widgets::DispatchUiActionFn         dispatchUiAction;
-	Widgets::GetInputTextFn             getInputText;
-	Widgets::SetTextFn                  setText;
-	Widgets::SetTooltipTextFn           setTooltipText;
-	Widgets::SetImageSpriteFn           setImageSprite;
-	Widgets::GetDropdownSelectionFn     getDropdownSelection;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
+
+	/// Finds a panel by its name.
+	/// @param context The plugin context.
+	/// @param name The panel name.
+	/// @param handle Receives the handle of the panel.
+	/// @retval Success handle has the handle of the panel.
+	/// @retval NotFound D2R has no panel with this name now.
+	/// @retval InvalidArgument context, name, or handle is null, or name is empty or longer than 127 bytes.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The plugin has the maximum number of handles, or D2RLoader could not save the handle.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::FindPanelFn findPanel;
+
+	/// Finds a widget by its name. The search covers the widgets below the parent handle.
+	/// @param context The plugin context.
+	/// @param parent The handle of a panel or a widget to search below.
+	/// @param name The widget name.
+	/// @param handle Receives the handle of the widget.
+	/// @retval Success handle has the handle of the widget.
+	/// @retval NotFound The parent does not exist now, or no widget below it has this name.
+	/// @retval Unsupported The parent is 32 levels below its panel. A handle cannot go deeper.
+	/// @retval InvalidArgument context, name, or handle is null, parent is InvalidHandle, or name is empty or longer than 127 bytes.
+	/// @retval StaleHandle The parent handle was released.
+	/// @retval OwnerMismatch The parent handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The plugin has the maximum number of handles, or D2RLoader could not save the handle.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::FindWidgetFn findWidget;
+
+	/// Reads the bounds of a widget. The coordinates are local to the parent of the widget.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param rect Receives the bounds.
+	/// @retval Success rect has the bounds.
+	/// @retval InvalidArgument context or rect is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::GetWidgetRectFn getWidgetRect;
+
+	/// Shows or hides a widget.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param visible True shows the widget.
+	/// @retval Success The widget is shown or hidden.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The widget has no native function for this change, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::SetWidgetVisibleFn setWidgetVisible;
+
+	/// Enables or disables a widget.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param enabled True enables the widget.
+	/// @retval Success The widget is enabled or disabled.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The widget has no native function for this change, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::SetWidgetEnabledFn setWidgetEnabled;
+
+	/// Broadcasts a UI message. It has the same target, command, and text shape as a native panel message.
+	/// @param context The plugin context.
+	/// @param action The message. Set structSize to UiActionSize.
+	/// @retval Success The message was sent.
+	/// @retval Unsupported The flags of the action are not 0.
+	/// @retval InvalidArgument context or action is null, structSize is too small, target or command is null, empty, or longer than
+	/// 127 bytes, or text is longer than 4,095 bytes.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
+	Widgets::DispatchUiActionFn dispatchUiAction;
+
+	/// Copies the UTF-8 text of an InputTextBoxWidget or a derived widget, with the trailing null byte.
+	///
+	/// Pass a null or small buffer first to receive BufferTooSmall and the required byte count.
+	/// @param context The plugin context.
+	/// @param handle The input widget.
+	/// @param output The buffer that receives the text.
+	/// @param outputSize The size of the buffer in bytes.
+	/// @param requiredSize Receives the required byte count.
+	/// @retval Success output has the text.
+	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that count.
+	/// @retval Unsupported The widget is not an InputTextBoxWidget or a derived widget.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or D2RLoader
+	/// could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.3.0
+	Widgets::GetInputTextFn getInputText;
+
+	/// Changes the label of a TextBoxWidget. It does not edit an input field.
+	/// @param context The plugin context.
+	/// @param handle The TextBoxWidget.
+	/// @param text A null-terminated UTF-8 string of at most 4,095 bytes.
+	/// @retval Success The label has the new text.
+	/// @retval Unsupported The widget is not a TextBoxWidget, or it is an input box.
+	/// @retval InvalidArgument context or text is null, handle is InvalidHandle, or text is longer than 4,095 bytes.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not change the label, or it could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetTextFn setText;
+
+	/// Changes the hover text of a FocusableWidget, such as a button.
+	///
+	/// For a button, this sets both the enabled and the disabled hover text.
+	/// @param context The plugin context.
+	/// @param handle The FocusableWidget.
+	/// @param text A null-terminated UTF-8 string of at most 16,383 bytes. Empty text clears the hover text.
+	/// @retval Success The widget has the new hover text.
+	/// @retval Unsupported The widget is not a FocusableWidget.
+	/// @retval InvalidArgument context or text is null, handle is InvalidHandle, or text is longer than 16,383 bytes.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not change the hover text, or it could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetTooltipTextFn setTooltipText;
+
+	/// Changes the sprite of an ImageWidget and fits it inside a box without a change of its proportions.
+	/// @param context The plugin context.
+	/// @param handle The ImageWidget.
+	/// @param filename The sprite path without the .sprite suffix. An empty filename clears the image.
+	/// @param box The box, in coordinates local to the parent of the image.
+	/// @retval Success The image shows the sprite inside the box. With an empty filename, the image is clear.
+	/// @retval NotFound D2R did not load the sprite, or the sprite has no size.
+	/// @retval Unsupported The widget is not an ImageWidget.
+	/// @retval InvalidArgument context, filename, or box is null, handle is InvalidHandle, filename is longer than 259 bytes, the
+	/// width or the height of the box is not in the range from 1 to 4,096, or the box does not fit in the 32-bit coordinate range.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not change the image, or it could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetImageSpriteFn setImageSprite;
+
+	/// Reads the zero-based state index of a DropdownListWidget.
+	///
+	/// For the states ["All", "Unique"], a selection of "Unique" gives 1.
+	/// @param context The plugin context.
+	/// @param handle The DropdownListWidget.
+	/// @param index Receives the state index.
+	/// @retval Success index has the state index.
+	/// @retval Unsupported The widget is not a DropdownListWidget.
+	/// @retval InvalidArgument context or index is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The dropdown has no valid states or no valid selection, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetDropdownSelectionFn getDropdownSelection;
+
+	/// Connects a DropdownListWidget to a UI message listener.
+	///
+	/// Call it after the panel opens, and repeat the call after each open. Omit onUpdateMessage from the layout.
+	/// The call accepts custom names without registering them with the layout parser. It does not change the
+	/// selection or send a message.
+	///
+	/// The dropdown sends binary selection data, so UiMessageEvent::text is null. Read the selection with
+	/// getDropdownSelection.
+	/// @param context The plugin context.
+	/// @param handle The DropdownListWidget.
+	/// @param target The message target. A nonempty, null-terminated string of at most 127 bytes.
+	/// @param command The message command. A nonempty, null-terminated string of at most 127 bytes.
+	/// @retval Success The dropdown sends its update message to this target and command.
+	/// @retval Unsupported The widget is not a DropdownListWidget.
+	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, or target or command is empty or longer
+	/// than 127 bytes.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
 	Widgets::SetDropdownUpdateMessageFn setDropdownUpdateMessage;
-	Widgets::GetWidgetStateFn           getWidgetState;
-	Widgets::GetTextFn                  getText;
-	Widgets::SetInputTextFn             setInputText;
-	Widgets::ClearInputTextFn           clearInputText;
-	Widgets::FocusWidgetFn              focusWidget;
-	Widgets::SetWidgetRectFn            setWidgetRect;
-	Widgets::SetDropdownSelectionFn     setDropdownSelection;
-	Widgets::GetToggleStateFn           getToggleState;
-	Widgets::SetToggleStateFn           setToggleState;
-	Widgets::GetSliderValueFn           getSliderValue;
-	Widgets::SetSliderValueFn           setSliderValue;
-	Widgets::SetWidgetEventMessageFn    setWidgetEventMessage;
-	Widgets::GetWidgetScreenRectFn      getWidgetScreenRect;
-	Widgets::ReleaseHandleFn            releaseHandle;
+
+	/// Reports the current visibility, active state, and keyboard focus of a widget.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param state Receives the state.
+	/// @retval Success state has the state.
+	/// @retval InvalidArgument context or state is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetWidgetStateFn getWidgetState;
+
+	/// Reads the label of a TextBoxWidget. It does not read an input box.
+	/// @param context The plugin context.
+	/// @param handle The TextBoxWidget.
+	/// @param output The buffer that receives the text.
+	/// @param outputSize The size of the buffer in bytes.
+	/// @param requiredSize Receives the required byte count.
+	/// @retval Success output has the text.
+	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that count.
+	/// @retval Unsupported The widget is not a TextBoxWidget, or it is an input box.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or D2RLoader
+	/// could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetTextFn getText;
+
+	/// Changes the text of an InputTextBoxWidget and sends its update message.
+	///
+	/// The call checks the length limit of the widget. The byte limit is conservative for text with multibyte
+	/// UTF-8 characters.
+	/// @param context The plugin context.
+	/// @param handle The InputTextBoxWidget.
+	/// @param text UTF-8 text of at most 4,095 bytes.
+	/// @retval Success The input has the new text.
+	/// @retval Unsupported The widget is not an InputTextBoxWidget or a derived widget.
+	/// @retval InvalidArgument context or text is null, handle is InvalidHandle, or text is longer than 4,095 bytes or than the
+	/// length limit of the widget.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetInputTextFn setInputText;
+
+	/// Clears the text of an input widget and its autocomplete.
+	/// @param context The plugin context.
+	/// @param handle The input widget.
+	/// @retval Success The text and the autocomplete of the input are empty.
+	/// @retval Unsupported The widget is not an InputTextBoxWidget or a derived widget.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::ClearInputTextFn clearInputText;
+
+	/// Gives the keyboard focus to a widget.
+	///
+	/// The call needs an open, active panel and a visible, active focusable widget in that panel.
+	/// @param context The plugin context.
+	/// @param handle The focusable widget.
+	/// @retval Success The widget has the keyboard focus.
+	/// @retval Unsupported The widget is not a FocusableWidget.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, its widget does not exist now, or the widget is not below its panel any more.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread, the panel is not visible and active, or the widget or one of its
+	/// parents is hidden or inactive.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2R has no focus manager now, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::FocusWidgetFn focusWidget;
+
+	/// Changes the local bounds of a widget through the native layout setters of D2R.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param rect The new bounds, local to the parent of the widget.
+	/// @retval Success The widget has the new bounds.
+	/// @retval InvalidArgument context or rect is null, handle is InvalidHandle, or the width or the height is negative.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetWidgetRectFn setWidgetRect;
+
+	/// Selects a state of a DropdownListWidget. The call does not send a UI message.
+	/// @param context The plugin context.
+	/// @param handle The DropdownListWidget.
+	/// @param index The zero-based state index.
+	/// @retval Success The dropdown has the new selection.
+	/// @retval Unsupported The widget is not a DropdownListWidget.
+	/// @retval InvalidArgument context is null, handle is InvalidHandle, or index is not below the number of states.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The dropdown has no valid states, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetDropdownSelectionFn setDropdownSelection;
+
+	/// Reads the state of a toggle widget.
+	/// @param context The plugin context.
+	/// @param handle The toggle widget.
+	/// @param toggled Receives the state.
+	/// @retval Success toggled has the state.
+	/// @retval Unsupported The widget is not a ToggleButtonWidget.
+	/// @retval InvalidArgument context or toggled is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetToggleStateFn getToggleState;
+
+	/// Sets the state of a toggle widget. The call does not send a UI message.
+	/// @param context The plugin context.
+	/// @param handle The toggle widget.
+	/// @param toggled The new state.
+	/// @retval Success The toggle has the new state.
+	/// @retval Unsupported The widget is not a ToggleButtonWidget.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetToggleStateFn setToggleState;
+
+	/// Reads the value of a slider widget.
+	/// @param context The plugin context.
+	/// @param handle The slider widget.
+	/// @param value Receives the value.
+	/// @retval Success value has the value of the slider.
+	/// @retval Unsupported The widget is not a SettingsSliderWidget.
+	/// @retval InvalidArgument context or value is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetSliderValueFn getSliderValue;
+
+	/// Sets the value of a slider widget. The call does not send a UI message.
+	/// @param context The plugin context.
+	/// @param handle The slider widget.
+	/// @param value The new value. It must be in the range from the minimum to the maximum of the slider.
+	/// @retval Success The slider has the new value.
+	/// @retval Unsupported The widget is not a SettingsSliderWidget.
+	/// @retval InvalidArgument context is null, handle is InvalidHandle, or value is outside the range of the slider.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable The minimum of the slider is above its maximum, or D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetSliderValueFn setSliderValue;
+
+	/// Sends a button click, an input change, an input Enter, or a dropdown change to a target and a command.
+	///
+	/// Call it after each open of the panel. For these events, omit the matching message field from the layout
+	/// and read the UiMessageEvent that results.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param event The event to send.
+	/// @param target The message target. A nonempty name of at most 127 bytes.
+	/// @param command The message command. A nonempty name of at most 127 bytes.
+	/// @retval Success The widget sends the event to this target and command.
+	/// @retval Unsupported The widget does not have this event. Click needs a ButtonWidget, InputChanged and InputReturn need an
+	/// InputTextBoxWidget, and DropdownChanged needs a DropdownListWidget.
+	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, target or command is empty or longer
+	/// than 127 bytes, or event is not a value of EventKind.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::SetWidgetEventMessageFn setWidgetEventMessage;
+
+	/// Reads the scaled bounds of a widget in native UI screen coordinates.
+	///
+	/// Use this function to compare two widgets. Do not mix these bounds with local Rect values or with overlay
+	/// canvas coordinates. The call can also measure a hidden widget.
+	///
+	/// For example, show a wider left panel only when its right edge stays left of the left edge of the
+	/// inventory. Leave space between the two frames.
+	/// @param context The plugin context.
+	/// @param handle The widget.
+	/// @param rect Receives the bounds.
+	/// @retval Success rect has the bounds.
+	/// @retval InvalidArgument context or rect is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle was released, or its widget does not exist now.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not compute the bounds, or it could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::GetWidgetScreenRectFn getWidgetScreenRect;
+
+	/// Gives one handle back. The call does not change the widget.
+	///
+	/// After the call, the handle returns StaleHandle, and its value is never used again. A later lookup of the
+	/// same path gives a new handle. Handles that the plugin found through the released handle continue to work.
+	///
+	/// For example, release the handles of list rows that the plugin removed from a layout.
+	/// @param context The plugin context.
+	/// @param handle The handle to release.
+	/// @retval Success The handle is released.
+	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle is not known. For example, the plugin released it before.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
+	/// @retval Unavailable D2RLoader could not read its handle table.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
+	Widgets::ReleaseHandleFn releaseHandle;
 };
 
 inline constexpr uint32_t WidgetServiceSize                             = static_cast<uint32_t>(sizeof(WidgetService));

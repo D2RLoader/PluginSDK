@@ -145,10 +145,109 @@ struct StatService {
 
 	uint32_t                    serviceSize;
 	uint32_t                    serviceVersion;
+	/// Registers a rule that changes the effective value of one stat for players or monsters.
+	/// A rule does not change the base value or the saved character.
+	///
+	/// The game stores the result. It calls rules when it calculates the stat, including when a listed dependency changes.
+	/// Rules run in priority order, highest first, then in registration order. A fault leaves the previous value unchanged.
+	/// Rules run on the host and on a multiplayer client. Run the plugin on both sides to keep their values consistent.
+	/// A registration made during load starts after load succeeds. D2RLoader removes the rule when the plugin unloads.
+	/// @param context The plugin context. It cannot be null.
+	/// @param rule The rule to copy. Set structSize to StatRuleSize and flags to zero. Zero unitMask selects both unit types.
+	/// @param handle Receives the rule handle. It cannot be null.
+	/// @retval Success handle has the new rule handle.
+	/// @retval Unsupported flags is not zero or unitMask has bits other than RulePlayers and RuleMonsters.
+	/// @retval InvalidArgument rule, handle, or rule.callback is null, or structSize is less than StatRuleRequiredSize.
+	/// A stat ID is above 32,767, dependencyCount is above 8, or a dependency is the stat itself.
+	/// @retval OwnerInactive context is null or unknown, or the plugin is neither loading nor active.
+	/// @retval Unavailable D2RLoader could not create or store the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during registration, for example while reading rule or writing handle.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Stats::RegisterStatRuleFn   registerStatRule;
+
+	/// Removes a stat rule. The game uses the remaining rules the next time it calculates the stat.
+	///
+	/// A rule can remove itself from its callback. Otherwise, this call waits for running callbacks of that rule to finish.
+	/// @param context The plugin context. It cannot be null.
+	/// @param handle The handle of a rule that this plugin registered. It cannot be InvalidHandle.
+	/// @retval Success D2RLoader removed the rule.
+	/// @retval NotFound No registered rule has this handle.
+	/// @retval OwnerMismatch The handle belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin or its current phase does not permit cleanup.
+	/// @retval Unavailable D2RLoader caught an exception while removing the rule or waiting for its callbacks.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Stats::UnregisterStatRuleFn unregisterStatRule;
+
+	/// Reads one stat layer from a game unit, including a client copy.
+	///
+	/// Base and Effective read the stored values without starting a calculation. A rule can read them in its callback.
+	/// Native reads the game's result without applying the rules of that stat. It uses the effective value when no rule
+	/// for the stat is active. When it calculates a value, it does not store it. The calculation can apply rules of other
+	/// stats outside a stat rule callback. Native applies the game's read minimum, so it can differ from nativeValue.
+	/// Use the thread that owns the unit. D2RLoader does not check the calling thread.
+	/// @param context The plugin context. It cannot be null.
+	/// @param unit A valid D2R Unit pointer. A rule can use its event's ownerUnit until the callback returns.
+	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
+	/// @param layer The layer, for example a skill ID for a skill stat. Use 0 for most stats.
+	/// @param kind Selects the base, effective, or native value.
+	/// @param value Receives the stat value in the game's units. It cannot be null.
+	/// @retval Success value has the stat value. It is zero if the unit has no stat list or the stat has no table row.
+	/// A read of a stored value also gives zero if the layer has no entry.
+	/// @retval Unsupported kind is not Base, Effective, or Native.
+	/// @retval InvalidArgument context, unit, or value is null, or statId is above 32,767.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the stat or writing value.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.4.0
 	Stats::ReadUnitStatFn       readUnitStat;
+
+	/// Recalculates all layers of one stat on a player or monster, including a client copy.
+	///
+	/// Use this when a condition that is not a stat changes, for example a state or an area.
+	/// Call it on the game thread that owns the unit. D2RLoader does not check the thread, but it refuses calls from a rule.
+	/// @param context The plugin context. It cannot be null.
+	/// @param unit A valid D2R Unit pointer for a player or monster.
+	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
+	/// @retval Success D2RLoader recalculated the stat or made no change because the stat has no table row.
+	/// @retval Unsupported unit is not a player or monster, or has no extended stat list.
+	/// @retval Unavailable The call came from a stat rule, or D2RLoader caught an exception during the calculation.
+	/// @retval InvalidArgument context or unit is null, or statId is above 32,767.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.4.0
 	Stats::RefreshUnitStatFn    refreshUnitStat;
+
+	/// Sets the base value of one stat layer on a server unit.
+	///
+	/// The game updates the effective value and its dependent stats as it does for its own writes.
+	/// Normal game rules apply to sending the change to clients and saving it with a character.
+	/// @param context The plugin context. It cannot be null.
+	/// @param unit A valid D2R Unit pointer for a server unit.
+	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
+	/// @param layer The layer, for example a skill ID for a skill stat. Use 0 for most stats.
+	/// @param value The new base value in the game's units. For life, 256 is one hit point.
+	/// @retval Success The write changed the base value.
+	/// @retval Unsupported The unit is a client copy or has no stat list, a game guard blocks the decrease,
+	/// or the requested value would not change the base value.
+	/// @retval Unavailable The call came from a stat rule or outside the server game thread.
+	/// This result also applies if the write threw an exception.
+	/// @retval InvalidArgument context or unit is null, or statId is above 32,767.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
+	/// @side server
+	/// @thread game
+	/// @when any
+	/// @since 0.4.0
 	Stats::SetUnitStatFn        setUnitStat;
 };
 

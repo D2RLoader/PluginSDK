@@ -960,30 +960,359 @@ struct NetworkService {
 
 	uint32_t                           serviceSize;
 	uint32_t                           serviceVersion;
+
+	/// Registers a private message channel for local and TCP/IP games. It becomes active after the plugin loads.
+	///
+	/// D2RLoader identifies the channel by the plugin ID, load scope, and localChannelId. A remote host must register
+	/// the same channel with the same compatibilityToken. Either message callback may be null, but not both.
+	/// The connection state callback is optional. Copy any callback data you need after the callback returns.
+	/// A plugin ID must have 1 to 63 bytes.
+	/// @param context The plugin context.
+	/// @param registration The channel settings. Set structSize to ChannelRegistrationSize.
+	/// Set flags, reserved, and reserved2 to 0.
+	/// @param handle Receives the channel handle.
+	/// @retval Success handle has the new channel handle.
+	/// @retval Conflict This plugin ID and load scope already have a channel with this localChannelId.
+	/// @retval InvalidArgument A pointer is null, structSize is too small, flags or a reserved field is not 0,
+	/// localChannelId is 0, or both message callbacks are null. This also applies if the scope is not Mod or Global,
+	/// or if D2RLoader could not copy the plugin ID.
+	/// @retval Busy The plugin is already active. Register the channel while the plugin loads.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not create or save the registration.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	Network::RegisterChannelFn         registerChannel;
+
+	/// Removes a channel and closes its connections.
+	///
+	/// When called outside a network callback, this waits for calls to the channel's callbacks to finish.
+	/// Do not hold a lock that a callback needs. From inside a network callback, removal does not wait.
+	/// D2RLoader attempts to notify remote peers. Success does not confirm that they received the notice.
+	/// @param context The plugin context.
+	/// @param handle The channel to remove.
+	/// @retval Success D2RLoader removed the channel.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidChannelHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Network::UnregisterChannelFn       unregisterChannel;
+
+	/// Reads the channel state, the local client's connection state, and the reason for a rejection.
+	///
+	/// This call can refresh the session and run a connection state callback before it returns.
+	/// @param context The plugin context.
+	/// @param handle The channel to read.
+	/// @param info Receives the channel information. Set structSize to the buffer size in bytes,
+	/// at least ChannelInfoRequiredSize.
+	/// @retval Success info contains the channel information up to the smaller of the supplied size and ChannelInfoSize.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin.
+	/// @retval InvalidArgument context or info is null, handle is InvalidChannelHandle, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the query.
+	/// @retval CallbackFault A structured exception occurred, for example because info is unreadable or unwritable.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Network::GetChannelInfoFn          getChannelInfo;
+
+	/// Connects a channel to the host of the current game.
+	///
+	/// Local games and TCP/IP hosts connect within the same process. A TCP/IP client starts a handshake.
+	/// Read the result with getChannelInfo or the connection state callback. Retry after a timeout or HostUnavailable.
+	/// A compatibility token mismatch is reported as a Rejected connection with the reason Incompatible.
+	/// @param context The plugin context.
+	/// @param handle The channel to connect.
+	/// @retval Success The channel is connected, or D2RLoader accepted a TCP/IP connection request for sending.
+	/// @retval Busy The channel is not active, or the last TCP/IP request is pending and its retry delay is not over.
+	/// Wait 500 milliseconds between attempts.
+	/// @retval Unavailable No supported session is ready, or the session is ending. This also applies if D2RLoader
+	/// could not prepare or send the connection request.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidChannelHandle.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when active
+	/// @since 0.2.0
 	Network::ConnectToHostFn           connectToHost;
+
+	/// Sends one plugin message to the host on a connected channel.
+	///
+	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
+	/// In the same process, the host message callback can run before the call returns.
+	/// @param context The plugin context.
+	/// @param handle The connected channel.
+	/// @param messageId The plugin-defined message ID.
+	/// @param data The payload. It can be null only if size is 0.
+	/// @param size The payload size in bytes, from 0 to MaxPayloadSize (4,096).
+	/// @retval Success D2RLoader accepted the message. This does not confirm that the host callback ran.
+	/// @retval PayloadTooLarge size exceeds MaxPayloadSize. D2RLoader sends nothing.
+	/// @retval NotConnected The channel has no host connection in the current game.
+	/// @retval RateLimited The message would exceed the traffic limit in bytes or messages. Send it again later.
+	/// @retval Busy The local network callback depth is already 2 or more.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin.
+	/// @retval InvalidArgument context is null, handle is InvalidChannelHandle, or data is null for a nonempty payload.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin, or the channel is not active.
+	/// @retval Unavailable The session is ending, or D2RLoader could not prepare or send the message.
+	/// @retval CallbackFault A structured exception occurred, for example because the payload is unreadable.
+	/// @side shared
+	/// @thread any
+	/// @when active
+	/// @since 0.2.0
 	Network::SendToHostFn              sendToHost;
+
+	/// Sends one plugin message from the host to a connected peer.
+	///
+	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
+	/// The local client's callback can run before the call returns. D2RLoader defers a reply to the remote sender
+	/// from that sender's host message callback on the same channel until after callback dispatch.
+	/// @param context The plugin context.
+	/// @param handle The channel that owns the peer connection.
+	/// @param peer The connected peer. Use the peer handle from the host message callback to reply.
+	/// @param messageId The plugin-defined message ID.
+	/// @param data The payload. It can be null only if size is 0.
+	/// @param size The payload size in bytes, from 0 to MaxPayloadSize (4,096).
+	/// @retval Success D2RLoader accepted the message. This does not confirm that the client callback ran.
+	/// @retval PayloadTooLarge size exceeds MaxPayloadSize. D2RLoader sends nothing.
+	/// @retval WrongRole The game is a TCP/IP client.
+	/// @retval StaleHandle The peer has no live connection in the current game.
+	/// @retval RateLimited The message would exceed the traffic limit in bytes or messages. Send it again later.
+	/// @retval Busy The local network callback depth is already 3 or more.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin, or the remote peer belongs to a different channel.
+	/// @retval InvalidArgument context is null, handle is InvalidChannelHandle, peer is InvalidPeerHandle,
+	/// or data is null for a nonempty payload.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin, or the channel is not active.
+	/// @retval Unavailable The session is ending, or D2RLoader could not prepare or queue the message.
+	/// @retval CallbackFault A structured exception occurred, for example because the payload is unreadable.
+	/// @side server
+	/// @thread any
+	/// @when active
+	/// @since 0.2.0
 	Network::SendToClientFn            sendToClient;
+
+	/// Finds the host's player unit for a connected peer and returns a player handle for your plugin.
+	///
+	/// The peer may be a remote player. Keep the peer handle and schedule a host game callback to look up the player.
+	/// @param context The plugin context.
+	/// @param handle The channel that owns the peer connection.
+	/// @param peer The connected peer whose player you need.
+	/// @param player Receives the player handle. D2RLoader first writes InvalidPlayerHandle to this output.
+	/// @retval Success player has the handle of the connected player's server unit.
+	/// @retval WrongRole The session is neither a local game nor a host game.
+	/// @retval NotConnected The peer has no connection on this channel or no matching player in the current game.
+	/// @retval Busy The call did not come from the game thread with a current game, or the channel is not active.
+	/// @retval NotFound No channel has this handle.
+	/// @retval OwnerMismatch The channel belongs to another plugin.
+	/// @retval InvalidArgument context or player is null, handle is InvalidChannelHandle, or peer is InvalidPeerHandle.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin, or the plugin is not active.
+	/// @retval Unavailable D2RLoader could not create a handle for the player.
+	/// @retval CallbackFault A structured exception occurred, for example because player is unwritable.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Network::GetPeerPlayerFn           getPeerPlayer;
-	// These eight functions came after the first V1 table. An older D2RLoader has a
-	// smaller table. Before you call one of them, check its FieldEnd value with
-	// HasNetworkServiceField (NetworkServiceObserveClientCommandsFieldEnd,
-	// NetworkServiceUnobserveClientCommandsFieldEnd,
-	// NetworkServiceWrapClientCommandFieldEnd,
-	// NetworkServiceUnwrapClientCommandFieldEnd,
-	// NetworkServiceObserveServerCommandsFieldEnd,
-	// NetworkServiceUnobserveServerCommandsFieldEnd,
-	// NetworkServiceWrapServerCommandFieldEnd, and
-	// NetworkServiceUnwrapServerCommandFieldEnd).
+
+	/// Registers a read-only observer for selected client commands on the host.
+	///
+	/// D2RLoader calls observers on the host game thread in registration order after it handles, drops, or ignores
+	/// the command. If a wrapper ran, the event reports owner Plugin and the final result of the chain.
+	/// A local game also has a host. A remote client gets no events.
+	/// The event and its bytes are valid only during the callback.
+	/// Return quickly. D2RLoader removes the observer when the plugin unloads.
+	/// Older V1 tables may omit this member.
+	/// Use HasNetworkServiceField with NetworkServiceObserveClientCommandsFieldEnd.
+	/// @param context The plugin context.
+	/// @param registration The opcode mask and callback. Set structSize to ClientCommandObserverRegistrationSize
+	/// and flags to 0.
+	/// @param handle Receives the observer handle.
+	/// @retval Success handle has the new observer handle.
+	/// @retval LimitReached This plugin already has 8 client command observers, or all plugins together have 64.
+	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, flags is not 0,
+	/// or the opcode mask is empty.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not create or save the observer.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::ObserveClientCommandsFn   observeClientCommands;
+
+	/// Removes a client command observer and waits for its callback to finish if it runs on another thread.
+	///
+	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// Older V1 tables may omit this member.
+	/// Use HasNetworkServiceField with NetworkServiceUnobserveClientCommandsFieldEnd.
+	/// @param context The plugin context.
+	/// @param handle The observer to remove.
+	/// @retval Success D2RLoader removed the observer. It will not call it again.
+	/// @retval NotFound No observer has this handle.
+	/// @retval OwnerMismatch The observer belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidClientCommandObserverHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::UnobserveClientCommandsFn unobserveClientCommands;
+
+	/// Adds a wrapper to one client command on the host. The wrapper can run the next layer or stop the command.
+	///
+	/// The host game thread runs wrappers in plugin load order, then calls the handler if the chain reaches it.
+	/// A local game also has a host. A remote client gets no calls. The request and its bytes are read-only and valid
+	/// only during the callback. Call callNext at most once and only on that thread.
+	/// Return PassThrough to keep the result of callNext.
+	/// The host can retry a command, so the wrapper can see it again. Return quickly, without waiting.
+	/// A wrapper registered during load starts after the plugin loads. D2RLoader removes it when the plugin unloads.
+	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
+	/// Older V1 tables may omit this member. Check NetworkServiceWrapClientCommandFieldEnd with HasNetworkServiceField.
+	/// @param context The plugin context.
+	/// @param registration The opcode and callback. Set structSize to ClientCommandWrapperRegistrationSize.
+	/// @param handle Receives the wrapper handle.
+	/// @retval Success handle has the new wrapper handle.
+	/// @retval AlreadyRegistered This plugin already wraps this opcode. Remove that wrapper first.
+	/// @retval LimitReached This opcode already has 8 wrappers, or all plugins together have 64 client command wrappers.
+	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, or the opcode has no handler.
+	/// Use an opcode from 0x01 to 0x63, or 0x65.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the registration.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::WrapClientCommandFn       wrapClientCommand;
+
+	/// Removes a client command wrapper and waits for its callback to finish if it runs on another thread.
+	///
+	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
+	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapClientCommandFieldEnd.
+	/// @param context The plugin context.
+	/// @param handle The wrapper to remove.
+	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
+	/// @retval NotFound No wrapper has this handle.
+	/// @retval OwnerMismatch The wrapper belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidClientCommandWrapperHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::UnwrapClientCommandFn     unwrapClientCommand;
+
+	/// Registers a read-only observer for selected server commands on the game client.
+	///
+	/// The client's game thread calls observers in registration order after command handling and statistics.
+	/// The event can also report a dropped or ignored command. An empty native handler can have owner D2RLoader.
+	/// A dedicated host gets no events. A local game has a client.
+	/// The event and its bytes are valid only during the callback.
+	/// Return quickly. D2RLoader removes the observer when the plugin unloads.
+	/// Older V1 tables may omit this member.
+	/// Use HasNetworkServiceField with NetworkServiceObserveServerCommandsFieldEnd.
+	/// @param context The plugin context.
+	/// @param registration The opcode mask and callback. Set structSize to ServerCommandObserverRegistrationSize
+	/// and flags to 0.
+	/// @param handle Receives the observer handle.
+	/// @retval Success handle has the new observer handle.
+	/// @retval LimitReached This plugin already has 8 server command observers, or all plugins together have 64.
+	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, flags is not 0,
+	/// or the opcode mask is empty or contains an opcode above 0xAE.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not create or save the observer.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::ObserveServerCommandsFn   observeServerCommands;
+
+	/// Removes a server command observer and waits for its callback to finish if it runs on another thread.
+	///
+	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// Older V1 tables may omit this member.
+	/// Use HasNetworkServiceField with NetworkServiceUnobserveServerCommandsFieldEnd.
+	/// @param context The plugin context.
+	/// @param handle The observer to remove.
+	/// @retval Success D2RLoader removed the observer. It will not call it again.
+	/// @retval NotFound No observer has this handle.
+	/// @retval OwnerMismatch The observer belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidServerCommandObserverHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::UnobserveServerCommandsFn unobserveServerCommands;
+
+	/// Adds a wrapper to one server command on the game client. The wrapper can run the next layer or stop the handler.
+	///
+	/// The client's game thread runs wrappers in plugin load order. A dedicated host gets no calls.
+	/// A local game has a client. Stopping a handler can make the client and host disagree.
+	/// It does not stop an update that the client already queued for a unit.
+	/// The request and its bytes are read-only and valid only during the callback.
+	/// Call callNext at most once and only on that thread.
+	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads.
+	/// D2RLoader removes it when the plugin unloads.
+	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
+	/// Older V1 tables may omit this member. Check NetworkServiceWrapServerCommandFieldEnd with HasNetworkServiceField.
+	/// @param context The plugin context.
+	/// @param registration The opcode and callback. Set structSize to ServerCommandWrapperRegistrationSize.
+	/// @param handle Receives the wrapper handle.
+	/// @retval Success handle has the new wrapper handle.
+	/// @retval AlreadyRegistered This plugin already wraps this opcode. Remove that wrapper first.
+	/// @retval LimitReached This opcode already has 8 wrappers, or all plugins together have 64 server command wrappers.
+	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, or the opcode is above 0xAE
+	/// or has no handler.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the registration.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::WrapServerCommandFn       wrapServerCommand;
+
+	/// Removes a server command wrapper and waits for its callback to finish if it runs on another thread.
+	///
+	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
+	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapServerCommandFieldEnd.
+	/// @param context The plugin context.
+	/// @param handle The wrapper to remove.
+	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
+	/// @retval NotFound No wrapper has this handle.
+	/// @retval OwnerMismatch The wrapper belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidServerCommandWrapperHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Network::UnwrapServerCommandFn     unwrapServerCommand;
 };
 

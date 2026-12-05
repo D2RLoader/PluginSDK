@@ -529,13 +529,191 @@ struct CombatService {
 
 	uint32_t                                  serviceSize;
 	uint32_t                                  serviceVersion;
+	/// Registers a listener that can change how much life Crushing Blow removes.
+	///
+	/// This covers the item stat, Mirrored Blades, and native calls to the shared Crushing Blow function.
+	/// Set damage in 8.8 fixed-point units. A value of 256 removes one hit point. Negative damage counts as zero.
+	/// Zero cancels the proc. Changing nonzero damage to zero also stops the remaining listeners.
+	///
+	/// Combat callbacks run on the host's game thread, including in single-player and on a headless server.
+	/// Higher priority runs first. Equal priority runs in registration order. Each listener sees earlier accepted changes.
+	/// D2RLoader ignores changes from a callback that faults and logs the fault.
+	/// Game and unit pointers are valid only during the callback.
+	/// Do not free units or start a new effect on the same target from the callback.
+	/// A registration made during load starts after load succeeds. D2RLoader removes it when the plugin unloads.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to CrushingBlowListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterCrushingBlowListenerFn    registerCrushingBlowListener;
+
+	/// Registers a listener that can change a timed state after curse resistance and immunity checks.
+	/// This includes Open Wounds, Slow, curses, burn, and poison.
+	///
+	/// Set value, duration, or action. Duration is in game frames. There are 25 frames per second.
+	/// Reject stops the state and the remaining listeners. UpdateExisting writes the new value and keeps the expiry when
+	/// duration is zero. Without an existing state it works like Native. ReplaceExisting replaces the state.
+	/// For ordinary timed states, Native refreshes an existing state from the same skill at the same level and writes a
+	/// changed value. It rejects a lower level from the same skill and otherwise replaces the state. A new state with a
+	/// duration of zero does not expire.
+	///
+	/// For Burn (state 115) and Poison (state 2), value is damage per frame in 8.8 fixed-point units.
+	/// Zero or less for value or duration applies no state. Native refreshes only when the new damage is at least as high.
+	/// UpdateExisting can also write lower damage. Stacking poison matches the source, skill ID, level, and contributor ID.
+	///
+	/// From D2RLoader 1.4.1, a listener can also change level on ordinary timed states. Burn and poison ignore a changed
+	/// level. Use HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd before using the new event fields.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to TimedStateListenerSize and flags to zero. Set stateId to one
+	/// state or AnyState for all states.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterTimedStateListenerFn      registerTimedStateListener;
+
+	/// Removes a combat listener that belongs to the calling plugin.
+	///
+	/// A listener can remove itself from its callback. Other removals wait for running calls to that listener to finish.
+	/// Cleanup also accepts a plugin that is faulted or closing.
+	/// @param context The plugin context.
+	/// @param handle The handle from a successful combat listener registration.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound No current registration has this handle.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive The context is unknown or D2RLoader could not access the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an exception during removal.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::UnregisterListenerFn              unregisterListener;
+
+	/// Registers a listener that can skip a game effect handler before it runs.
+	///
+	/// ItemStatCost.txt selects the handlers in itemeventfunc1 and itemeventfunc2. Skills use the same handler table.
+	/// For an item stat, argument holds the stat ID in bits 32 to 47 and the layer in the low 32 bits.
+	/// Mirrored Blades sends this event as handler 16. Set action to Skip to stop the handler and the remaining listeners.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to ItemEffectListenerSize and flags to zero. Set handler to a
+	/// value from 1 to 40 or AnyHandler for all handlers.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval InvalidArgument handler is outside 1 to 40 and is not AnyHandler. Also returned if listener, its callback,
+	/// or handle is null, or structSize is too small.
+	/// @retval Unsupported flags is not zero.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterItemEffectListenerFn      registerItemEffectListener;
+
+	/// Registers a listener that can cancel an item skill proc and receive its result.
+	///
+	/// This covers handlers 20 (on hit or attack), 21 (when struck), and 30 (on death).
+	/// After a successful roll and before the cast, result is Pending. Set action to Cancel to stop the cast and the rest
+	/// of the Pending callbacks. The second event reports Cast, Failed, or Cancelled. It also reaches registered
+	/// listeners that missed Pending because a listener cancelled the cast. D2RLoader ignores changes in the second event.
+	///
+	/// Cast means skill setup and start handlers ran, even if the skill has no effect. The caster owns the item stat
+	/// unless the skill uses ItemTgtDo. Then the target casts it. An ItemTgtDo proc without a target sends no event.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to ProcCastListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterProcCastListenerFn        registerProcCastListener;
+
+	/// Registers a listener that can change damage an item stat returns to the attacker before the game applies it.
+	///
+	/// This covers handlers 6 (physical), 10 (lightning), 11 (fire), and 12 (cold). Set damage in 8.8 fixed-point units.
+	/// A value of 256 is one hit point. Only cold uses duration, in game frames. Set resultFlags to at most 0xFFFF.
+	/// The retail flags are NativeReflectedResultFlags (0x4021). If damage is zero or less after all listeners, the game
+	/// applies no damage. Later listeners can still change damage that an earlier listener removed.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to ReflectedDamageListenerSize and flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterReflectedDamageListenerFn registerReflectedDamageListener;
+
+	/// Registers a listener that can change the cost of a player's skill during Check and Payment.
+	///
+	/// Set resourceStat to 6 for life or 8 for mana. Set cost in 8.8 fixed-point units, where 256 is one point.
+	/// Use the same rule in Check and Payment. A life cost must leave life above zero unless Blood Mana applies.
+	/// In Payment, set action to Handled if the plugin pays the cost. This stops the remaining listeners and skips
+	/// the game's payment. Check ignores action. Charged item skills send no cost event.
+	/// The client uses its own cost checks for the skill display. If the plugin moves a cost from mana to life, it must
+	/// also handle the display.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to SkillCostListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterSkillCostListenerFn       registerSkillCostListener;
+
+	/// Registers a listener that can change one damage type of a hit after resistance and absorb, before the hit total.
+	///
+	/// This covers physical, fire, lightning, cold, magic, and poison damage. A type sends an event only if baseDamage
+	/// was positive before resistance. This includes hits against immune targets. Set damage in 8.8 fixed-point units.
+	/// A value of 256 is one hit point. Negative damage counts as zero. For a missile hit, attacker is the missile.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to DamageListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Combat::RegisterDamageListenerFn          registerDamageListener;
 };
 

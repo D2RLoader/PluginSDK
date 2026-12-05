@@ -227,15 +227,222 @@ struct OverlayService {
 
 	uint32_t                           serviceSize;
 	uint32_t                           serviceVersion;
+	/// Registers a frame callback that draws after the normal game UI.
+	///
+	/// Register while the plugin loads. The callback runs on the render thread after the plugin becomes active.
+	/// Higher priorities run first. Callbacks with equal priority run in registration order.
+	/// D2RLoader removes the callback when the plugin unloads.
+	/// @param context The plugin context.
+	/// @param registration Set structSize to CallbackRegistrationSize, flags to zero, and phase to AfterGameUi.
+	/// The callback must not be null. userData can be null. D2RLoader passes it to the callback unchanged.
+	/// @param handle Receives the callback handle on success.
+	/// @retval Success D2RLoader registered the callback and wrote its handle.
+	/// @retval Busy The plugin is already active.
+	/// @retval Unsupported The registration has nonzero flags or a phase other than AfterGameUi.
+	/// @retval InvalidArgument context, registration, handle, or the callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin. The plugin must be loading or active.
+	/// @retval Unavailable D2RLoader could not store the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading or writing a pointer.
+	/// @side client
+	/// @thread any
+	/// @when load
+	/// @since 0.3.0
 	Overlay::RegisterFrameCallbackFn   registerFrameCallback;
+	/// Removes a frame callback. This call waits for a running callback to finish unless the callback removes itself.
+	///
+	/// The plugin can remove a callback while it loads, while it is active, or during cleanup.
+	/// @param context The plugin context.
+	/// @param handle The callback handle that registerFrameCallback returned.
+	/// @retval Success D2RLoader removed the callback registration.
+	/// @retval NotFound D2RLoader has no registration with this handle.
+	/// @retval OwnerMismatch The registration belongs to a different plugin instance.
+	/// @retval InvalidArgument context is null or handle is InvalidCallbackHandle.
+	/// @retval OwnerInactive D2RLoader could not acquire cleanup access to the plugin.
+	/// @retval Unavailable D2RLoader encountered an exception while removing the callback or waiting for it to finish.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	Overlay::UnregisterFrameCallbackFn unregisterFrameCallback;
+	/// Reads the metrics of the latest overlay frame. A plugin does not need to register a callback to read them.
+	/// @param context The plugin context.
+	/// @param metrics Receives the frame number, screen dimensions and default text size in pixels,
+	/// and time between frames in seconds. Set structSize to MetricsSize and flags to zero before the call.
+	/// @retval Success metrics has the latest overlay metrics.
+	/// @retval NotReady D2RLoader has not recorded overlay metrics yet.
+	/// @retval Unsupported metrics has nonzero flags.
+	/// @retval InvalidArgument context or metrics is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin. The plugin must be loading or active.
+	/// @retval Unavailable D2RLoader encountered an exception while reading the metrics.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading or writing metrics.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	Overlay::GetMetricsFn              getMetrics;
+	/// Draws a line between two points on the overlay.
+	///
+	/// Call from inside the frame callback with the canvas of that callback.
+	/// @param context The plugin context.
+	/// @param request Line endpoints in pixels from the top-left corner and a positive thickness in pixels.
+	/// Each color channel must be from 0.0 to 1.0. Set structSize to LineRequestSize and set flags and reserved to zero.
+	/// @retval Success D2RLoader accepted the line.
+	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
+	/// An endpoint is not finite, a color channel is out of range, thickness is zero, negative, or not finite,
+	/// or reserved is nonzero.
+	/// @retval Unsupported The request has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the drawing buffer or add the line to it.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading the request.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::DrawLineFn                drawLine;
+	/// Draws a rectangle outline with sharp corners.
+	///
+	/// Call from inside the frame callback with the canvas of that callback.
+	/// A positive rounding value leaves the corners sharp.
+	/// @param context The plugin context.
+	/// @param request Rectangle edges in pixels from the top-left corner and a positive thickness in pixels.
+	/// Each color channel must be from 0.0 to 1.0. Set structSize to RectangleRequestSize and flags to zero.
+	/// @retval Success D2RLoader accepted the rectangle outline.
+	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
+	/// Rectangle edges are not finite or in order, a color channel is out of range, rounding is negative or not finite,
+	/// or thickness is zero, negative, or not finite.
+	/// @retval Unsupported The request has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the drawing buffer or add the rectangle to it.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading the request.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::DrawRectangleFn           drawRectangle;
+	/// Draws a filled rectangle with sharp corners.
+	///
+	/// Call from inside the frame callback with the canvas of that callback.
+	/// A positive rounding value leaves the corners sharp.
+	/// @param context The plugin context.
+	/// @param request Rectangle edges in pixels from the top-left corner. Each color channel must be from 0.0 to 1.0.
+	/// Set structSize to FilledRectangleRequestSize and set flags and reserved to zero.
+	/// @retval Success D2RLoader accepted the filled rectangle.
+	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
+	/// Rectangle edges are not finite or in order, a color channel is out of range, rounding is negative or not finite,
+	/// or reserved is nonzero.
+	/// @retval Unsupported The request has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the drawing buffer or add the rectangle to it.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading the request.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::DrawFilledRectangleFn     drawFilledRectangle;
+	/// Draws UTF-8 text on the overlay.
+	///
+	/// Call from inside the frame callback with the canvas of that callback.
+	/// Use a text size greater than zero and at most 512 pixels, or zero for the default size of the frame.
+	/// @param context The plugin context.
+	/// @param request Text and its position in pixels from the top-left corner.
+	/// Each color channel must be from 0.0 to 1.0. Set structSize to TextRequestSize.
+	/// Set flags, reserved, and reserved2 to zero.
+	/// textLength counts up to 4,096 bytes. The text needs no trailing null byte.
+	/// text can be null if textLength is zero.
+	/// @retval Success D2RLoader accepted the text. Empty text draws nothing.
+	/// @retval LimitExceeded textLength is greater than 4,096 bytes.
+	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
+	/// The position is not finite, the text size or a color channel is invalid, a reserved field is nonzero,
+	/// or text is null with a nonzero textLength.
+	/// @retval Unsupported The request has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable The drawing buffer is not ready, D2RLoader could not add the text,
+	/// or D2RLoader caught a C++ exception.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading the request or text.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::DrawTextFn                drawText;
+	/// Measures UTF-8 text in pixels without drawing it.
+	///
+	/// Call from inside the frame callback with the canvas of that callback.
+	/// Use a text size greater than zero and at most 512 pixels, or zero for the default size of the frame.
+	/// @param context The plugin context.
+	/// @param request Text and its size. Set structSize to MeasureTextRequestSize.
+	/// Set flags, reserved, and reserved2 to zero. textLength counts up to 4,096 bytes.
+	/// The text needs no trailing null byte. text can be null if textLength is zero.
+	/// @param metrics Receives the width and height in pixels. Set structSize to TextMetricsSize and flags to zero.
+	/// @retval Success metrics has the width and height. Empty text has zero width and the height of one line.
+	/// @retval LimitExceeded textLength is greater than 4,096 bytes.
+	/// @retval InvalidArgument context, request, or metrics is null, or either structSize is too small.
+	/// The canvas is InvalidCanvasHandle, the text size is out of range or not finite, a reserved field is nonzero,
+	/// or text is null with a nonzero textLength.
+	/// @retval Unsupported request or metrics has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable The overlay font is unavailable, or D2RLoader caught a C++ exception.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading text or writing metrics.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::MeasureTextFn             measureText;
+	/// Limits later drawing to the area where the requested rectangle and the current clip overlap.
+	///
+	/// Call from inside the frame callback with the canvas of that callback. Match each pushClip with a popClip.
+	/// D2RLoader restores any clips left at the end of the callback, even when the callback fails.
+	/// @param context The plugin context.
+	/// @param request Clip rectangle edges in pixels from the top-left corner.
+	/// Set structSize to ClipRequestSize and flags to zero.
+	/// @retval Success D2RLoader applied the new clip.
+	/// @retval LimitExceeded The callback already has 64 clips on its stack.
+	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
+	/// The rectangle edges are not finite or in order.
+	/// @retval Unsupported The request has nonzero flags.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the drawing buffer.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when reading the request.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::PushClipFn                pushClip;
+	/// Removes the most recent clip and restores the previous clip.
+	///
+	/// Call from inside the frame callback with the canvas of that callback. Use popClip after a successful pushClip.
+	/// @param context The plugin context.
+	/// @param canvas The canvas handle from the current frame callback.
+	/// @retval Success D2RLoader removed the top clip and restored the preceding clip.
+	/// @retval InvalidArgument context is null, canvas is InvalidCanvasHandle, or the clip stack is empty.
+	/// @retval StaleCanvas The handle does not identify the current callback's canvas.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval OwnerMismatch The canvas belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the drawing buffer.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.3.0
 	Overlay::PopClipFn                 popClip;
 };
 

@@ -199,9 +199,115 @@ struct CustomTableService {
 
 	uint32_t                        serviceSize;
 	uint32_t                        serviceVersion;
+
+	/// Registers a custom table for one or both data banks. This call stages the table and does not load any rows.
+	///
+	/// D2RLoader copies the registration, the column definitions, and all their names before the call returns.
+	/// The table becomes active after the plugin load succeeds. D2RLoader loads it when it rebuilds the data tables.
+	///
+	/// Put Rotw resources under data/global/excel/ and Base resources under data/global/excel/base/.
+	/// Within that directory, put the table file in the d2rloader directory under a subdirectory named for the plugin ID.
+	/// The table name uses 1 to 64 lowercase ASCII characters. It starts with a letter or digit and may also
+	/// contain a hyphen, underscore, or period. Column names use 1 to 64 printable ASCII characters.
+	/// For Ascii columns, length is the full capacity in bytes, including the terminating zero byte.
+	///
+	/// Separate TXT cells with tabs. The header must list each registered column exactly once. Each nonblank data row
+	/// must have the same number of cells and end with a line feed. Use printable ASCII in the header and cells.
+	/// Numeric cells are empty for zero or contain unsigned decimal values that fit the field. A header alone is valid.
+	/// @param context The plugin context. It must not be null.
+	/// @param registration The table definition. It must not be null. Set structSize to TableRegistrationSize.
+	/// For a v1 array, set columnStride to ColumnDefinitionSize and each column's structSize to ColumnDefinitionSize.
+	/// @param handle Receives the table handle. It must not be null. The call sets it to InvalidHandle first.
+	/// @retval Success The table is staged and handle contains its handle.
+	/// @retval Busy The plugin is active. Register the table while the plugin loads.
+	/// @retval Conflict The plugin ID and table name are already registered, column names match without regard to case,
+	/// or column fields overlap.
+	/// @retval TooLarge The row size is zero or greater than 1 MiB, there are more than 349 columns, the column stride
+	/// exceeds 4,096 bytes, or the registry has 64 tables for this plugin instance or 256 tables in total.
+	/// @retval Unsupported The bank mask is not Base, Rotw, or All. This also covers nonzero flags or column reserved
+	/// fields, an unknown column type, an Ascii length less than 2 bytes, or a nonzero length for Byte, Word, or Dword.
+	/// @retval InvalidArgument registration, handle, the table name, the column array, or a column name is null.
+	/// This also covers a name or plugin ID with an invalid format, zero columns, a registration or column structure
+	/// below its required size, a stride below ColumnDefinitionRequiredSize, a column structure larger than the stride,
+	/// overflow when computing a column address, or a field outside the row.
+	/// @retval OwnerInactive The plugin context is unknown, the plugin is neither loading nor active,
+	/// or D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it prepared or saved the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, such as a read or write through an invalid pointer.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	CustomTables::RegisterTableFn   registerTable;
+
+	/// Removes a custom table owned by the calling plugin. The handle no longer identifies a registered table.
+	/// @param context The plugin context. It must not be null.
+	/// @param handle The table handle from registerTable.
+	/// @retval Success D2RLoader removed the registration.
+	/// @retval NotFound The handle does not identify a registered table.
+	/// @retval InvalidArgument handle is InvalidHandle.
+	/// @retval OwnerMismatch The handle belongs to a different plugin instance.
+	/// @retval OwnerInactive The plugin context is unknown, the plugin phase does not permit the call,
+	/// or D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it accessed the registry.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	CustomTables::UnregisterTableFn unregisterTable;
+
+	/// Reads the state, revision, row size, row count, and byte count of one bank owned by the calling plugin.
+	///
+	/// Each bank changes its revision when it publishes new rows or a load fails. A successful call can report a
+	/// bank that is not Ready. Use the revision and byte count of a Ready bank to call copyRows.
+	/// @param context The plugin context. It must not be null.
+	/// @param handle The table handle from registerTable.
+	/// @param bank The bank to read. Use Base or Rotw.
+	/// @param info Receives the bank information. It must not be null. Set structSize to TableInfoSize before the call.
+	/// @retval Success info contains the bank information.
+	/// @retval NotFound The handle does not identify a registered table, or the table does not have this bank.
+	/// @retval InvalidArgument handle is InvalidHandle, bank is not Base or Rotw, info is null,
+	/// or info.structSize is less than TableInfoRequiredSize.
+	/// @retval OwnerMismatch The handle belongs to a different plugin instance.
+	/// @retval OwnerInactive The plugin context is unknown, the plugin phase does not permit the call,
+	/// or D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it accessed the registry.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, such as when it could not read or write info.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	CustomTables::GetTableInfoFn    getTableInfo;
+
+	/// Copies all compiled rows of one Ready bank into a buffer owned by the calling plugin.
+	///
+	/// D2RLoader owns the original rows. Use getTableInfo to read the revision and byte count before copying.
+	/// If a reload publishes a different Ready revision before this call selects the rows, the call returns
+	/// StaleRevision without writing to the buffer.
+	/// @param context The plugin context. It must not be null.
+	/// @param handle The table handle from registerTable.
+	/// @param bank The bank to copy. Use Base or Rotw.
+	/// @param expectedRevision The nonzero revision of the Ready bank from getTableInfo.
+	/// @param output Receives the compiled rows. It can be null if the Ready bank has no rows.
+	/// @param outputByteCount The capacity of output in bytes. It must be at least the byteCount from getTableInfo.
+	/// Zero bytes are enough for a Ready bank with no rows.
+	/// @retval Success The buffer contains all rows. An empty bank does not write any bytes.
+	/// @retval Busy The bank has no Ready snapshot to copy and is not in the Failed state.
+	/// @retval StaleRevision The Ready snapshot has a different revision. The call did not write any rows.
+	/// @retval BufferTooSmall outputByteCount is less than the size of the selected rows in bytes.
+	/// @retval NotFound The handle does not identify a registered table, or the table does not have this bank.
+	/// @retval InvalidArgument handle is InvalidHandle, bank is not Base or Rotw, expectedRevision is zero,
+	/// or output is null when the call would copy nonempty rows.
+	/// @retval OwnerMismatch The handle belongs to a different plugin instance.
+	/// @retval OwnerInactive The plugin context is unknown, the plugin phase does not permit the call,
+	/// or D2RLoader could not acquire access to the plugin.
+	/// @retval Unavailable The bank is in the Failed state, or D2RLoader caught a C++ exception.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, such as when it could not write the output buffer.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	CustomTables::CopyRowsFn        copyRows;
 };
 

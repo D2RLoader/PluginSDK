@@ -1,0 +1,42 @@
+/* The look of the generated API reference pages on Wiki.js 3. build.ts puts this file on each generated page. */
+
+:root {
+	--d2rl-client: #f39c3d;
+	--d2rl-server: #4aa3ff;
+	--d2rl-type: #6a2bd0;
+	--d2rl-box: rgba(127, 127, 127, 0.14);
+}
+body.body--dark { --d2rl-type: #b98cff; }
+
+.d2rl-type, .d2rl-signature { font-family: ui-monospace, Consolas, monospace; }
+.d2rl-type { color: var(--d2rl-type); }
+.d2rl-signature { background: var(--d2rl-box); border-left: 3px solid var(--q-primary); padding: 0.6rem 0.8rem; font-size: 0.85rem; overflow-x: auto; white-space: nowrap; }
+.d2rl-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.7rem 0; }
+.d2rl-tags > span { display: inline-flex; align-items: center; background: var(--d2rl-box); border-radius: 3px; padding: 0.1rem 0.5rem; font-size: 0.8rem; }
+.d2rl-args > div { display: flex; gap: 0.6rem; margin: 0.4rem 0; }
+.d2rl-n { flex: none; width: 1.2rem; opacity: 0.6; }
+.d2rl-count, .d2rl-up { opacity: 0.75; font-size: 0.85rem; }
+.d2rl-functions td:first-child, .d2rl-results td:first-child { white-space: nowrap; }
+
+.d2rl-mark { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 3px; margin-right: 0.35rem; vertical-align: -0.05rem; }
+.d2rl-mark.d2rl-client { background: var(--d2rl-client); }
+.d2rl-mark.d2rl-server { background: var(--d2rl-server); }
+.d2rl-mark.d2rl-shared { background: linear-gradient(90deg, var(--d2rl-client) 50%, var(--d2rl-server) 50%); }
+.d2rl-new { background: #8a7400; color: #fff3a6; font-size: 0.65rem; font-weight: 700; padding: 0 0.3rem; border-radius: 2px; }
+
+/* Sidebar. The icon of a function link carries the side and the NEW state (see sideIcons in pages.ts).
+   Each side icon becomes a colored square, and a link with a "new" icon gets the NEW badge.
+   The wiki draws an icon as an svg or as an iconify-icon element. Both have the data-icon attribute.
+   The badge is on the label part of the link, because the wiki styles the ::after of the link itself. */
+aside a[href*="/sdk/api/"] :is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"]) {
+	width: 0.75rem !important; height: 0.75rem !important; font-size: 0.75rem !important; border-radius: 3px; color: transparent !important;
+}
+aside a[href*="/sdk/api/"] [data-icon^="mdi:monitor"] { background: var(--d2rl-client); }
+aside a[href*="/sdk/api/"] [data-icon^="mdi:server"] { background: var(--d2rl-server); }
+aside a[href*="/sdk/api/"] [data-icon^="mdi:swap-horizontal"] { background: linear-gradient(90deg, var(--d2rl-client) 50%, var(--d2rl-server) 50%); }
+aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"])) > :last-child {
+	flex-direction: row; align-items: center; justify-content: space-between;
+}
+aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"])) > :last-child::after {
+	content: "NEW"; flex: none; margin-left: 0.4rem; background: #8a7400; color: #fff3a6; font-size: 0.65rem; font-weight: 700; line-height: 1.4; padding: 0 0.3rem; border-radius: 2px;
+}

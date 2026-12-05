@@ -119,8 +119,85 @@ struct DiagnosticsService {
 
 	uint32_t                                   serviceSize;
 	uint32_t                                   serviceVersion;
+	/// Compares live bytes at a game RVA with the expected bytes and reports the status of the whole range.
+	///
+	/// If the bytes match, the range is Unchanged. If they differ and a plugin patch or hook overlaps any part
+	/// of the range, the range is Tracked. Otherwise it is Untracked. For a Tracked range, kind is Multiple
+	/// if both a byte patch and an inline hook overlap it. ownerCount counts distinct plugin owners, and
+	/// ownerPluginId is set only when there is one owner. Use enumerateModificationRanges for the exact differences.
+	/// @param context The plugin context. It must not be null.
+	/// @param query The game RVA and expected bytes. It must not be null. Set structSize to HookQuerySize.
+	/// Set flags and reserved to zero.
+	/// expected must point to expectedSize bytes. expectedSize must be 1 to 65,536 bytes.
+	/// @param status Receives the status. It must not be null. Set structSize to HookStatusSize before the call.
+	/// @retval Success status has the comparison result.
+	/// @retval Unavailable D2RLoader could not resolve or read the range, prepare the comparison, or collect owners.
+	/// @retval InvalidArgument context, query, status, or expected is null. A structSize is too small, flags or reserved
+	/// is not zero, or expectedSize is outside 1 to 65,536 bytes.
+	/// @retval OwnerInactive D2RLoader could not take a lease for a plugin that is loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault while reading query or expected, reading or writing status,
+	/// or otherwise processing the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Diagnostics::QueryHookStatusFn             queryHookStatus;
+	/// Lists the exact byte ranges that differ from the expected bytes at a game RVA.
+	///
+	/// Each tracked entry covers the changed bytes that overlap one known plugin patch or hook. Entries can overlap.
+	/// Untracked entries cover changed bytes with no known owner. Entries are sorted by RVA, then size, then plugin ID.
+	/// For an inline hook, callThrough is Yes if its recorded call-through address is executable, and No otherwise.
+	/// Byte patches and untracked changes report Unknown. An executable address alone does not prove a call is safe.
+	///
+	/// To get the required count, pass null for ranges and zero for capacity. If the count grows between calls, use
+	/// the new count from BufferTooSmall to resize the array and try again.
+	/// @param context The plugin context. It must not be null.
+	/// @param query The game RVA and expected bytes. It must not be null. Set structSize to HookQuerySize.
+	/// Set flags and reserved to zero.
+	/// expected must point to expectedSize bytes. expectedSize must be 1 to 65,536 bytes.
+	/// @param ranges Receives the entries. Pass null to get only the count.
+	/// @param capacity The number of entries that fit in ranges. Use zero for a count-only call.
+	/// @param count Receives the number of entries on Success or BufferTooSmall. It must not be null.
+	/// @retval Success All entries were written, or there were no differences.
+	/// @retval BufferTooSmall There are more entries than capacity, or the count-only call found entries.
+	/// D2RLoader writes the required count and no entries.
+	/// @retval Unavailable D2RLoader could not resolve the range, read the live bytes, or prepare or count the entries.
+	/// @retval InvalidArgument context, query, count, or expected is null. query.structSize is too small, flags or
+	/// reserved is not zero, or expectedSize is outside 1 to 65,536 bytes. This also applies when entries exist,
+	/// ranges is null, and capacity is not zero.
+	/// @retval OwnerInactive D2RLoader could not take a lease for a plugin that is loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault while reading query or expected, writing count or ranges,
+	/// or otherwise processing the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	Diagnostics::EnumerateModificationRangesFn   enumerateModificationRanges;
+	/// Lists all plugin patches and inline hooks that D2RLoader currently tracks.
+	///
+	/// Each entry is Tracked and gives the full range, kind, and owner. Entries are sorted by RVA, then by registration
+	/// order for equal RVAs. D2RLoader's own patches and bytes that a DLL writes directly are not in the list.
+	/// For an inline hook, callThrough is Yes if its recorded call-through address is executable, and No otherwise.
+	/// Byte patches report Unknown. An executable address alone does not prove a call is safe.
+	///
+	/// To get the required count, pass null for entries and zero for capacity. If the count grows between calls, use
+	/// the new count from BufferTooSmall to resize the array and try again.
+	/// @param context The plugin context. It must not be null.
+	/// @param entries Receives the tracked entries. Pass null to get only the count.
+	/// @param capacity The number of entries that fit in entries. Use zero for a count-only call.
+	/// @param count Receives the number of entries on Success or BufferTooSmall. It must not be null.
+	/// @retval Success All entries were written, or there were no tracked entries.
+	/// @retval BufferTooSmall There are more entries than capacity, or tracked entries exist and entries is null with
+	/// zero capacity. No entries are written.
+	/// @retval Unavailable D2RLoader could not collect the entries, or their count does not fit in uint32_t.
+	/// @retval InvalidArgument context or count is null. This also applies when tracked entries exist, entries is null,
+	/// and capacity is not zero.
+	/// @retval OwnerInactive D2RLoader could not take a lease for a plugin that is loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when it wrote count or entries.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Diagnostics::EnumerateTrackedModificationsFn enumerateTrackedModifications;
 };
 

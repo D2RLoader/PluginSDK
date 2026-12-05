@@ -216,8 +216,81 @@ struct EncounterService {
 
 	uint32_t                         serviceSize;
 	uint32_t                         serviceVersion;
+
+	/// Registers callbacks that decide how the game host handles Heralds, boss groups, and auras.
+	/// Only one provider can be registered at a time, even for the same plugin.
+	///
+	/// Register while your plugin loads so D2RLoader can activate the callbacks when loading ends.
+	/// A call from an already active plugin can register a provider, but its callbacks stay inactive.
+	///
+	/// The host calls decideHerald when it creates a Herald. The callback chooses whether to replace the Herald
+	/// and can set the replacement's minions, loot source, health, and extra modifiers.
+	/// The host calls decideBoss when it processes a natural monster spawn in a Terror Zone with an active Herald tier.
+	/// The callback chooses clones and can apply Herald tier bonuses and extra modifiers to the group.
+	/// Both callbacks can mark the monsters they affect as prime evils for the D2RLoader threat rule.
+	/// The host also calls these callbacks on the game thread for the matching test spawns.
+	/// The host calls decideAura when it assigns auras to a unique monster with Aura Enchanted.
+	/// The callback can keep or change the aura choices from the game or the modifier policy.
+	/// Use only the request to make the choice because the host can ask again for the same monster.
+	/// @param context The plugin context.
+	/// @param registration The callbacks and their user data. Set structSize to ProviderRegistrationSize.
+	/// decideHerald and decideBoss are required. decideAura can be null and needs plugin ABI 5 or newer.
+	/// @param handle Receives the provider handle. It must be writable.
+	/// @retval Success D2RLoader registered the provider and wrote its handle.
+	/// @retval Busy A provider is already registered.
+	/// @retval InvalidArgument context, registration, handle, decideHerald, or decideBoss is null,
+	/// or registration->structSize is smaller than ProviderRegistrationSize.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a plugin that is loading or active.
+	/// @retval Unavailable D2RLoader could not store the registration, for example if allocation failed.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when writing the handle.
+	/// @side server
+	/// @thread any
+	/// @when load
+	/// @since 0.4.0
 	Encounters::RegisterProviderFn   registerProvider;
+
+	/// Removes the encounter provider that the plugin registered.
+	///
+	/// A callback can still run after this call returns if D2RLoader already selected it.
+	/// @param context The plugin context.
+	/// @param handle The handle from registerProvider.
+	/// @retval Success D2RLoader removed the provider.
+	/// @retval NotFound No registered provider has this handle.
+	/// @retval OwnerMismatch The registered provider with this handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader could not access the provider registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Encounters::UnregisterProviderFn unregisterProvider;
+
+	/// Spawns a test encounter near the player in a Terror Zone with an active Herald tier.
+	///
+	/// HeraldReplacement asks decideHerald for a replacement. An act of zero uses the act of the player's area.
+	/// BossClones spawns a group without calling decideBoss. HeraldBossGroup asks decideBoss for a modifier policy.
+	/// For both group actions, count is the number of clones to attempt after the first monster spawns.
+	/// The count from the request takes precedence over the clone count from the provider.
+	/// @param context The plugin context.
+	/// @param client The host's client for the player. It must not be null.
+	/// @param request The action and its settings. Set structSize to TestSpawnRequestSize. Group actions need a
+	/// valid MonStats.txt row in monsterIndex and a count from 1 to 32 clones.
+	/// @param result Receives the spawn counts and encounter details. Set structSize to TestSpawnResultSize.
+	/// @retval Success At least one monster spawned. spawnedCount can be less than requestedCount.
+	/// @retval NotInGame The client has no game, no player with a movement path, or no room context.
+	/// @retval NotTerrorZone The player's area is not an active Terror Zone.
+	/// @retval NoHeraldTier The game has no active Herald tier.
+	/// @retval SpawnFailed No monster spawned, or an exception stopped setup of a boss group.
+	/// @retval InvalidArgument A pointer argument is null, a structSize is too small, the action is unknown,
+	/// the group settings are invalid, or HeraldBossGroup did not get a valid provider decision and modifier policy.
+	/// @retval Busy The call did not come from the game thread with a current game.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a plugin that is loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when writing the result.
+	/// @side server
+	/// @thread game
+	/// @when any
+	/// @since 0.4.0
 	Encounters::RunTestSpawnFn       runTestSpawn;
 };
 

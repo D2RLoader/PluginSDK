@@ -427,20 +427,313 @@ struct InventoryService {
 
 	uint32_t                                    serviceSize;
 	uint32_t                                    serviceVersion;
+
+	/// Registers a custom player page and reserves its slot. A page registered during plugin load becomes active on commit.
+	///
+	/// Retail saves allow one custom page and do not record its owner. Extended saves allow up to 247 custom pages and
+	/// identify each page by plugin ID and logicalId. Keep both IDs stable between releases.
+	/// @param context The plugin context.
+	/// @param registration Non-null page description. Set structSize to PlayerPageRegistrationSize and flags to zero.
+	/// logicalId is a null-terminated string of 1 to 63 ASCII bytes. Start with a lowercase letter or digit.
+	/// After the first character, hyphens, underscores, and periods are also allowed.
+	/// @param handle Non-null output for the page handle. The loader first writes InvalidHandle.
+	/// @retval Success handle has the new page handle.
+	/// @retval Conflict The page identity already exists, or the save format's page limit has been reached.
+	/// @retval Unsupported flags is not zero.
+	/// @retval InvalidArgument registration or handle is null, structSize is too small, or logicalId is invalid.
+	/// This also applies if the loader cannot copy the plugin ID or the load scope is not Mod or Global.
+	/// @retval OwnerInactive The loader could not acquire access to the plugin in its current phase.
+	/// @retval Unavailable The loader could not reserve, read, or activate the page, or an internal exception occurred.
+	/// @retval CallbackFault The loader caught a fault, for example while reading registration or writing handle.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::RegisterPlayerPageFn             registerPlayerPage;
+
+	/// Removes a page registration and releases its slot. The plugin can call this during unload.
+	/// @param context The plugin context.
+	/// @param handle The page registration to remove.
+	/// @retval Success The registration and its slot have been released.
+	/// @retval Busy The page is still in use, for example by a save restore or item move.
+	/// @retval NotFound The registration or its page slot no longer exists.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval InvalidArgument handle is InvalidHandle.
+	/// @retval OwnerInactive The loader could not acquire cleanup access to the plugin.
+	/// @retval Unavailable An internal exception prevented the release.
+	/// @retval CallbackFault The loader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::UnregisterPlayerPageFn           unregisterPlayerPage;
+
+	/// Reads the state and owner generation of a page registration.
+	/// @param context The plugin context.
+	/// @param handle The page registration to read.
+	/// @param info Non-null output. Set structSize to the buffer size in bytes, at least PageRegistrationInfoRequiredSize.
+	/// @retval Success info has the registration data. Its structSize is the number of bytes written.
+	/// @retval NotFound The registration does not exist.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval InvalidArgument handle is InvalidHandle, info is null, or structSize is too small.
+	/// @retval OwnerInactive The loader could not acquire cleanup access to the plugin.
+	/// @retval Unavailable An internal exception prevented the read.
+	/// @retval CallbackFault The loader caught a fault, for example while reading or writing info.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::GetPageRegistrationInfoFn        getRegistrationInfo;
+
+	/// Sets the dimensions of a custom player page. Each dimension is 1 to 16 cells.
+	///
+	/// Once D2R has used the native grid, changing its size returns Busy. Restart before changing it.
+	/// @param context The plugin context.
+	/// @param handle The page registration to configure.
+	/// @param configuration Non-null dimensions. Set structSize to PlayerPageConfigurationSize and flags to zero.
+	/// @retval Success The page has the requested size. Repeating the same size does not change the revision.
+	/// @retval Busy The page is closing or faulted, or it is in use or has a locked grid when its size would change.
+	/// @retval Unsupported flags is not zero, or either dimension is outside 1 to 16 cells.
+	/// @retval NotFound The registration or its page slot does not exist.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval InvalidArgument handle is InvalidHandle, configuration is null, or structSize is too small.
+	/// @retval OwnerInactive The loader could not acquire access to the plugin in its current phase.
+	/// @retval Unavailable An internal exception prevented the configuration change.
+	/// @retval CallbackFault The loader caught a fault, for example while reading configuration.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::ConfigurePlayerPageFn            configurePlayerPage;
+
+	/// Reads a custom page's dimensions, configuration revision, and state.
+	///
+	/// The loader sets PlayerPageConfigurationInfoFlagSaveLoadProtected when the configuration state is Configured.
+	/// @param context The plugin context.
+	/// @param handle The page registration to read.
+	/// @param info Non-null output. Set structSize to the buffer size in bytes, at least
+	/// PlayerPageConfigurationInfoRequiredSize. Width and height are in cells.
+	/// @retval Success info has the configuration data. Its structSize is the number of bytes written.
+	/// @retval NotFound The registration or its page slot does not exist.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval InvalidArgument handle is InvalidHandle, info is null, or structSize is too small.
+	/// @retval OwnerInactive The loader could not acquire cleanup access to the plugin.
+	/// @retval Unavailable An internal exception prevented the read.
+	/// @retval CallbackFault The loader caught a fault, for example while reading or writing info.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::GetPlayerPageConfigurationInfoFn getPlayerPageConfigurationInfo;
+
+	/// Moves an item between the cursor and a custom page of the local player on the game host.
+	///
+	/// Call synchronously from a game-thread callback in a local or hosted game. A TCP/IP client must use the panel binding
+	/// to send the move to the host. The loader finds the player on each call and handles native item sizes without exposing
+	/// pointers. CursorToPage can put one overlapping item on the cursor as part of the move.
+	/// @param context The plugin context.
+	/// @param handle The active, configured page registration.
+	/// @param request Non-null move request. Set structSize to LocalPlayerPageMoveRequestSize and flags to zero.
+	/// x and y are zero-based cell coordinates. For CursorToPage they give the item's new top-left cell.
+	/// For PageToCursor they can name any occupied cell of the item.
+	/// @retval Success The loader moved the item and updated the inventory.
+	/// @retval PolicyRejected The page policy denied placement, or the item would violate a carry-one rule.
+	/// @retval Conflict The cursor is occupied on a take, or the placement is blocked or cannot fit.
+	/// A cursor state that does not permit placement can also cause this result.
+	/// @retval NotFound The page registration or source item does not exist.
+	/// @retval Busy The registration is not active, another move holds the transaction lock, or the page changed
+	/// before the move.
+	/// @retval Unsupported The game is not local or hosted, flags is not zero, or the page, player, grid, or item state
+	/// does not support this move.
+	/// @retval InvalidArgument handle is InvalidHandle, request is null, structSize is too small, the move kind is invalid,
+	/// the coordinates are outside the page, or the item used to evaluate the policy is invalid.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval OwnerInactive The plugin is not active, or the loader could not acquire access for the call
+	/// or its policy callback.
+	/// @retval Unavailable The page configuration, player, inventory, item, or policy data is unavailable.
+	/// A native operation, consistency check, or internal exception can also cause this result.
+	/// @retval CallbackFault The loader caught a fault, or the page policy callback returned an invalid decision.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Inventory::ExecuteLocalPlayerMoveFn         executeLocalPlayerMove;
+
+	/// Tests whether the active RotW ItemTypes table contains an item type code.
+	/// @param context The plugin context.
+	/// @param itemType An item type code of 1 to 4 ASCII bytes, padded with zeros if shorter than 4 bytes.
+	/// @param known Non-null output. The loader first writes false.
+	/// @retval Success known is true for a matching row and false if there is no match.
+	/// @retval Unavailable The table is missing or empty, or an internal exception prevented the lookup.
+	/// @retval InvalidArgument context or known is null.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval CallbackFault The loader caught a fault, for example while writing known.
+	/// @side shared
+	/// @thread any
+	/// @when active
+	/// @since 0.2.0
 	Inventory::IsItemTypeCodeKnownFn            isItemTypeCodeKnown;
+
+	/// Sets or clears the callback that decides which items can enter a custom page.
+	///
+	/// The callback can run for the client placement preview and for host placement. It receives a copy of the item's
+	/// exact and matching parent type codes. Use ItemPolicyRequestMatchesType to check a code. The request and array are
+	/// valid only during the callback. Array order is unspecified. Only Allow permits a new placement. Reject and
+	/// RemoveOnly block it. Invalid decisions fail the check.
+	/// @param context The plugin context.
+	/// @param policy Non-null policy. Set structSize to PlayerPageItemPolicySize and flags to zero. The loader copies
+	/// callback and userData. A null callback clears the policy and restores the default allow-all behavior.
+	/// @retval Success The loader set or cleared the callback.
+	/// @retval Busy The page is closing.
+	/// @retval Unsupported flags is not zero.
+	/// @retval NotFound The registration does not exist.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval InvalidArgument context or policy is null, structSize is too small, or page is InvalidHandle.
+	/// @retval OwnerInactive The loader could not acquire access to the plugin in its current phase.
+	/// @retval Unavailable An internal exception prevented the policy change.
+	/// @retval CallbackFault The loader caught a fault while setting the policy, for example while reading policy.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Inventory::ConfigurePlayerPageItemPolicyFn  configurePlayerPageItemPolicy;
+
+	/// Chooses which carried pages grant charm bonuses. This does not affect which items can enter the custom page.
+	///
+	/// Configure the policy while the page is staged during plugin load. StockInventoryOnly is the default.
+	/// PlayerPageOnly and StockInventoryAndPlayerPage can require a base item in the main inventory grid. The page stays
+	/// inactive if activation would cause a carry-one conflict. This does not change page access or remove stored items.
+	/// @param context The plugin context.
+	/// @param configuration Non-null policy. Use PlayerPageCharmPolicyConfigurationSize for structSize to include
+	/// requiredInventoryItemCode. Form that code with Items::MakeItemCode, or set it to zero for no item requirement.
+	/// Only the low three bits of flags can specify a PlayerPageInactiveCharmTint. Set reserved to zero.
+	/// @retval Success The loader stored the policy on the staged page.
+	/// @retval Conflict Another page that is not closing already has a policy other than StockInventoryOnly.
+	/// @retval Busy The page registration is not staged.
+	/// @retval Unsupported flags has unsupported bits or a tint value that is not valid, or reserved is not zero.
+	/// @retval InvalidArgument context or configuration is null, structSize is too small, page is InvalidHandle, or policy
+	/// is not valid. This also applies if StockInventoryOnly specifies a nonzero item code.
+	/// @retval NotFound The registration does not exist.
+	/// @retval OwnerMismatch The registration belongs to a different plugin or load generation.
+	/// @retval OwnerInactive The loader could not acquire access to the plugin in its current phase.
+	/// @retval Unavailable An internal exception prevented the policy change.
+	/// @retval CallbackFault The loader caught a fault, for example while reading configuration.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	Inventory::ConfigurePlayerPageCharmPolicyFn configurePlayerPageCharmPolicy;
+
+	/// Gets a handle for the local client player. The handle belongs to the plugin and becomes stale in a new session.
+	///
+	/// Capture the handle on the UI thread. Use it for reads on that thread or in a game-thread callback.
+	/// @param context The plugin context.
+	/// @param player Non-null output for the player handle. The loader first writes InvalidPlayerHandle.
+	/// @retval Success player has the local player handle.
+	/// @retval Unavailable There is no local client player, or the loader could not create a handle.
+	/// @retval InvalidArgument context or player is null.
+	/// @retval Busy The call did not come from the UI thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval CallbackFault The loader caught a fault, for example while writing player.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
 	Inventory::GetLocalPlayerFn                 getLocalPlayer;
+
+	/// Gets the handle of the item on a player's cursor.
+	///
+	/// The game thread reads server units. The UI thread reads client units.
+	/// @param context The plugin context.
+	/// @param player The player handle owned by this plugin.
+	/// @param item Non-null output for the item handle. The loader first writes InvalidItemHandle.
+	/// @retval Success item has the cursor item handle.
+	/// @retval NotFound The cursor is empty.
+	/// @retval InvalidArgument context or item is null, or player is InvalidPlayerHandle.
+	/// @retval StaleHandle The player handle is unknown, its session ended, or the player could not be resolved.
+	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval Busy The call came from neither the UI thread nor the game thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval Unavailable The inventory is missing or invalid, or the loader could not read or create a handle.
+	/// @retval CallbackFault The loader caught a fault, for example while writing item.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.2.0
 	Inventory::GetCursorItemFn                  getCursorItem;
+
+	/// Gets the handle of the item equipped at a player's body location.
+	///
+	/// The game thread reads server units. The UI thread reads client units.
+	/// @param context The plugin context.
+	/// @param player The player handle owned by this plugin.
+	/// @param bodyLocation The native body location ID, from 0 to 255.
+	/// @param item Non-null output for the item handle. The loader first writes InvalidItemHandle.
+	/// @retval Success item has the equipped item handle.
+	/// @retval NotFound No item is equipped at that body location.
+	/// @retval InvalidArgument context or item is null, player is InvalidPlayerHandle, or bodyLocation is outside 0 to 255.
+	/// @retval StaleHandle The player handle is unknown, its session ended, or the player could not be resolved.
+	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval Busy The call came from neither the UI thread nor the game thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval Unavailable The inventory is missing or invalid, or the loader could not read or create a handle.
+	/// @retval CallbackFault The loader caught a fault, for example while writing item.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.2.0
 	Inventory::GetEquippedItemFn                getEquippedItem;
+
+	/// Lists items in a player's inventory and available shared stash. The inventory includes the cursor and equipment.
+	///
+	/// The game thread reads server units. The UI thread reads client units. The callback runs on the calling thread.
+	/// @param context The plugin context.
+	/// @param player The player handle owned by this plugin.
+	/// @param filter Null to include all containers in the search. Otherwise set structSize to ItemFilterSize and
+	/// flags and reserved to zero. containerMask selects which containers to include.
+	/// @param callback Non-null callback. It receives a copied ItemInfo valid until it returns. Return Continue or Stop.
+	/// @param userData A value passed to callback unchanged. It can be null.
+	/// @retval Success The search finished, including when there were no matches or the callback returned Stop.
+	/// @retval Unsupported The filter's flags or reserved field is not zero.
+	/// @retval InvalidArgument context or callback is null, player is InvalidPlayerHandle, the filter is too small,
+	/// or an item is invalid when the loader builds its copy.
+	/// @retval StaleHandle The player handle is unknown, its session ended, or the player could not be resolved.
+	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval Busy The call came from neither the UI thread nor the game thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval Unavailable The loader could not read the inventory or stash, read or create a handle, or finish the search.
+	/// @retval CallbackFault The loader caught a fault during the call, or the callback returned an invalid action.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.2.0
 	Inventory::ForEachInventoryItemFn           forEachInventoryItem;
-	// This field is optional. Check InventoryServiceGroundItemsFieldEnd before calling it.
+
+	/// Lists ground items in the rooms near a player. It searches the same rooms as a stock pickup click.
+	///
+	/// The game thread reads server units. The UI thread reads client units. The callback runs on the calling thread.
+	/// Each ItemInfo has container Ground and its x and y give the ground position. A listed item can be too far for
+	/// pickUpGroundItem. This field is optional. Check InventoryServiceGroundItemsFieldEnd before calling it.
+	/// @param context The plugin context.
+	/// @param player The player handle owned by this plugin.
+	/// @param filter Null to include Ground. Otherwise set structSize to ItemFilterSize and flags and reserved to zero.
+	/// A containerMask without Ground lists nothing.
+	/// @param callback Non-null callback. It receives a copied ItemInfo valid until it returns. Return Continue or Stop.
+	/// @param userData A value passed to callback unchanged. It can be null.
+	/// @retval Success The search finished, including when there were no matches or the callback returned Stop.
+	/// @retval Unsupported The filter's flags or reserved field is not zero.
+	/// @retval InvalidArgument context or callback is null, player is InvalidPlayerHandle, the filter is too small,
+	/// or an item is invalid when the loader builds its copy.
+	/// @retval StaleHandle The player handle is unknown, its session ended, or the player could not be resolved.
+	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval Busy The call came from neither the UI thread nor the game thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval Unavailable The player has no room, or the loader could not read or create a handle or finish the search.
+	/// @retval CallbackFault The loader caught a fault during the call, or the callback returned an invalid action.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.4.0
 	Inventory::ForEachGroundItemFn              forEachGroundItem;
 };
 

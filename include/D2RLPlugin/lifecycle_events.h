@@ -294,13 +294,179 @@ struct LifecycleService {
 
 	uint32_t                                        serviceSize;
 	uint32_t                                        serviceVersion;
+	/// Registers a listener for each completed data-table load, including reloads.
+	///
+	/// D2RLoader calls listeners in registration order on the thread that loads the tables, after it loads stock and
+	/// plugin tables and finishes its processing. Keep the callback short. Check the state of each custom table you own.
+	/// The revision starts at 1 and increases after each completed load.
+	/// The event pointer is valid until the callback returns.
+	/// You can register more than one listener. D2RLoader removes the listeners when the plugin unloads.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags is not zero.
+	/// @retval Busy The plugin is already active. Register during D2RLoaderLoadPlugin.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize in bytes is below
+	/// DataTablesLoadedListenerRequiredSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, such as when it read listener or wrote handle.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	Lifecycle::RegisterDataTablesLoadedListenerFn   registerDataTablesLoadedListener;
+	/// Removes a data-table load listener owned by the calling plugin.
+	///
+	/// The call waits for running callbacks to finish. A callback can remove its own listener without waiting.
+	/// @param context The non-null plugin context.
+	/// @param handle The handle returned by registerDataTablesLoadedListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound The handle does not name a registered data-table load listener.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an internal exception during removal.
+	/// @retval CallbackFault A structured exception occurred during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Lifecycle::UnregisterDataTablesLoadedListenerFn unregisterDataTablesLoadedListener;
+	/// Registers a listener for one kind of local gameplay event.
+	///
+	/// Events cover joining and leaving a game, local player readiness, changes to act, area, town status, and character
+	/// level, quest completion, and resurrection.
+	///
+	/// D2RLoader calls listeners in registration order on the UI thread. The event pointer is valid until the callback
+	/// returns. Register a listener for each kind you need. D2RLoader removes the listeners when the plugin unloads.
+	///
+	/// ActChanged uses zero-based act numbers. LevelChanged uses area IDs. Their initial previousValue is -1.
+	/// LocalPlayerReady comes before those events. The first LevelChanged waits until the area is known.
+	/// TownChanged follows the LevelChanged that caused it. Its currentValue is 1 in an act town and 0 outside.
+	/// The first TownChanged after LocalPlayerReady has previousValue -1. Later area changes with the same town status
+	/// do not send TownChanged. PlayerLevelChanged uses character levels.
+	///
+	/// QuestCompleted reports a change of PrimaryGoalDone from false to true, with the difficulty and zero-based quest
+	/// state row. Existing completions do not send an event when the local player becomes ready.
+	/// A new sessionGeneration makes player and item handles from the previous game invalid.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description, including the event kind. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero, or kind is not supported.
+	/// @retval Busy The plugin is already active. Register during D2RLoaderLoadPlugin.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize in bytes is below
+	/// GameplayEventListenerRequiredSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, such as when it read listener or wrote handle.
+	/// @side client
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	Lifecycle::RegisterGameplayEventListenerFn      registerGameplayEventListener;
+	/// Removes a gameplay listener owned by the calling plugin.
+	///
+	/// The call waits for running callbacks to finish. A callback can remove its own listener without waiting.
+	/// @param context The non-null plugin context.
+	/// @param handle The handle returned by registerGameplayEventListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound The handle does not name a registered gameplay listener.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an internal exception during removal.
+	/// @retval CallbackFault A structured exception occurred during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Lifecycle::UnregisterGameplayEventListenerFn    unregisterGameplayEventListener;
+	/// Registers a listener for monster deaths after D2R processes the normal drop.
+	///
+	/// D2RLoader calls the listener on the server thread. Use the callback only to observe the death and return quickly.
+	/// The event contains copies of the game ID, level ID, monster identity, and direct killer identity. The killer can
+	/// be a player, a monster, a missile, or another unit type. If there is no killer, its type is UnitType::Invalid and
+	/// its ID and class ID are InvalidUnitId. levelId is -1 when no level is available.
+	/// The event pointer is valid until the callback returns. D2RLoader removes the listener when the plugin unloads.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags is not zero.
+	/// @retval Busy The plugin is already active. Register during D2RLoaderLoadPlugin.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize in bytes is below
+	/// MonsterDeathListenerRequiredSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, such as when it read listener or wrote handle.
+	/// @side server
+	/// @thread any
+	/// @when load
+	/// @since 0.3.0
 	Lifecycle::RegisterMonsterDeathListenerFn       registerMonsterDeathListener;
+	/// Removes a monster-death listener owned by the calling plugin.
+	///
+	/// The call waits for running callbacks to finish. A callback can remove its own listener without waiting.
+	/// @param context The non-null plugin context.
+	/// @param handle The handle returned by registerMonsterDeathListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound The handle does not name a registered monster-death listener.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an internal exception during removal.
+	/// @retval CallbackFault A structured exception occurred during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	Lifecycle::UnregisterMonsterDeathListenerFn     unregisterMonsterDeathListener;
+	/// Registers a listener for the creation of a new character. Loading an existing character does not send this event.
+	///
+	/// D2RLoader calls the listener on the server game thread after D2R gives the character its charstats.txt start items
+	/// and before the first save. The event's player handle belongs to the receiving plugin. Use it with ItemService
+	/// during the callback to give more start items. Item changes, including quantity and durability changes from
+	/// InventoryService, reach the client when the character joins. The character has no room yet, so creating an item
+	/// with a Ground destination returns Unavailable. The event pointer is valid until the callback returns.
+	///
+	/// Check support with HasLifecycleServiceField and LifecycleServiceCharacterCreatedFieldEnd before calling.
+	/// D2RLoader removes the listener when the plugin unloads.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags is not zero.
+	/// @retval Busy The plugin is already active. Register during D2RLoaderLoadPlugin.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize in bytes is below
+	/// CharacterCreatedListenerRequiredSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, such as when it read listener or wrote handle.
+	/// @side server
+	/// @thread any
+	/// @when load
+	/// @since 0.4.0
 	Lifecycle::RegisterCharacterCreatedListenerFn   registerCharacterCreatedListener;
+	/// Removes a character-created listener owned by the calling plugin.
+	///
+	/// Check support with HasLifecycleServiceField and LifecycleServiceCharacterCreatedFieldEnd before calling.
+	/// The call waits for running callbacks to finish. A callback can remove its own listener without waiting.
+	/// @param context The non-null plugin context.
+	/// @param handle The handle returned by registerCharacterCreatedListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound The handle does not name a registered character-created listener.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an internal exception during removal.
+	/// @retval CallbackFault A structured exception occurred during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Lifecycle::UnregisterCharacterCreatedListenerFn unregisterCharacterCreatedListener;
 };
 

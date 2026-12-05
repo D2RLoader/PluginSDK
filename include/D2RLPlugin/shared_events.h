@@ -271,13 +271,179 @@ struct SharedEventService {
 
 	uint32_t                                      serviceSize;
 	uint32_t                                      serviceVersion;
+	/// Registers a listener that adds text to a displayed item tooltip.
+	///
+	/// Choose Description, Attributes, or ActionFooter. Top and Bottom require anchor None and fallback Omit.
+	/// AboveAnchor and BelowAnchor require a named anchor and work in Description and Attributes.
+	/// If the named field is missing, fallback selects the top or bottom of the region or omits the text.
+	///
+	/// On the UI thread, the callback receives an empty buffer for its own text. Write UTF-8 in visual order.
+	/// The buffer holds at most 65,535 bytes of text plus the final null byte. Set length to the byte count
+	/// before that null byte. Leave length at zero to add nothing. The buffer is valid only during the callback.
+	/// Item text starts in neutral white. An inline D2R color marker can change it.
+	///
+	/// Higher priorities run first. Equal priorities run in registration order. At the same display position,
+	/// lower slots appear first. Priority and then registration order break ties. D2RLoader removes the listener
+	/// when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least ItemTooltipListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags is not zero, or the tooltip placement is unsupported.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during registration, such as a read or write to invalid memory.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	SharedEvents::RegisterItemTooltipListenerFn   registerItemTooltipListener;
+	/// Removes a listener that adds text to item tooltips.
+	///
+	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerItemTooltipListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No item tooltip addition listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	SharedEvents::UnregisterItemTooltipListenerFn unregisterItemTooltipListener;
+	/// Registers a listener for UI messages before normal panel handling.
+	///
+	/// On the UI thread, the callback receives copies of target, command, and any available text. If no text
+	/// is available, text is null. The strings are valid only during the callback. CharacterCreate:Create
+	/// reports Hardcore or Softcore if D2RLoader can read the selection. Other messages report Unknown.
+	///
+	/// The listener can receive messages for plugin targets before D2R discards an unknown target. Returning
+	/// Consume stops the remaining listeners and normal panel handling. Higher priorities run first. Equal
+	/// priorities run in registration order. D2RLoader removes the listener when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least UiMessageListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during registration, such as a read or write to invalid memory.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	SharedEvents::RegisterUiMessageListenerFn     registerUiMessageListener;
+	/// Removes a listener for UI messages.
+	///
+	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerUiMessageListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No UI message listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	SharedEvents::UnregisterUiMessageListenerFn   unregisterUiMessageListener;
+	/// Registers a listener that edits the name or color on a ground item label.
+	///
+	/// Check HasSharedEventServiceField with SharedEventServiceGroundItemLabelFieldEnd before calling.
+	/// On the UI thread, before D2R measures the label, the callback receives the localized name without its outer
+	/// color marker, the quality, the ethereal flag, the actual socket count, and the palette index. The item
+	/// handle belongs to the receiving plugin. The edit does not change loot filtering or inventory names.
+	///
+	/// Write null-terminated UTF-8 to replacement. Set replacementLength to the byte count before the final
+	/// null byte. replacementCapacity includes that byte. Leave replacementLength at zero to keep the name.
+	/// To change only the color, set palette to a value from 0 to 38. The retained name must be valid UTF-8 and
+	/// fit, including its final null byte. The text and replacement pointers are valid only during the callback.
+	///
+	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
+	/// valid edit. A fault or invalid edit keeps the preceding text and color. D2RLoader removes the listener
+	/// when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least GroundItemLabelListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader could not read listener or write to handle because of a fault.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	SharedEvents::RegisterGroundItemLabelListenerFn   registerGroundItemLabelListener;
+	/// Removes a listener that edits ground item labels.
+	///
+	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerGroundItemLabelListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No ground item label listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	SharedEvents::UnregisterGroundItemLabelListenerFn unregisterGroundItemLabelListener;
+	/// Registers a listener that edits existing item tooltip text.
+	///
+	/// Check HasSharedEventServiceField with SharedEventServiceItemTooltipEditFieldEnd before calling.
+	/// The callback runs on the UI thread for the displayed item and the item in its equipped comparison.
+	/// The item handle belongs to the receiving plugin. The edit does not change the item or an SDK tooltip preview.
+	///
+	/// Stat gives the stat ID, full parameter, and actual stored value. Defense uses display units. If hasBounds
+	/// is 1, minimum and maximum give verified bounds for Stat or Defense, even if the tooltip hides ranges. The
+	/// bounds can be equal. Crafted items and items with socketed jewels do not have verified bounds.
+	/// WeaponDamage gives the displayed endpoints in value and secondValue. For a single damage value they are equal.
+	///
+	/// Body gives the complete item text after typed edits and text additions. Use it to edit grouped lines.
+	/// Body excludes the action footer. The callback uses native text order, which D2R displays from bottom to top.
+	///
+	/// Write null-terminated UTF-8 to replacement. Set replacementLength to the byte count before the final
+	/// null byte. replacementCapacity includes that byte. Leave replacementLength at zero to keep the text.
+	/// The text and replacement pointers are valid only during the callback.
+	///
+	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
+	/// valid edit. A fault or invalid edit keeps the preceding text. D2RLoader removes the listener on unload.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least ItemTooltipEditListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader could not read listener or write to handle because of a fault.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	SharedEvents::RegisterItemTooltipEditListenerFn   registerItemTooltipEditListener;
+	/// Removes a listener that edits existing item tooltip text.
+	///
+	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerItemTooltipEditListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No item tooltip editor has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	SharedEvents::UnregisterItemTooltipEditListenerFn unregisterItemTooltipEditListener;
 };
 

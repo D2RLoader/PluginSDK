@@ -344,16 +344,277 @@ struct PanelService {
 
 	uint32_t                            serviceSize;
 	uint32_t                            serviceVersion;
+
+	/// Registers a panel by its plugin-local name and writes its handle. This call does not open the panel.
+	///
+	/// Call from D2RLoaderLoadPlugin. If the service has already recorded a panel thread, use that thread.
+	/// Use the same thread for all panel and child layout registrations of this plugin.
+	///
+	/// D2RLoader copies localId and joins the plugin ID and localId with a slash to form the logical name.
+	/// For plugin charm-inv and local ID CharmInvPanel, use data/global/ui/layouts/charm-inv/CharmInvPanelhd.json.
+	/// The root must be a Panel or a derived panel type. Its name must match the logical name exactly.
+	/// CloseOnEscape lets Escape close the panel. GameplayLeftSlot puts the panel beside player inventory
+	/// and closes incompatible panels. If D2RLoader opened the inventory, it closes it with the panel.
+	/// TextEntry suppresses plugin actions and D2R hotkeys while an input text box in the panel has focus.
+	/// @param context The plugin context.
+	/// @param registration The descriptor. Set structSize to PanelRegistrationSize. localId is a null-terminated string
+	/// of 1 to 64 ASCII letters, digits, hyphens, or underscores.
+	/// @param handle Receives the handle. D2RLoader first sets it to InvalidHandle.
+	/// @retval Success handle contains the staged panel registration.
+	/// @retval Conflict This plugin already uses localId for a panel or child layout.
+	/// @retval Unsupported flags contains unsupported bits.
+	/// @retval InvalidArgument registration or handle is null, structSize is too small, or localId is invalid.
+	/// @retval Busy The plugin is active, its ID is missing, or the call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable The plugin has 64 panel registrations, or an exception prevented registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading the descriptor or writing the handle.
+	/// @side client
+	/// @thread ui
+	/// @when load
+	/// @since 0.2.0
 	Panels::RegisterPanelFn             registerPanel;
+
+	/// Closes a panel and removes its registration. Remove any routes for the panel first.
+	///
+	/// While the registration is staged, call from the thread that registered it. After that, use the thread
+	/// D2RLoader recorded when it first made panel registrations active. D2RLoader also removes registrations
+	/// when the plugin unloads. D2R may keep the widget in its cache. Restart D2R to test changes to the layout JSON.
+	/// @param context The plugin context.
+	/// @param handle The panel registration owned by this plugin.
+	/// @retval Success D2RLoader removed the registration.
+	/// @retval Conflict A controller route still refers to the panel.
+	/// @retval StaleHandle The registration changed or disappeared during the close.
+	/// @retval NotFound No panel registration has this handle.
+	/// @retval OwnerMismatch The registration belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval Busy The call came from the wrong thread, or D2R did not reach the closed state.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for context.
+	/// @retval Unavailable The root UI is absent, native UI access failed, or an exception prevented removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	Panels::UnregisterPanelFn           unregisterPanel;
+
+	/// Reads a panel's registration and presentation states. It does not expose a native widget pointer.
+	///
+	/// While the registration is staged, call from the thread that registered it. After that, use the thread
+	/// D2RLoader recorded when it first made panel registrations active.
+	/// A staged panel or a missing widget reports Closed. A widget that is visible without being active,
+	/// or active without being visible, reports Unknown.
+	/// @param context The plugin context.
+	/// @param handle The panel registration owned by this plugin.
+	/// @param info The output buffer. Set structSize to PanelInfoSize.
+	/// On success, structSize is the number of bytes written.
+	/// @retval Success info contains the panel information.
+	/// @retval NotFound No panel registration has this handle.
+	/// @retval OwnerMismatch The registration belongs to a different plugin.
+	/// @retval InvalidArgument context or info is null, handle is InvalidHandle, or info.structSize is too small.
+	/// @retval Busy The call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for context.
+	/// @retval Unavailable The root UI is absent for a panel that is no longer staged, or an exception prevented the read.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading or writing info.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	Panels::GetPanelInfoFn              getPanelInfo;
+
+	/// Opens a registered panel. If the panel has a player page binding, D2RLoader applies it when the panel opens.
+	///
+	/// The plugin and panel registration must be active. Use the thread D2RLoader recorded when it first made
+	/// panel registrations active. D2RLoader tries to close the panel if the binding fails. If the panel stays
+	/// open through the native open command and the binding then fails, this call returns the binding error.
+	/// @param context The plugin context.
+	/// @param handle The panel registration owned by this plugin.
+	/// @retval Success The panel is open and any grid binding succeeded.
+	/// @retval NotFound The registration is missing, D2R could not find or load the panel, or the page or grid is missing.
+	/// @retval Unsupported The local player is a corpse or uses AdvancedStash, or the page number, page dimensions,
+	/// or grid cell size cannot be used for the binding.
+	/// @retval StaleHandle The panel registration or grid binding changed or disappeared during binding.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerMismatch A different plugin owns the panel or the bound page.
+	/// @retval Busy The call came from the wrong thread, the panel or bound page is not active,
+	/// or D2R did not reach the open state.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin for context.
+	/// @retval Unavailable The root UI, local player, player inventory, or page is unavailable, the character version
+	/// is unsupported, native UI access or binding failed, or D2RLoader caught an exception.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
 	Panels::OpenPanelFn                 openPanel;
+
+	/// Closes a registered panel without removing its registration.
+	///
+	/// Use the thread D2RLoader recorded when it first made panel registrations active. The registration
+	/// must be Active or Closing. A staged panel cannot close, even though the plugin can call while it loads.
+	/// @param context The plugin context.
+	/// @param handle The panel registration owned by this plugin.
+	/// @retval Success The panel is closed or there is no cached widget for it.
+	/// @retval NotFound No panel registration has this handle.
+	/// @retval OwnerMismatch The registration belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval Busy The call came from the wrong thread, the registration is neither Active nor Closing,
+	/// or D2R did not reach the closed state.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for context.
+	/// @retval Unavailable The root UI is absent, native UI access failed, or an exception prevented the close.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	Panels::ClosePanelFn                closePanel;
+
+	/// Closes an open panel or opens a panel that is not open.
+	///
+	/// The plugin and panel registration must be active. Use the thread D2RLoader recorded when it first made
+	/// panel registrations active. D2RLoader tries to close the panel if the binding fails. If the panel stays
+	/// open through the native toggle command and the binding then fails, this call returns the binding error.
+	/// @param context The plugin context.
+	/// @param handle The panel registration owned by this plugin.
+	/// @retval Success The panel reached the requested state and any grid binding succeeded.
+	/// @retval NotFound The registration is missing, D2R could not find or load the panel, or the page or grid is missing.
+	/// @retval Unsupported The local player is a corpse or uses AdvancedStash, or the page number, page dimensions,
+	/// or grid cell size cannot be used for the binding.
+	/// @retval StaleHandle The panel registration or grid binding changed or disappeared during binding.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerMismatch A different plugin owns the panel or the bound page.
+	/// @retval Busy The call came from the wrong thread, the panel or bound page is not active,
+	/// or D2R did not reach the requested state.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin for context.
+	/// @retval Unavailable The root UI, local player, player inventory, or page is unavailable, the character version
+	/// is unsupported, native UI access or binding failed, or D2RLoader caught an exception.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.2.0
 	Panels::TogglePanelFn               togglePanel;
+
+	/// Connects an InventoryGridWidget child of a registered panel to a custom player page.
+	///
+	/// Call while the plugin loads, on the thread that registered the panel. Both registrations must still be staged.
+	/// D2RLoader copies childName and applies the binding when the panel opens. Each panel accepts one binding.
+	/// Use the exact name of a direct child, for example charm-inv/InventoryGrid. D2RLoader does not expose native pointers.
+	/// @param context The plugin context.
+	/// @param binding The descriptor. Set structSize to PlayerPageGridBindingSize and flags to zero. Both handles must
+	/// belong to this plugin. childName is a null-terminated string of 1 to 64 printable ASCII characters.
+	/// @retval Success D2RLoader saved the binding for use when the panel opens.
+	/// @retval Conflict The panel already has a binding.
+	/// @retval Unsupported flags is not zero.
+	/// @retval NotFound The panel or page registration is missing.
+	/// @retval OwnerMismatch A different plugin owns the panel or page.
+	/// @retval InvalidArgument binding is null, structSize is too small, a handle is invalid, or childName is invalid.
+	/// @retval Busy The plugin is active, either registration is not staged, or the call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable An exception prevented D2RLoader from checking the page or saving the binding.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading the descriptor or childName.
+	/// @side client
+	/// @thread ui
+	/// @when load
+	/// @since 0.2.0
 	Panels::BindPlayerPageGridFn        bindPlayerPageGrid;
+
+	/// Registers a plugin layout as a child of the stock player inventory. It does not replace the stock layout.
+	///
+	/// Call from D2RLoaderLoadPlugin. If the service has already recorded a panel thread, use that thread.
+	/// Use the same thread for all panel and child layout registrations of this plugin.
+	///
+	/// For plugin charm-inv and local ID InventoryButton, use data/global/ui/layouts/charm-inv/InventoryButtonhd.json.
+	/// The file must be strict JSON with a native widget as its root. An active mod can replace the file.
+	/// With no input flag, D2RLoader loads the child for both keyboard and mouse and controller HD layouts.
+	/// A controller-only child can use a layout in the controller directory. Legacy non-HD layouts are not supported.
+	/// @param context The plugin context.
+	/// @param registration The descriptor. Set structSize to ChildLayoutRegistrationSize, stockPanel to PlayerInventory,
+	/// and reserved to zero. localId is a null-terminated string of 1 to 64 ASCII letters, digits, hyphens, or underscores.
+	/// @param handle Receives the handle. D2RLoader first sets it to InvalidChildLayoutHandle.
+	/// @retval Success handle contains the staged child layout registration.
+	/// @retval Conflict This plugin already uses localId for a panel or child layout.
+	/// @retval Unsupported stockPanel is not PlayerInventory, reserved is not zero, or flags contains unsupported bits
+	/// or combines KeyboardMouseOnly with ControllerOnly.
+	/// @retval InvalidArgument registration or handle is null, structSize is too small, or localId is invalid.
+	/// @retval Busy The plugin is active, its ID is missing, or the call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable The plugin has 64 child layout registrations, or an exception prevented registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading the descriptor or writing the handle.
+	/// @side client
+	/// @thread ui
+	/// @when load
+	/// @since 0.2.0
 	Panels::RegisterChildLayoutFn       registerChildLayout;
+
+	/// Removes a child layout registration from future layout loads. Widgets already loaded stay until D2R reloads
+	/// the stock panel or restarts.
+	///
+	/// While the registration is staged, call from the thread that registered it. After that, use the thread
+	/// D2RLoader recorded when it first made panel registrations active.
+	/// @param context The plugin context.
+	/// @param handle The child layout registration owned by this plugin.
+	/// @retval Success D2RLoader removed the registration.
+	/// @retval NotFound No child layout registration has this handle.
+	/// @retval OwnerMismatch The registration belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidChildLayoutHandle.
+	/// @retval Busy The call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for context.
+	/// @retval Unavailable An exception prevented D2RLoader from removing the registration.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	Panels::UnregisterChildLayoutFn     unregisterChildLayout;
+
+	/// Registers a panel as a tab of the controller UI switcher.
+	///
+	/// Call while the plugin loads, on the thread that registered the staged panel. If the service has already
+	/// recorded a panel thread, use that thread. Routes with the same placement keep their registration order.
+	/// If a mod's layout has no stock tab at that placement, the route has no tab.
+	/// PairWithPlayerInventory opens the panel on the left and stock inventory on the right. With flags set to None,
+	/// D2RLoader opens and focuses only the plugin panel. That panel cannot use GameplayLeftSlot.
+	/// @param context The plugin context.
+	/// @param registration The descriptor. Set structSize to ControllerRouteRegistrationSize and reserved to zero.
+	/// D2RLoader copies localizedLabelKey. Use a null-terminated key with an initial at sign and at least one character
+	/// after it. The key can contain at most 255 ASCII characters, including the at sign, with no spaces or controls.
+	/// @param handle Receives the route handle. D2RLoader first sets it to InvalidControllerRouteHandle.
+	/// @retval Success handle contains the staged route registration.
+	/// @retval NotFound No panel registration has the specified panel handle.
+	/// @retval OwnerMismatch The panel belongs to a different plugin.
+	/// @retval Unsupported The placement or flag bits are unsupported, or reserved is not zero.
+	/// @retval InvalidArgument registration or handle is null, structSize is too small, the panel handle is invalid,
+	/// the label key is invalid, or a standalone route uses a GameplayLeftSlot panel.
+	/// @retval Busy The plugin is active, the panel is not staged, or the call came from the wrong thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable All plugins together have 8 route registrations, or an exception prevented registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading the descriptor or writing the handle.
+	/// @side client
+	/// @thread ui
+	/// @when load
+	/// @since 0.2.0
 	Panels::RegisterControllerRouteFn   registerControllerRoute;
+
+	/// Removes a controller route without unregistering its panel. If the route is no longer staged, this call also
+	/// closes the panel. If the route was selected, this call closes the controller UI switcher.
+	///
+	/// While the route is staged, call from the thread that registered it. After that, use the thread D2RLoader
+	/// recorded when it first made panel registrations active.
+	/// @param context The plugin context.
+	/// @param handle The controller route owned by this plugin.
+	/// @retval Success D2RLoader removed the route.
+	/// @retval StaleHandle The route changed or disappeared during the close.
+	/// @retval NotFound No controller route has this handle.
+	/// @retval OwnerMismatch The route belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidControllerRouteHandle.
+	/// @retval Busy The call came from the wrong thread, or D2R did not reach the closed state.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for context.
+	/// @retval Unavailable The root UI is absent, native UI access failed, or an exception prevented removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.2.0
 	Panels::UnregisterControllerRouteFn unregisterControllerRoute;
 };
 

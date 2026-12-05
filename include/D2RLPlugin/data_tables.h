@@ -233,9 +233,103 @@ struct DataTableService {
 
 	uint32_t                    serviceSize;
 	uint32_t                    serviceVersion;
+	/// Gets a read-only view of an active compiled Excel table.
+	///
+	/// The view reports the row pointer, count, size in bytes, bank, and load revision. The revision matches
+	/// DataTablesLoadedEvent. Check rowSize against the layout of the running game before you cast rows.
+	/// TreasureClasses uses the compiled runtime form of TreasureClassEx, which has a dynamic item list.
+	///
+	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
+	/// Do not save, change, or free the row pointer. It expires when the next table load starts.
+	/// @param context The plugin context.
+	/// @param bank The table bank: Classic, Lod, or Rotw.
+	/// @param tableId The stable ID of the table.
+	/// @param view Receives the table view. Set structSize to TableViewSize in bytes before the call.
+	/// @retval Success view contains the table view.
+	/// @retval Unsupported The table ID is not supported, or the table has more than 4,294,967,295 rows.
+	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
+	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
+	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.2.0
 	DataTables::GetTableFn      getTable;
+	/// Gets a read-only view of one compiled row by its position in the table.
+	///
+	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
+	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
+	/// the row pointer. It expires when the next table load starts.
+	/// @param context The plugin context.
+	/// @param bank The table bank: Classic, Lod, or Rotw.
+	/// @param tableId The stable ID of the table.
+	/// @param rowIndex The zero-based position in the compiled table, less than its row count.
+	/// @param view Receives the row view. Set structSize to RowViewSize in bytes before the call.
+	/// @retval Success view contains the row view.
+	/// @retval NotFound The index is outside the table, or the table has no row storage.
+	/// @retval Unsupported The table ID is not supported, or the table has more than 4,294,967,295 rows.
+	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
+	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
+	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.2.0
 	DataTables::GetRowFn        getRow;
+	/// Finds a compiled row by its ID and gives a read-only view of the row.
+	///
+	/// Skills and Levels use logical IDs. The lookup uses the first matching row in table order.
+	/// Items, ItemTypes, and TreasureClasses use zero-based row indexes as IDs.
+	///
+	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
+	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
+	/// the row pointer. It expires when the next table load starts.
+	/// @param context The plugin context.
+	/// @param bank The table bank: Classic, Lod, or Rotw.
+	/// @param tableId The stable ID of the table.
+	/// @param id A 16-bit skill ID, an 8-bit level ID, or a zero-based row index for the other supported tables.
+	/// @param view Receives the row view. Set structSize to RowViewSize in bytes before the call.
+	/// @retval Success view contains the row view, including the physical row index.
+	/// @retval NotFound The table has no row with this ID.
+	/// @retval Unsupported The table does not support ID lookup, or it has more than 4,294,967,295 rows.
+	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
+	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
+	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.2.0
 	DataTables::FindRowByIdFn   findRowById;
+	/// Finds a compiled row by its four-byte code and gives a read-only view of the row.
+	///
+	/// Only Items and ItemTypes support this lookup. The lookup uses the first matching row in table order.
+	///
+	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
+	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
+	/// the row pointer. It expires when the next table load starts.
+	/// @param context The plugin context.
+	/// @param bank The table bank: Classic, Lod, or Rotw.
+	/// @param tableId The stable ID of the table.
+	/// @param code The four bytes of the table code. Use MakeFourCC and match all four bytes, including any padding.
+	/// @param view Receives the row view. Set structSize to RowViewSize in bytes before the call.
+	/// @retval Success view contains the row view, including the physical row index.
+	/// @retval NotFound The table has no row with this code.
+	/// @retval Unsupported The table does not support code lookup, or it has more than 4,294,967,295 rows.
+	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
+	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
+	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
+	/// @side shared
+	/// @thread game
+	/// @when any
+	/// @since 0.2.0
 	DataTables::FindRowByCodeFn findRowByCode;
 };
 

@@ -110,12 +110,141 @@ struct GameRuleService {
 
 	uint32_t                             serviceSize;
 	uint32_t                             serviceVersion;
+	/// Reads the maximum number of sockets for an item under the current game rules.
+	///
+	/// The limit includes the rules for Larzuk and applicable Horadric Cube recipes.
+	/// @param context The plugin context. It must not be null.
+	/// @param item The item handle owned by this plugin.
+	/// @param maximum Receives the socket count. It must point to writable memory.
+	/// @retval Success maximum has the socket count. It is zero if the item data needed for the calculation is missing.
+	/// @retval InvalidArgument context or maximum is null, or item is InvalidItemHandle.
+	/// @retval StaleHandle item belongs to another plugin, is no longer valid, or does not identify an item on this side.
+	/// @retval Busy The call did not come from the UI thread or from the game thread with a current game.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin. It must be loading or active.
+	/// @retval Unavailable D2RLoader could not read the item handle table.
+	/// @retval CallbackFault D2RLoader could not write to maximum or caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.2.0
 	GameRules::GetMaxSocketsFn           getMaxSockets;
+	/// Reads the maximum total stack size for an item under the current game rules.
+	/// @param context The plugin context. It must not be null.
+	/// @param item The item handle owned by this plugin.
+	/// @param maximum Receives the maximum number of items in the stack. It must point to writable memory.
+	/// @retval Success maximum has the maximum total stack size.
+	/// @retval Unavailable The game gave a negative stack limit, or D2RLoader could not read the item handle table.
+	/// @retval InvalidArgument context or maximum is null, or item is InvalidItemHandle.
+	/// @retval StaleHandle item belongs to another plugin, is no longer valid, or does not identify an item on this side.
+	/// @retval Busy The call did not come from the UI thread or from the game thread with a current game.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin. It must be loading or active.
+	/// @retval CallbackFault D2RLoader could not write to maximum or caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.2.0
 	GameRules::GetTotalMaxStackFn        getTotalMaxStack;
+	/// Reads the maximum base level for a skill in the current game. A zero maxlvl in Skills.txt gives a limit of 20.
+	/// @param context The plugin context. It must not be null.
+	/// @param skillId The skill ID in the current game's skill table.
+	/// @param maximum Receives the skill level limit. It must point to writable memory.
+	/// @retval Success maximum has the skill level limit.
+	/// @retval NotFound The current game's skill table has no record for skillId.
+	/// @retval Unavailable D2RLoader could not determine the current game version.
+	/// @retval InvalidArgument maximum is null.
+	/// @retval Busy The call did not come from the UI thread or from the game thread with a current game.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin. It must be loading or active.
+	/// @retval CallbackFault context is null, D2RLoader could not write to maximum, or it caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.2.0
 	GameRules::GetRuntimeMaxSkillLevelFn getRuntimeMaxSkillLevel;
+	/// Checks whether a player can spend points to raise a skill. It does not spend points.
+	///
+	/// The check uses the player's class, skill prerequisites, and attribute requirements. It checks the base skill level
+	/// against maxlvl in Skills.txt, or 20 if maxlvl is zero. The cost is one point unless the skill has a skpoints formula.
+	/// The formula uses the current effective skill level. A negative cost does not allow allocation.
+	/// @param context The plugin context. It must not be null.
+	/// @param player The player handle owned by this plugin.
+	/// @param skillId The skill ID in the player's skill table.
+	/// @param allowed Receives true if the player can raise the skill. It must point to writable memory.
+	/// @retval Success allowed has the result of the check, which can be false.
+	/// @retval NotFound The player's skill table has no record for skillId.
+	/// @retval InvalidArgument allowed is null or player is InvalidPlayerHandle.
+	/// @retval StaleHandle player belongs to another plugin, has expired, or does not identify a player in this game.
+	/// @retval Busy The call did not come from the game thread with a current game.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin. It must be loading or active.
+	/// @retval Unavailable D2RLoader could not read the player handle table.
+	/// @retval CallbackFault context is null, D2RLoader could not write to allowed, or it caught a fault during the call.
+	/// @side server
+	/// @thread game
+	/// @when any
+	/// @since 0.2.0
 	GameRules::CanAllocateSkillFn        canAllocateSkill;
+	/// Registers a level as a town for the game's town checks.
+	///
+	/// The level stays a town until all plugins that registered it unload. A town rule can choose the level if it has
+	/// a Levels.txt row for the act of the arrival.
+	/// Before using the town functions, check HasGameRuleServiceField with GameRuleServiceUnregisterTownRuleFieldEnd.
+	/// @param context The plugin context. It must not be null.
+	/// @param levelId The level ID, from 1 to 65535 inclusive.
+	/// @retval Success D2RLoader accepted the registration. Stock towns 1, 40, 75, 103, and 109 need no change.
+	/// @retval InvalidArgument context is null or levelId is outside 1 to 65535.
+	/// @retval Unavailable The plugin is not loading, or D2RLoader could not get access to it or save the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.4.0
 	GameRules::RegisterTownLevelFn       registerTownLevel;
+	/// Registers a callback that can choose the town of an act for a player restart, town portal, Portal Shrine,
+	/// or preset blue portal.
+	///
+	/// A rule registered during load can run after the load succeeds. D2RLoader removes the rule when its plugin unloads.
+	/// Rules run inline on the game server thread, highest priority first. Equal priorities run in registration order.
+	/// The game reuses the final town for later queries for the same act during that arrival.
+	///
+	/// The first rule sees defaultTown. Each later rule sees the town left by the previous rule. Set town to defaultTown,
+	/// or to a stock or registered town with a Levels.txt row for the act. An invalid choice restores defaultTown and
+	/// logs one warning for the rule. If a rule faults, D2RLoader logs the fault and ignores the change.
+	/// Do not start game actions from a rule.
+	///
+	/// In the event, act is zero-based. sourceLevelId is the player's level, or the portal object's level for a preset
+	/// blue portal. player is InvalidPlayerHandle for a preset blue portal or if D2RLoader cannot create the handle.
+	/// game points to the game object and is valid only until the callback returns.
+	/// @param context The plugin context. It must not be null.
+	/// @param rule The rule to copy. It must not be null. Set structSize to TownRuleSize and flags and reserved to zero.
+	/// The callback must not be null. userData can be null.
+	/// @param handle Receives the rule handle. It must point to writable memory.
+	/// @retval Success handle has the registered rule's handle.
+	/// @retval Unsupported rule has nonzero flags.
+	/// @retval InvalidArgument rule or handle is null, structSize is below TownRuleRequiredSize, reserved is nonzero,
+	/// or callback is null.
+	/// @retval OwnerInactive context is null, the plugin is neither loading nor active, or D2RLoader could not get access.
+	/// @retval Unavailable D2RLoader could not create or save the registration.
+	/// @retval CallbackFault D2RLoader could not read rule, could not write to handle, or caught a fault during the call.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	GameRules::RegisterTownRuleFn        registerTownRule;
+	/// Removes a town rule owned by this plugin. A rule can remove itself from its callback.
+	///
+	/// A call from outside that rule's callback waits for any running call of the rule to finish.
+	/// A plugin can also remove a rule when its phase is Faulted or Closing.
+	/// @param context The plugin context. It must not be null.
+	/// @param handle The handle returned by registerTownRule. It must not be zero.
+	/// @retval Success D2RLoader removed the rule.
+	/// @retval NotFound There is no registered rule with this handle.
+	/// @retval StaleHandle The registered rule belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is zero.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable An exception prevented D2RLoader from completing the removal.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	GameRules::UnregisterTownRuleFn      unregisterTownRule;
 };
 

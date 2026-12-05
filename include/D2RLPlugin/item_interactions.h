@@ -132,7 +132,47 @@ struct ItemInteractionService {
 
 	uint32_t                               serviceSize;
 	uint32_t                               serviceVersion;
+	/// Registers a listener that runs on the UI thread before D2R handles an existing item activation.
+	///
+	/// Higher priorities run first. Listeners with the same priority run in registration order. Return Continue to
+	/// let the action proceed. Return Consume to stop later listeners and the normal D2R action.
+	///
+	/// A zero or omitted containerMask selects inventory, Cube, personal stash, and custom pages. A nonzero mask
+	/// selects only the containers in that mask. Before requesting shared stash or belt, check that the service
+	/// table contains supportedContainerMask and that it reports the requested bits.
+	///
+	/// Vendor, trade, corpse, ground, equipment, and cursor interactions do not produce these events.
+	///
+	/// The event gives the receiving plugin its own player and item handles. D2RLoader starts a listener registered
+	/// during loading when the plugin becomes active. D2RLoader removes the listener when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The listener settings. The pointer must not be null. Set structSize to at least 32 bytes.
+	/// @param handle Receives the listener handle. The pointer must not be null.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, or containerMask contains an unsupported bit.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than 32 bytes.
+	/// @retval OwnerInactive context is null, or D2RLoader could not acquire access to a loading or active plugin
+	/// for this context.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during registration, for example while reading or writing a pointer.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	ItemInteractions::RegisterListenerFn   registerListener;
+	/// Removes a listener. If its callback is running, waits for it to finish unless that callback makes this call.
+	/// @param context The context of the plugin that owns the listener. It must not be null.
+	/// @param handle The listener handle from registerListener. It must not be InvalidHandle.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound No listener has this handle.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not acquire access to a loading, active, faulted, or closing plugin for
+	/// this context.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	ItemInteractions::UnregisterListenerFn unregisterListener;
 	uint32_t                               supportedContainerMask;
 	uint32_t                               reserved;

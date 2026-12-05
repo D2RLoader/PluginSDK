@@ -48,8 +48,69 @@ struct ChatCommandService {
 
 	uint32_t                          serviceSize;
 	uint32_t                          serviceVersion;
+	/// Registers a slash command for the local player's chat input.
+	///
+	/// D2RLoader copies the name and matches it without regard to ASCII case. Native commands take priority even if
+	/// a plugin registers the same name.
+	/// A command registered during load becomes visible only after the plugin loads successfully.
+	/// The chat input suggests plugin commands as the player types. Plugin commands do not appear in /help.
+	/// The callback receives the unchanged UTF-8 text after the whitespace that separates the command and its arguments.
+	/// The text can be empty and is valid only until the callback returns.
+	/// D2RLoader removes the registration if the plugin fails to load or unloads.
+	///
+	/// @param context The plugin context.
+	/// @param name A null-terminated name of 1 to MaxNameBytes bytes. Use ASCII letters, digits, underscores, or hyphens.
+	/// Omit the slash.
+	/// @param callback A non-null function that runs on the client chat thread when the player enters the command.
+	/// @param userData A pointer that D2RLoader passes unchanged to the callback. It can be null.
+	/// @retval Success D2RLoader registered the command.
+	/// @retval Conflict A plugin already registered the name, regardless of ASCII case.
+	/// @retval InvalidArgument callback is null, or name is null, empty, unreadable, too long, or uses a character outside
+	/// the allowed set.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context. The context must belong to a loading or active
+	/// plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it tried to add the registration.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	ChatCommands::RegisterCommandFn   registerCommand;
+
+	/// Removes a chat command that this plugin registered.
+	///
+	/// An invocation that D2RLoader already accepted can still run after this function returns.
+	/// Keep its user data valid until the invocation returns.
+	/// D2RLoader waits for these invocations before it unloads the plugin.
+	///
+	/// @param context The plugin context.
+	/// @param name The registered name without the slash. Use a null-terminated string of 1 to MaxNameBytes bytes.
+	/// The lookup ignores ASCII case.
+	/// @retval Success D2RLoader removed the registration.
+	/// @retval NotFound No plugin has a registration for this name.
+	/// @retval OwnerMismatch A different plugin owns the registration.
+	/// @retval InvalidArgument name is null, empty, unreadable, or longer than MaxNameBytes bytes.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context. The context must belong to a loading, active,
+	/// faulted, or closing plugin.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	ChatCommands::UnregisterCommandFn unregisterCommand;
+
+	/// Posts a message to the local player's system chat. It sends no network packet.
+	///
+	/// Call this function from this plugin's chat command callback, on the same thread, before the callback returns.
+	/// A callback that has already started can still reply while the plugin unloads.
+	///
+	/// @param context The plugin context that the callback received.
+	/// @param text A nonempty, null-terminated UTF-8 string of at most MaxReplyBytes bytes.
+	/// @retval Success D2RLoader passed the message to local system chat.
+	/// @retval InvalidArgument context is null, or text is null, empty, unreadable, too long, or not valid UTF-8.
+	/// @retval Unavailable The call does not come from the current chat command callback for this context.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.4.0
 	ChatCommands::ReplyFn             reply;
 };
 

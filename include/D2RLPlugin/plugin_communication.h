@@ -215,11 +215,123 @@ struct PluginCommunicationService {
 
 	uint32_t                                serviceSize;
 	uint32_t                                serviceVersion;
+	/// Publishes a named function table for other plugins. The calling plugin is the provider.
+	///
+	/// Other plugins can use the same name for their own services. A service published during loading becomes
+	/// available when the provider becomes active. Keep the table valid until the provider unloads.
+	/// @param context The provider plugin context. It must not be null.
+	/// @param request The publication request. Set structSize to at least PublishServiceRequestRequiredSize and flags
+	/// to zero. Use a null-terminated name of 1 to 127 bytes. Use lowercase letters or digits, with periods,
+	/// underscores, or hyphens only between letters or digits. Set a nonzero version and table size in bytes.
+	/// The request and table pointers must not be null.
+	/// @retval Success D2RLoader registered the table.
+	/// @retval AlreadyPublished The provider already has a service with this name that is loading or active.
+	/// @retval InvalidArgument An argument or the provider plugin ID is not valid, or D2RLoader caught a fault.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active provider.
+	/// @retval Unavailable D2RLoader could not prepare or store the publication.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	PluginCommunication::PublishServiceFn   publishService;
+	/// Acquires a function table from another plugin by provider plugin ID and service name.
+	///
+	/// Keep the handle until the last call through the table finishes. Providers must keep higher versions
+	/// compatible with older callers. Add fields at the end and use a new name for a breaking change.
+	/// @param context The consumer plugin context. It must not be null.
+	/// @param request The acquisition request. It must not be null. Set structSize to at least
+	/// AcquireServiceRequestRequiredSize and flags to zero. Use null-terminated names of 1 to 127 bytes for the
+	/// provider ID and the service name. Use lowercase letters or digits, with periods, underscores, or hyphens
+	/// only between letters or digits. Set a nonzero minimum version and minimum table size in bytes.
+	/// @param acquired Receives the handle, table pointer, version, and table size in bytes. It must not be null
+	/// and must be readable and writable. Set structSize to at least AcquiredServiceRequiredSize before the call.
+	/// @retval Success acquired contains the table and its handle.
+	/// @retval NotFound No active publication matches the provider ID and service name.
+	/// @retval UnsupportedVersion The published version is below minimumVersion.
+	/// @retval TableTooSmall The published table size in bytes is below minimumTableSize.
+	/// @retval DependencyCycle The consumer would depend on itself, directly or indirectly, or the cycle check failed.
+	/// @retval InvalidArgument An argument is not valid, including the output buffer, or D2RLoader caught a fault.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active consumer.
+	/// @retval Unavailable D2RLoader could not prepare or store the acquisition.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	PluginCommunication::AcquireServiceFn   acquireService;
+	/// Releases a handle from acquireService. Release the handle only after the last call through the table finishes.
+	///
+	/// While the handle is held, the consumer must unload before the provider. Releasing it removes that
+	/// dependency for this acquisition. The call also accepts faulted or closing plugins.
+	/// @param context The consumer plugin context. It must not be null.
+	/// @param handle A handle that this plugin acquired. It must not be InvalidServiceHandle.
+	/// @retval Success D2RLoader released the handle.
+	/// @retval NotFound D2RLoader has no acquisition with this handle.
+	/// @retval OwnerMismatch The handle belongs to a different plugin instance.
+	/// @retval InvalidArgument context is null, handle is InvalidServiceHandle, or D2RLoader caught a fault.
+	/// @retval OwnerInactive D2RLoader could not get cleanup access to the consumer.
+	/// @retval Unavailable D2RLoader could not remove the acquisition.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	PluginCommunication::ReleaseServiceFn   releaseService;
+	/// Registers a callback for events from a named publisher. The publisher does not have to be loaded yet.
+	///
+	/// The subscriber must be active before its callback can run. The callback runs on the thread that calls
+	/// publishEvent. It receives events with the requested name and at least the requested version and data size.
+	/// @param context The subscriber plugin context. It must not be null.
+	/// @param subscription The subscription request. It must not be null. Set structSize to at least
+	/// EventSubscriptionRequiredSize and flags to zero. Use null-terminated publisher ID and event name strings of
+	/// 1 to 127 bytes. Use lowercase letters or digits, with periods, underscores, or hyphens only between letters or
+	/// digits. Set a nonzero minimum version and a minimum data size in bytes. callback must not be null.
+	/// userData passes to the callback and can be null.
+	/// @param handle A writable location that receives the subscription handle. It must not be null.
+	/// @retval Success handle contains the subscription handle.
+	/// @retval InvalidArgument An argument or a field of the subscription is not valid, or D2RLoader caught a fault.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active subscriber.
+	/// @retval Unavailable D2RLoader could not prepare or store the subscription.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	PluginCommunication::SubscribeEventFn   subscribeEvent;
+	/// Removes a subscription created by subscribeEvent.
+	///
+	/// The call can wait for callbacks for this subscription on other threads. The call also accepts faulted or
+	/// closing plugins.
+	/// @param context The subscriber plugin context. It must not be null.
+	/// @param handle A subscription handle that this plugin owns. It must not be InvalidSubscriptionHandle.
+	/// @retval Success D2RLoader removed the subscription.
+	/// @retval NotFound D2RLoader has no subscription with this handle.
+	/// @retval OwnerMismatch The handle belongs to a different plugin instance.
+	/// @retval InvalidArgument context is null, handle is InvalidSubscriptionHandle, or D2RLoader caught a fault.
+	/// @retval OwnerInactive D2RLoader could not get cleanup access to the subscriber.
+	/// @retval Unavailable D2RLoader could not remove the subscription.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.3.0
 	PluginCommunication::UnsubscribeEventFn unsubscribeEvent;
+	/// Sends an event from the calling plugin to matching subscribers in the same process.
+	///
+	/// D2RLoader copies the data before calling subscribers on the calling thread. The event view and its pointers
+	/// are valid only during the callback. A fault in one callback does not cancel delivery to other subscribers.
+	/// @param context The publisher plugin context. It must not be null.
+	/// @param request The event request. It must not be null. Set structSize to at least PublishEventRequestRequiredSize
+	/// and flags to zero. Use a null-terminated name of 1 to 127 bytes. Use lowercase letters or digits, with periods,
+	/// underscores, or hyphens only between letters or digits. Set a nonzero event version. The data size is in bytes
+	/// and must not exceed 1,048,576. data can be null only when the size is zero.
+	/// @retval Success D2RLoader finished dispatch without a reported fault or depth limit, even if no callback ran.
+	/// @retval CallbackFault A subscriber callback faulted. D2RLoader tries to stop callbacks for that plugin.
+	/// @retval LimitExceeded D2RLoader skipped a callback because 64 callbacks were already nested on this thread.
+	/// @retval InvalidArgument An argument or the publisher plugin ID is not valid, or the loader caught a fault
+	/// outside a subscriber callback.
+	/// @retval OwnerInactive D2RLoader could not get access to an active publisher.
+	/// @retval Unavailable D2RLoader could not prepare or dispatch the event.
+	/// @side shared
+	/// @thread any
+	/// @when active
+	/// @since 0.3.0
 	PluginCommunication::PublishEventFn     publishEvent;
 };
 

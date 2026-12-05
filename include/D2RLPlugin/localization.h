@@ -41,7 +41,50 @@ struct LocalizationService {
 
 	uint32_t                       serviceSize;
 	uint32_t                       serviceVersion;
+	/// Copies the active UTF-8 text for an original game string ID.
+	///
+	/// Package JSON defines strings by key. Custom id fields do not create numeric IDs.
+	/// Pass a null or small output buffer and a non-null requiredSize to get the required byte count.
+	/// @param context The plugin context.
+	/// @param stringId The original game string ID, from 0 to 65,535.
+	/// @param output The buffer for the UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The capacity of output in bytes.
+	/// @param requiredSize Receives the required byte count, including the trailing null byte. It can be null.
+	/// @retval Success output has the text and its trailing null byte.
+	/// @retval NotFound The active table has no text for this ID, or no table is loaded.
+	/// @retval BufferTooSmall The text exists, but output is null or too small. The call does not copy partial text.
+	/// @retval InvalidArgument context is null, or stringId is greater than 65,535.
+	/// @retval Unavailable The text is 1 MiB or longer, excluding the trailing null byte.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from an invalid output pointer.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Localization::GetStringByIdFn  getStringById;
+	/// Copies the active UTF-8 text for a localization key.
+	///
+	/// An unqualified key such as Title uses the namespace named by PluginInfo.id.
+	/// Use d2r:strCancel for game text or d2rloader:D2RLoaderSettingsGeneral for loader text.
+	/// When forceConsole is set and the controller platform has a suffix, the lookup tries that variant first.
+	/// It uses the original key if there is no entry for the variant.
+	/// Pass a null or small output buffer and a non-null requiredSize to get the required byte count.
+	/// @param context The plugin context.
+	/// @param key A null-terminated key of 1 to 1,023 bytes, excluding the trailing null byte.
+	/// @param output The buffer for the UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The capacity of output in bytes.
+	/// @param requiredSize Receives the required byte count, including the trailing null byte. It can be null.
+	/// @retval Success output has the text and its trailing null byte.
+	/// @retval NotFound The lookup did not produce text for this key, for example if no table is loaded.
+	/// @retval BufferTooSmall The text exists, but output is null or too small. The call does not copy partial text.
+	/// @retval InvalidArgument context or key is null, or key is empty or longer than 1,023 bytes.
+	/// @retval Unavailable The text is at least 1 MiB before its null byte, or D2RLoader could not prepare the namespace.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from an invalid key or output pointer.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Localization::GetStringByKeyFn getStringByKey;
 };
 

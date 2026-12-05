@@ -713,23 +713,364 @@ struct ItemService {
 
 	uint32_t                                serviceSize;
 	uint32_t                                serviceVersion;
+	/// Copies the current identity, location, and basic properties of a live item.
+	///
+	/// A game callback reads server items. Outside a game callback, the UI thread reads client items.
+	/// @param context The plugin context.
+	/// @param item The handle of the item to read.
+	/// @param info Receives the copy. Set structSize to ItemInfoSize.
+	/// @retval Success info contains the current item information.
+	/// @retval InvalidArgument context or info is null, item is InvalidItemHandle, or info is too small.
+	/// @retval Busy The call did not come from the UI thread or a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the handle.
+	/// @retval StaleHandle The handle no longer identifies the same live item in this session.
+	/// @retval Unavailable D2RLoader could not read or store the item handle.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading or writing info.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.2.0
 	Items::GetItemInfoFn                    getItemInfo;
+	/// Creates an item for a player and places it at the requested destination.
+	///
+	/// Queue the call with ThreadService::runOnGameThread. It does not require Native Hooks.
+	/// Destinations include inventory, Cube, personal stash, shared stash, the current custom page, cursor, and ground.
+	/// Check SharedStashWrite before using an active normal shared-stash tab. Tab numbers start at zero.
+	/// Use the current sizes for both spec and its destination when writing to a shared-stash tab.
+	///
+	/// Forced affix IDs are one-based in the combined table. Set and Unique row numbers start at zero.
+	/// RandomQualityRecord lets D2R choose a row. AllowDuplicateUnique opts out of the once-per-game rule for Uniques.
+	/// Both seeds must be zero in Random mode. Deterministic mode checks that D2R kept both requested seeds.
+	/// Extra properties use numeric Properties.txt IDs and roll ranges, as in cube recipes.
+	/// @param context The plugin context.
+	/// @param player The player who receives the item.
+	/// @param spec The item and destination. Set structSize to ItemCreateSpecSize and destination.structSize to
+	/// ItemDestinationSize. Pass at most 64 extra properties. properties can be null when propertyCount is zero.
+	/// @param item Receives the new handle. It must not be null.
+	/// @retval Success D2R placed the item and item contains its handle.
+	/// @retval Conflict The destination has no room, the cursor is occupied, D2R refused placement, or the forced Unique
+	/// already appeared in this game.
+	/// @retval NotFound D2R could not find the item code, shared-stash tab, or custom-page policy registration.
+	/// @retval Unsupported The destination or its grid is unsupported, or D2R did not produce the requested item.
+	/// @retval PolicyRejected The custom page does not allow the item.
+	/// @retval InvalidArgument A required pointer is null, the player handle is invalid, or a size or spec value is invalid.
+	/// @retval Busy The call is outside a game callback, or the custom-page policy registration is not active.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
+	/// @retval OwnerMismatch Another plugin owns the player handle.
+	/// @retval StaleHandle The player handle no longer identifies a live player in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player, read required data, or create, place, or register
+	/// the item.
+	/// @retval CallbackFault D2RLoader caught a fault or the page policy gave an invalid decision. A final write can fail
+	/// after the item was placed.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::CreateItemFn                     createItem;
+	/// Changes selected fields of a stored item or cursor item. Its handle, runtime ID, and socket contents stay intact.
+	///
+	/// You can change quantity, durability, identified state, item level, or socket count, or turn ethereal on.
+	/// You cannot turn ethereal off. Shared-stash items are not supported.
+	/// @param context The plugin context.
+	/// @param player The player who owns the item.
+	/// @param item The handle of the item to change.
+	/// @param edit The fields and values to change. Set structSize to ItemEditSize.
+	/// @retval Success D2R applied the edit.
+	/// @retval Unsupported The item is not stored or on the cursor, or it cannot take the requested stack, socket, or
+	/// ethereal change. If socket application fails, an earlier ethereal change can remain.
+	/// @retval InvalidArgument context or edit is null, a handle is invalid, or a size, flag, field, or value is invalid.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player, read a handle, or read a valid current quantity.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading edit.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::EditItemFn                       editItem;
+	/// Destroys a whole item associated with the player. It accepts stored items, cursor items, and ground items.
+	///
+	/// For a ground item, use a handle associated with the player, such as one returned by createItem for that player.
+	/// @param context The plugin context.
+	/// @param player The player associated with the item handle.
+	/// @param item The handle of the item to destroy.
+	/// @param socketedItemPolicy Use RejectIfNotEmpty to protect socketed items. DestroyContents also deletes the contents.
+	/// @retval Success D2R destroyed the item.
+	/// @retval Conflict The item has socket contents and the policy is RejectIfNotEmpty.
+	/// @retval Unsupported The item is in another inventory, such as shared stash, or its location cannot be detached.
+	/// @retval InvalidArgument context is null, a handle is invalid, or socketedItemPolicy is not recognized.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player, read a handle, or detach the item.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::DestroyItemFn                    destroyItem;
+	/// Consumes items or part of a stack and creates new items for the same player in one exchange.
+	///
+	/// A non-stackable item has a logical quantity of one. Whole inputs must be stored or on the cursor.
+	/// RejectIfNotEmpty protects socket contents when the whole item is consumed. DestroyContents deletes them.
+	/// Outputs use the same destinations as createItem. The output buffer must hold every requested handle.
+	/// If staging fails, D2RLoader removes staged outputs and tries to restore detached inputs.
+	/// D2RLoader writes the output handles only after the exchange commits.
+	/// @param context The plugin context.
+	/// @param transaction The exchange. Pass 1 to 64 inputs and 0 to 64 outputs. All output specs use the same structSize.
+	/// Set structSize to TransactionSize. outputs and outputItems can be null when outputCount is zero.
+	/// @param result Receives the output count. Set structSize to TransactionResultSize.
+	/// @retval Success D2R committed the exchange. transaction.outputItems contains the new handles.
+	/// @retval Conflict An input has protected socket contents, a forced Unique already appeared, or an output cannot
+	/// be placed.
+	/// @retval NotFound D2R could not find an output item code, shared-stash tab, or custom-page policy registration.
+	/// @retval Unsupported An input cannot be consumed as requested, or an output item or destination is unsupported.
+	/// @retval PolicyRejected A custom page does not allow an output item.
+	/// @retval InvalidArgument A pointer, size, handle, flag, quantity, or output spec is invalid. An input handle is
+	/// repeated, or the output buffer has too few slots.
+	/// @retval Busy The call is outside a game callback, or a custom-page policy registration is not active.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or a custom-page policy owner.
+	/// @retval OwnerMismatch Another plugin owns a handle, or an input belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not stage the exchange, read required data, or create, place, or register
+	/// an output.
+	/// @retval CallbackFault D2RLoader caught a fault or a page policy gave an invalid decision. An output write can fail
+	/// after the exchange commits.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::ExecuteTransactionFn             executeTransaction;
+	/// Gives a synchronous callback a native pointer to an existing item on the game thread.
+	///
+	/// The plugin must declare PluginFlags::NativeHooks. The pointer expires when the callback returns.
+	/// D2RLoader does not validate or publish the changes that the callback makes.
+	/// @param context The plugin context.
+	/// @param item The handle of the item to access.
+	/// @param callback The function that receives the native pointer. It must not be null.
+	/// @param userData The pointer to pass to callback. It can be null.
+	/// @retval Success The callback returned.
+	/// @retval Unsupported The plugin did not declare Native Hooks, or D2RLoader could not find its plugin record.
+	/// @retval InvalidArgument context or callback is null, or item is InvalidItemHandle.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the handle.
+	/// @retval StaleHandle The handle no longer identifies the same live server item in this session.
+	/// @retval Unavailable D2RLoader could not read the item handle.
+	/// @retval CallbackFault D2RLoader caught a fault in the callback or elsewhere during the call.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::EditNativeItemFn                 editNativeItem;
+	/// Debits, edits, or moves items in one batch while keeping their handles and native identities.
+	///
+	/// Each handle can occur once. Debit must leave a positive quantity. Edit supports durability, identified state,
+	/// and item level. Debit and Edit accept stored items and cursor items outside shared stash.
+	/// Move accepts inventory, Cube, personal stash, active normal shared-stash tabs, and the current custom page.
+	/// Check SharedStashWrite for moves that use shared stash. Tab numbers start at zero.
+	///
+	/// D2RLoader plans moves together, so items can swap cells. If a move or edit fails after changes begin, D2RLoader
+	/// tries to restore the original items and locations.
+	/// @param context The plugin context.
+	/// @param transaction The batch. Pass 1 to 4,096 operations with the same structSize for every operation.
+	/// Set structSize to ExistingItemTransactionSize.
+	/// @param result Receives the committed count and the failing operation index, if known.
+	/// Set structSize to ExistingItemTransactionResultSize. On a reported failure, the committed count is zero and
+	/// failureIndex is NoFailedOperation if no operation could be identified.
+	/// @retval Success Every operation committed. failureIndex is NoFailedOperation.
+	/// @retval Conflict An item does not fit, or the operations use incompatible grids or custom pages.
+	/// @retval Unsupported A debit would consume the whole item, or the batch uses an unsupported location or grid.
+	/// @retval NotFound A shared-stash tab or custom-page policy registration was not found.
+	/// @retval PolicyRejected The custom page does not allow the item.
+	/// @retval InvalidArgument A required pointer, size, handle, flag, operation, or value is invalid. This also covers
+	/// repeated handles.
+	/// @retval Busy The call is outside a game callback, or the custom-page registration is not active or current.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
+	/// @retval OwnerMismatch Another plugin owns a handle, or an item belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the batch, read required data, finish a change, or restore an item.
+	/// @retval CallbackFault D2RLoader caught a fault or the page policy gave an invalid decision. The result write can
+	/// fail after the batch commits.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.2.0
 	Items::ExecuteExistingItemTransactionFn executeExistingItemTransaction;
+	/// Moves part of a stored stack to an empty cursor. The source keeps its handle and saved identity.
+	///
+	/// The new stack has its own saved identity. Check ItemServiceSplitStackFieldEnd before calling this optional member.
+	/// If the final checks fail, D2RLoader removes the copy and tries to restore the source quantity.
+	/// @param context The plugin context.
+	/// @param request The player, the source item, and a quantity that leaves at least one in the source stack.
+	/// Set structSize to SplitStackRequestSize.
+	/// @param result Receives the cursor handle and remaining quantity. Set structSize to SplitStackResultSize.
+	/// @retval Success The new stack is on the cursor and the source quantity decreased.
+	/// @retval Conflict The cursor is occupied.
+	/// @retval Unsupported The item is not stored in the player's own inventory, is not a stack, is gold, or has contents
+	/// in its sockets.
+	/// @retval InvalidArgument A required pointer, size, handle, or flag is invalid, or the quantity is zero or too large.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns a handle, or the source belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player, read the stack, or create, verify, place, or register
+	/// the copy.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. The result write can fail after the split commits.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.3.0
 	Items::SplitStackFn                     splitStack;
 	// This field is optional. HasItemServiceCapability checks its size and bit.
 	uint64_t                                capabilities;
+	/// Adds one eligible prefix or suffix to a Magic or Rare item without changing its handle, saved identity, or seeds.
+	/// It can also consume all or part of a separate payment item.
+	///
+	/// Check ItemServiceAffixAugmentFieldEnd and the AffixAugment capability before calling this optional member.
+	/// Both items must be stored in the player's own inventory or on the cursor. Shared stash is not supported.
+	/// Leave the payment handle invalid and the payment quantity zero for a free operation.
+	/// Use zero limits for D2R's limits, or lower limits for a custom rule. RandomEligible requires affixId zero.
+	/// ExplicitId requires a nonzero combined affix ID and the exact side.
+	///
+	/// Check result.failure for the reason. RollbackFailed means the state may have changed and D2RLoader blocks more
+	/// affix changes until the next game session.
+	/// @param context The plugin context.
+	/// @param request The target, affix selection, limits, and optional payment. Set structSize to AffixAugmentRequestSize.
+	/// @param result Receives the applied affix and consumed quantity or the failure. Set structSize to
+	/// AffixAugmentResultSize.
+	/// @retval Success D2R applied the affix and consumed any requested payment.
+	/// @retval Conflict An affix limit was reached, no requested affix is eligible, or a whole payment item has
+	/// socket contents.
+	/// @retval Unsupported The target cannot be augmented, or the target or payment is in an unsupported location.
+	/// @retval InvalidArgument A required pointer, size, flag, handle, affix selection, ID, limit, or payment is invalid.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns a handle, or the target or payment belongs to a different player.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare, apply, verify, publish, or safely restore the change, or affix
+	/// changes are blocked for this session.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. The result write can fail after the change commits.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.3.0
 	Items::AugmentItemAffixFn               augmentItemAffix;
-	// This field is optional. Check ItemServiceDetailsFieldEnd before calling it.
+	/// Copies an item's low-quality and runeword information and the entries in its own magic stat lists.
+	/// Entries can repeat a stat ID and layer. They are not the item's final stat totals.
+	///
+	/// Pass null stats and zero capacity to read statCount first. The item can change before the next call.
+	/// Check ItemServiceDetailsFieldEnd before calling this optional member.
+	/// @param context The plugin context.
+	/// @param item The handle of the item to read.
+	/// @param details Receives the item details and statCount. Set structSize to ItemDetailsSize.
+	/// @param stats Receives the stat entries. It can be null when capacity is zero.
+	/// @param capacity The number of ItemStatValue entries that stats can hold. Zero requests only the details.
+	/// @retval Success details contains the snapshot. If capacity is nonzero, stats contains every entry.
+	/// @retval InvalidArgument context or details is null, item is invalid, details is too small, or stats is null with
+	/// nonzero capacity. If a nonzero capacity is too small, details still receives the required statCount.
+	/// @retval Busy The call did not come from the UI thread or a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the handle.
+	/// @retval StaleHandle The handle no longer identifies the same live item in this session.
+	/// @retval Unavailable D2RLoader could not read the handle, item data, stat entries, or required game tables.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while reading or writing details or writing stats.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.4.0
 	Items::GetItemDetailsFn                 getItemDetails;
-	// This field is optional. Check ItemServiceTooltipFieldEnd before calling it.
+	/// Builds a read-only tooltip snapshot for a live item of the local player or its stash.
+	/// It shows item values regardless of Ctrl or controller input.
+	///
+	/// Check ItemServiceTooltipFieldEnd before calling this optional member.
+	/// @param context The plugin context.
+	/// @param item The handle of the live item.
+	/// @param output Receives null-terminated UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The buffer size in bytes, including space for the trailing null.
+	/// @param requiredSize Receives the required byte count, including the trailing null. It can be null.
+	/// @retval Success output contains the tooltip.
+	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required byte count.
+	/// @retval OwnerMismatch Another plugin owns the handle, or the handle does not identify an item of the local player.
+	/// @retval InvalidArgument item is InvalidItemHandle.
+	/// @retval Busy The call is not on the UI thread, or the caller is also in a game callback and has no local player.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval Unavailable D2RLoader could not resolve the local player, read a handle, or build the tooltip, or the text
+	/// exceeds 16,382 bytes before the trailing null.
+	/// @retval CallbackFault D2RLoader caught a fault, for example while writing the buffer or required size.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
 	Items::GetItemTooltipFn                 getItemTooltip;
+	/// Builds a tooltip from a temporary display item. It does not create an item handle or change gameplay items,
+	/// unique-drop flags, or player inventory.
+	///
+	/// Check ItemServicePreviewTooltipFieldEnd before calling this optional member. The preview is destroyed before return.
+	/// Unspecified rolls use example values. Affix IDs are one-based within MagicPrefix or MagicSuffix. Inferior quality
+	/// is not accepted. Stat overrides set exact modifier totals in native units after the native properties are applied.
+	/// ItemPreviewShowStatRanges requests ranges for an identified preview, where available. Ctrl, controller input,
+	/// and the player's range setting do not select ranges for a preview.
+	/// @param context The plugin context.
+	/// @param spec The preview. Set structSize to ItemPreviewSpecSize. Use item levels 1 to 99, at most 6 sockets,
+	/// and at most 128 stat overrides. stats can be null when statCount is zero.
+	/// @param output Receives null-terminated UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The buffer size in bytes, including space for the trailing null.
+	/// @param requiredSize Receives the required byte count, including the trailing null. It can be null.
+	/// @retval Success output contains the preview tooltip.
+	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required byte count.
+	/// @retval NotFound The item code was not found.
+	/// @retval InvalidArgument spec is null, too small, or contains an invalid value, ID, or stat array.
+	/// @retval Busy The call is not on the UI thread, or the caller is also in a game callback and has no local player.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval StaleHandle The local player handle no longer identifies a live player in this session.
+	/// @retval Unavailable D2RLoader could not get the local player or required game tables, or could not build the preview
+	/// or its tooltip. Text longer than 16,382 bytes before the trailing null also gives this result.
+	/// @retval CallbackFault D2RLoader caught a fault while reading spec, writing the outputs, or elsewhere in the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.4.0
 	Items::GetItemPreviewTooltipFn          getItemPreviewTooltip;
-	// This field is optional. Check ItemServiceGroundPickupFieldEnd before calling it.
+	/// Picks up one ground item for a player. D2R moves it and sends the same item packets as for a click.
+	///
+	/// Check ItemServiceGroundPickupFieldEnd before calling this optional member. Get the item handle from
+	/// InventoryService::forEachGroundItem. The cursor must be empty for both placement modes.
+	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
+	/// Cursor places the item on the cursor.
+	/// @param context The plugin context.
+	/// @param request The player, item, placement, and reach. Set structSize to GroundPickupRequestSize.
+	/// Reach is in subtiles. Zero uses 4, and the maximum is 50.
+	/// @param result Receives the handle and new container. Set structSize to GroundPickupResultSize.
+	/// @retval Success D2R picked up the item. If it was absorbed, for example gold or a scroll added to a tome, the
+	/// handle is invalid and the container is Unknown. A surviving item usually keeps its handle. The handle can also
+	/// be invalid if D2RLoader could not register it.
+	/// @retval NotFound The resolved item is not on the ground nearby, is not selectable, is out of reach, or is blocked.
+	/// @retval Conflict The cursor is occupied, or D2R refused pickup, for example because the item does not fit.
+	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid.
+	/// @retval Busy The call did not come from a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the player or item handle.
+	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player, read a handle, or find the player's room.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. The result write can fail after pickup.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.4.0
 	Items::PickUpGroundItemFn               pickUpGroundItem;
 };
 

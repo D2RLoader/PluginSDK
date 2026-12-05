@@ -272,10 +272,112 @@ struct InputService {
 
 	uint32_t                       serviceSize;
 	uint32_t                       serviceVersion;
+	/// Registers a named keyboard action for the local game's Controls menu.
+	///
+	/// The action becomes active when the plugin finishes loading. Its callback runs in the normal in-game keyboard
+	/// context. A focused input box in a TextEntry plugin panel suppresses action presses.
+	///
+	/// D2RLoader copies the text and callback fields. It uses saved bindings in place of the supplied defaults.
+	/// Keep logicalId stable and unique within the plugin so the player keeps those bindings.
+	///
+	/// Use a nonempty, null-terminated logicalId. It accepts lowercase ASCII letters, digits, hyphens, underscores,
+	/// and periods.
+	/// Use null-terminated UTF-8 for displayName and category. Each can have at most 2,147,483,647 bytes before the null.
+	/// displayName must not be empty. An empty category uses Extensions. A null category is invalid.
+	///
+	/// Each default binding uses a supported key and at most one modifier. Shift, Control, and Alt cannot be the key.
+	/// Use Key::None with Modifier::None for an unbound slot.
+	/// @param context The plugin context with a nonempty plugin ID. It must not be null.
+	/// @param registration A nonnull action description. Set structSize to ActionRegistrationSize and supply a callback.
+	/// userData may be null.
+	/// @param action A writable handle pointer. D2RLoader writes InvalidHandle before it validates the registration.
+	/// @retval Success action has the new handle.
+	/// @retval Conflict An action with this logicalId is already registered for this plugin ID and is not closing.
+	/// @retval Unsupported flags is not zero.
+	/// @retval InvalidArgument A required pointer is null, the plugin ID is empty, structSize is less than
+	/// ActionRegistrationRequiredSize, or the registration text or a default binding is invalid.
+	/// @retval Busy The plugin is active. Register an action while the plugin loads.
+	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
+	/// @retval Unavailable An exception prevented D2RLoader from preparing or storing the action.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.
+	/// @side client
+	/// @thread any
+	/// @when load
+	/// @since 0.2.0
 	Input::RegisterActionFn        registerAction;
+	/// Removes an action that the plugin registered.
+	///
+	/// The call waits for callbacks for this action to finish, unless the action's callback is making the call.
+	/// @param context The plugin context. It must not be null.
+	/// @param action The handle from registerAction.
+	/// @retval Success D2RLoader removed the action.
+	/// @retval NotFound No registered action has this handle.
+	/// @retval OwnerMismatch The action is built in or belongs to a different plugin instance.
+	/// @retval InvalidArgument context is null or action is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for cleanup.
+	/// @retval Unavailable An exception prevented D2RLoader from finishing the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Input::UnregisterActionFn      unregisterAction;
+	/// Reads the current binding in one slot of an action that the plugin registered.
+	/// @param context The plugin context. It must not be null.
+	/// @param action The handle from registerAction.
+	/// @param slot Primary or Secondary.
+	/// @param binding A writable binding pointer. An unbound slot has Key::None and Modifier::None.
+	/// @retval Success binding has the current binding for the slot.
+	/// @retval NotFound No registered action has this handle.
+	/// @retval OwnerMismatch The action is built in or belongs to a different plugin instance.
+	/// @retval InvalidArgument context or binding is null, action is InvalidHandle, or slot is invalid.
+	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context, or the action is closing.
+	/// @retval Unavailable An exception prevented D2RLoader from reading the binding.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it wrote the binding.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.2.0
 	Input::GetBindingFn            getBinding;
+	/// Registers a listener for key presses and releases on the local client.
+	///
+	/// The listener becomes active when the plugin finishes loading. On the key-down path, listeners run before plugin
+	/// actions and D2R key bindings. Return Block to stop later listeners and consume the event on the listener path.
+	/// Blocking a key-up event does not stop releases for plugin actions that were already pressed. A separate key-up
+	/// path can release pressed plugin actions and call the native key-up handler without the listeners.
+	/// @param context The plugin context. It must not be null.
+	/// @param registration A nonnull listener description. Set structSize to KeyListenerRegistrationSize.
+	/// Supply a callback. userData may be null.
+	/// @param listener A writable handle pointer. D2RLoader writes InvalidKeyListenerHandle before validation.
+	/// @retval Success listener has the new handle.
+	/// @retval Unsupported flags is not zero.
+	/// @retval InvalidArgument A required pointer is null or structSize is less than KeyListenerRegistrationRequiredSize.
+	/// @retval Busy The plugin is active. Register a listener while the plugin loads.
+	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
+	/// @retval Unavailable An exception prevented D2RLoader from storing the listener.
+	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.
+	/// If the final write of the handle fails, the listener remains registered.
+	/// @side client
+	/// @thread any
+	/// @when load
+	/// @since 0.4.0
 	Input::RegisterKeyListenerFn   registerKeyListener;
+	/// Removes a key listener that the plugin registered.
+	///
+	/// The call waits for callbacks for this listener to finish, unless the listener's callback is making the call.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The handle from registerKeyListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound No registered listener has this handle.
+	/// @retval OwnerMismatch The listener belongs to a different plugin instance.
+	/// @retval InvalidArgument context is null or listener is InvalidKeyListenerHandle.
+	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for cleanup.
+	/// @retval Unavailable An exception prevented D2RLoader from finishing the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.4.0
 	Input::UnregisterKeyListenerFn unregisterKeyListener;
 };
 
