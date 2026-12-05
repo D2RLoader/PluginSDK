@@ -11,13 +11,23 @@ struct PluginContext;
 
 namespace Localization {
 
+/// Reports the result of looking up and copying localized text.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader copied the UTF-8 text and its trailing null byte to the output buffer.
 	Success         = 0,
+	/// A required argument is missing, or the key or numeric ID is outside the accepted range.
 	InvalidArgument = 1,
+	/// D2RLoader could not prepare the namespace, or the text is at least 1 MiB before its trailing null byte.
 	Unavailable     = 2,
+	/// The lookup found no active text for the requested key or ID.
 	NotFound        = 3,
+	/// The text exists, but the output buffer is missing or too small. D2RLoader does not copy partial text.
 	BufferTooSmall  = 4,
+	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive   = 5,
+	/// D2RLoader caught a fault during lookup or copying, for example from an invalid pointer.
 	CallbackFault   = 6,
 };
 

@@ -12,20 +12,38 @@ namespace ChatCommands {
 inline constexpr uint32_t MaxNameBytes  = 32;
 inline constexpr uint32_t MaxReplyBytes = 512;
 
+/// Reports the result of registering or removing a chat command or posting local chat text.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class Result : uint32_t {
+	/// D2RLoader registered or removed the command, or posted the text to local chat.
 	Success         = 0,
+	/// A required argument is missing, or a name or message fails validation.
 	InvalidArgument = 1,
+	/// D2RLoader could not store a registration, or the call has no required chat callback or local game.
 	Unavailable     = 2,
+	/// A plugin already registered the name, ignoring ASCII case.
 	Conflict        = 3,
+	/// No plugin registered the name to remove.
 	NotFound        = 4,
+	/// D2RLoader could not obtain the required access for the plugin.
 	OwnerInactive   = 5,
+	/// A different plugin owns the command to remove.
 	OwnerMismatch   = 6,
+	/// The plugin called postLocalLine from a thread other than the UI thread.
+	/// @since 0.5.0
 	Busy            = 7,
 };
 
-// Runs on the client chat thread. arguments is a borrowed UTF-8 string valid
-// until the callback returns. It starts after the whitespace that separates the
-// command and arguments. It can be empty. The rest of the text is unchanged.
+/// Handles a registered command on the local client's UI thread, during chat command dispatch.
+/// @param context The context of the plugin that registered the command.
+/// @param arguments Borrowed UTF-8 text valid only during the callback. The text starts after the whitespace that separates
+/// the command and its arguments. It can be empty. D2RLoader does not change the rest of the text.
+/// @param userData The pointer the plugin supplied at registration. It can be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.4.0
 using Callback = void(__cdecl*)(const PluginContext* context, const char* arguments, void* userData) noexcept;
 
 // Use ASCII letters, digits, '_' or '-', without the slash. The loader copies
@@ -140,7 +158,7 @@ struct ChatCommandService {
 	/// plugin.
 	/// @side client
 	/// @thread ui
-	/// @when in-game
+	/// @when any
 	/// @since 0.5.0
 	ChatCommands::PostLocalLineFn     postLocalLine;
 };

@@ -11,70 +11,118 @@ struct PluginContext;
 
 namespace Widgets {
 
+/// Identifies a widget path owned by the calling plugin. D2RLoader assigns the handle and resolves the path when a call
+/// needs the widget. The handle survives closing and reopening the panel. InvalidHandle (zero) identifies no widget path.
+///
+/// Each distinct path uses one handle. A second lookup of the same path returns the same handle until the plugin releases it.
+/// For example, a panel, a row in it, and a label in that row use three handles.
+/// A plugin can hold up to 16,384 handles at once (256 before D2RLoader 1.4.0).
+/// At the limit, findPanel and findWidget return Unavailable for a new path.
+/// Call releaseHandle when the plugin no longer needs a handle. D2RLoader releases all of its handles when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.2.0
 using WidgetHandle = uint64_t;
 
 inline constexpr WidgetHandle InvalidHandle = 0;
 
-// Widget handles are plugin-owned paths, not native pointers. D2RLoader resolves
-// the path on every call, so the same handle survives closing and reopening the
-// panel.
-// Each different path takes one handle, and a second lookup of the same path
-// returns the same handle. For example, a panel, a row in it, and a label in
-// that row take three handles. A plugin can hold 16,384 handles at one time
-// (256 before D2RLoader 1.4.0). At the limit, findPanel and findWidget
-// return Unavailable for a new path. Give a handle back with releaseHandle
-// when the plugin does not need it any more. D2RLoader releases all handles of
-// a plugin when the plugin unloads.
-
+/// Reports the outcome of a WidgetService call. D2RLoader returns one of these values.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// The operation completed successfully.
 	Success         = 0,
+	/// An argument is missing, invalid, or outside the range accepted by the call.
 	InvalidArgument = 1,
+	/// The widget type, path depth, or requested options are not supported by the call.
 	Unsupported     = 2,
+	/// D2RLoader could not obtain required data or complete the operation, for example at the handle limit.
 	Unavailable     = 3,
+	/// D2RLoader could not find an object required by the operation, such as a widget or sprite.
 	NotFound        = 4,
+	/// The call did not come from the UI thread, or the current widget state prevents it.
 	Busy            = 5,
+	/// The plugin is not active or D2RLoader could not obtain access for it.
 	OwnerInactive   = 6,
+	/// The handle belongs to a different plugin instance.
 	OwnerMismatch   = 7,
+	/// The handle no longer has a table entry, or its path does not currently resolve to a widget.
 	StaleHandle     = 8,
+	/// D2RLoader caught a fault during the call, for example while reading or writing plugin memory.
 	CallbackFault   = 9,
+	/// The text output buffer is null or too small. The required byte count includes the trailing null byte.
+	/// @since 0.3.0
 	BufferTooSmall  = 10,
 };
 
+/// Holds a rectangle in coordinates local to the widget's parent. The plugin supplies a rectangle to set bounds or fit a
+/// sprite. D2RLoader fills it when the plugin reads local widget bounds.
+/// @origin d2rloader
+/// @since 0.2.0
 struct Rect {
+	/// The horizontal position in the parent's local coordinates, before UI scaling.
 	int32_t x;
+	/// The vertical position in the parent's local coordinates, before UI scaling.
 	int32_t y;
+	/// The width before UI scaling. Use zero or greater for setWidgetRect, or 1 to 4,096 for setImageSprite.
 	int32_t width;
+	/// The height before UI scaling. Use zero or greater for setWidgetRect, or 1 to 4,096 for setImageSprite.
 	int32_t height;
 };
 
-// Screen coordinates include parent positions, anchors, and UI scaling.
+/// Holds the scaled bounds of a widget in native UI screen coordinates. D2RLoader fills this structure.
+/// The coordinates include parent positions, anchors, and UI scaling.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ScreenRect {
+	/// The horizontal position of the widget's left edge in native UI screen coordinates.
 	float x;
+	/// The vertical position of the widget's top edge in native UI screen coordinates.
 	float y;
+	/// The width after D2RLoader applies the widget's scale and the effective scale of its parent.
 	float width;
+	/// The height after D2RLoader applies the widget's scale and the effective scale of its parent.
 	float height;
 };
 
+/// Holds the widget's own visibility, enabled state, and focus state. D2RLoader fills it in getWidgetState.
+/// @origin d2rloader
+/// @since 0.4.0
 struct State {
+	/// True if the native widget's visible flag is set. This does not check whether a parent is hidden.
 	bool visible;
+	/// True if the native widget's active flag is set. This does not check whether a parent is inactive.
 	bool enabled;
+	/// True if the widget itself is the active focus target of the root UI focus manager.
 	bool focused;
 };
 
+/// Selects which native widget event message the plugin configures with setWidgetEventMessage.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class EventKind : uint32_t {
+	/// Selects the click message of a ButtonWidget or a derived widget.
 	Click           = 1,
+	/// Selects the text update message of an InputTextBoxWidget or a derived widget.
 	InputChanged    = 2,
+	/// Selects the Return key message of an InputTextBoxWidget or a derived widget.
 	InputReturn     = 3,
+	/// Selects the selection update message of a DropdownListWidget or a derived widget.
 	DropdownChanged = 4,
 };
 
-// Rect coordinates are local to the widget's parent.
-
+/// Describes a native UI message to broadcast. The plugin fills this structure and D2RLoader copies its strings during the call.
+/// @origin d2rloader
+/// @since 0.2.0
 struct UiAction {
+	/// The size of this structure in bytes. Set it to UiActionSize.
 	uint32_t    structSize;
+	/// Message options. Set this field to zero.
 	uint32_t    flags;
+	/// The message target. Supply a null-terminated name of 1 to 127 bytes.
 	const char* target;
+	/// The command for the target. Supply a null-terminated name of 1 to 127 bytes.
 	const char* command;
+	/// The optional text argument. Use null for no argument, or a null-terminated string of 0 to 4,095 bytes.
 	const char* text;
 };
 

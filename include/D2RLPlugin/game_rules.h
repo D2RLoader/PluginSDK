@@ -13,15 +13,27 @@ struct PluginContext;
 
 namespace GameRules {
 
+/// Reports the outcome of a GameRuleService call.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader completed the operation. A successful skill allocation query may still report that allocation is not allowed.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// D2RLoader does not support an option such as nonzero town rule flags.
 	Unsupported     = 2,
+	/// The required game or plugin state is unavailable, or D2RLoader encountered an internal error.
 	Unavailable     = 3,
+	/// No requested skill record or town rule registration exists.
 	NotFound        = 4,
+	/// The call came from a thread that cannot perform the operation.
 	Busy            = 5,
+	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive   = 6,
+	/// A handle no longer identifies an object in this context, or it belongs to a different plugin or load generation.
 	StaleHandle     = 7,
+	/// D2RLoader caught a fault during the call, for example while reading a rule or writing an output.
 	CallbackFault   = 8,
 };
 
@@ -35,42 +47,68 @@ using CanAllocateSkillFn        = Result(__cdecl*)(const PluginContext* context,
 // canAllocateSkill needs the game-thread callback and only checks the result; it
 // never spends a point.
 
+/// Identifies a town rule that D2RLoader registered for a plugin. Zero identifies no rule.
+/// @origin d2rloader
+/// @since 0.5.0
 using TownRuleHandle = uint64_t;
 
-// The game chooses the town where a player arrives in one act: after a
-// restart, through a town portal, a Portal Shrine, or a preset blue portal.
-// act is zero-based. defaultTown is the town that the game uses without
-// rules. town starts as the result of the rule before this one, or as
-// defaultTown for the first rule. Set town to a stock town or a registered
-// town of the same act. Another value gives defaultTown, and D2RLoader logs
-// one warning for the rule. player is InvalidPlayerHandle for a preset blue
-// portal. sourceLevelId is the level where the player is, or the level of the
-// portal object for a preset blue portal. game is the D2R Game object, valid
-// only until the callback returns.
+/// Describes a town choice that D2RLoader gives to a rule callback for one act.
+///
+/// The choice applies to a restart, a town portal, a Portal Shrine, or a preset blue portal.
+/// The event and game pointer are valid only during the callback. D2RLoader uses only changes to town.
+/// @origin d2rloader
+/// @since 0.5.0
 struct TownRuleEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to TownRuleEventSize.
 	uint32_t     structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t     flags;
+	/// The game Game object for the arrival. This pointer is valid only during the callback.
 	void*        game;
+	/// The arrival player's handle for this plugin. It is InvalidPlayerHandle for a preset blue portal
+	/// or when D2RLoader cannot supply a handle.
 	PlayerHandle player;
+	/// The Levels.txt ID of the player's current level, or of the portal object's level for a preset blue portal.
 	uint32_t     sourceLevelId;
+	/// The game's index of the act whose town is being chosen, from 0 to 4.
 	uint32_t     act;
+	/// The town level ID from ActInfo.txt that the game uses for this act without plugin rules.
 	uint32_t     defaultTown;
+	/// The current destination level ID. The first rule receives defaultTown. Later rules receive the last result.
+	/// Use defaultTown or a stock or registered town with a Levels.txt row for this act.
+	/// An invalid choice resets the destination to defaultTown. D2RLoader logs at most one warning per registered rule.
 	uint32_t     town;
 };
 
-// Rules run inline on the game server thread, highest priority first, then in
-// registration order. The rules run one time for each arrival. Later questions
-// about the town of the same act during that arrival get the same town. A rule
-// that faults changes nothing. Do not start game actions from the callback.
+/// Lets a plugin choose the destination town during arrival processing on the game server thread.
+///
+/// D2RLoader runs the rules once per act during an arrival and reuses the choice for that act.
+/// Higher priorities run first. Rules with the same priority run in registration order.
+/// D2RLoader ignores edits from a callback that faults. Do not start game actions here.
+/// @param context The context of the plugin that registered the rule.
+/// @param event The town choice. Set its town field to change the destination. It is valid only during this call.
+/// @param userData The pointer supplied with the rule. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.5.0
 using TownRuleCallback = void(__cdecl*)(const PluginContext* context, TownRuleEvent* event, void* userData) noexcept;
 
-// Set flags and reserved to zero.
+/// Defines a rule that can change the destination town. The plugin fills this structure before registerTownRule.
+/// @origin d2rloader
+/// @since 0.5.0
 struct TownRule {
+	/// The size of this structure in bytes. Set it to TownRuleSize.
 	uint32_t         structSize;
+	/// Rule flags. Set this field to zero.
 	uint32_t         flags;
+	/// The callback order. Higher values run first. Equal values run in registration order.
 	int32_t          priority;
+	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
+	/// The plugin function that can choose the destination town. This pointer cannot be null.
 	TownRuleCallback callback;
+	/// The optional pointer that D2RLoader passes to callback unchanged.
 	void*            userData;
 };
 

@@ -13,35 +13,68 @@ struct PluginContext;
 
 namespace ItemInteractions {
 
+/// Identifies a listener that D2RLoader registered for a plugin. Pass it to unregisterListener to remove the listener.
+///
+/// InvalidHandle does not identify a listener.
+/// @origin d2rloader
+/// @since 0.2.0
 using ListenerHandle = uint64_t;
 
 inline constexpr ListenerHandle InvalidHandle = 0;
 
+/// Reports the outcome of registering or removing a listener.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader registered or removed the listener.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// The listener has nonzero flags or reserved fields, or requests an unsupported container.
 	Unsupported     = 2,
+	/// D2RLoader caught an exception while creating or storing the listener.
 	Unavailable     = 3,
+	/// No listener has the given handle.
 	NotFound        = 4,
+	/// A busy result. The listener service does not currently return this value.
 	Busy            = 5,
+	/// D2RLoader could not obtain access for the plugin in its current phase.
 	OwnerInactive   = 6,
+	/// The listener belongs to a different plugin.
 	OwnerMismatch   = 7,
+	/// D2RLoader caught a fault during registration, for example while reading the listener or writing the handle.
 	CallbackFault   = 8,
 };
 
+/// Identifies the item action that D2RLoader sends to a listener.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Action : uint32_t {
+	/// The player activated an existing item through a supported control.
 	Activate = 1,
 };
 
+/// Describes the input method that D2RLoader reads from the root UI panel.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class InputSource : uint32_t {
+	/// The root UI panel is not available.
 	Unknown       = 0,
+	/// The root UI panel does not report controller input.
 	KeyboardMouse = 1,
+	/// The root UI panel reports controller input.
 	Controller    = 2,
 };
 
+/// Gives the game bits for the modifier keys reported with an item activation.
+/// @origin game
+/// @since 0.2.0
 enum class Modifier : uint32_t {
+	/// The Shift key is down.
 	Shift   = 1U << 0U,
+	/// The Control key is down.
 	Control = 1U << 1U,
+	/// The Alt key is down.
 	Alt     = 1U << 2U,
 };
 
@@ -57,44 +90,89 @@ inline constexpr uint32_t DefaultContainerMask   = Items::ContainerBit(Items::It
                                                  | Items::ContainerBit(Items::ItemContainer::PersonalStash) | Items::ContainerBit(Items::ItemContainer::CustomPage);
 inline constexpr uint32_t SupportedContainerMask = DefaultContainerMask | Items::ContainerBit(Items::ItemContainer::SharedStash) | Items::ContainerBit(Items::ItemContainer::Belt);
 
+/// Tells D2RLoader what to do after the plugin handles an item activation.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Decision : uint32_t {
+	/// Let later matching listeners run. Normal handling proceeds if none consume the event.
 	Continue = 0,
+	/// Stop later listeners and skip normal handling of this activation.
 	Consume  = 1,
 };
 
-// Runs on the UI thread before D2R handles an existing item activated through a
-// proven inventory-grid widget. The handles belong to this listener's plugin.
-// Consuming the event stops lower-priority listeners and the normal action.
-// V1 covers inventory, Cube, personal stash, custom-page, shared-stash, and belt
-// controls. SharedStash and Belt events are sent only to listeners that request
-// them. Vendor, trade, corpse, ground, equipment, and cursor interactions are
-// not emitted.
+/// Describes an existing item activation. D2RLoader fills this structure before normal handling of the activation.
+///
+/// Events cover supported inventory, Cube, personal stash, custom page, shared stash, and belt controls.
+/// D2RLoader sends shared stash and belt events only to listeners that request them.
+/// Vendor, trade, corpse, ground, equipment, and cursor interactions do not produce these events.
+///
+/// The event pointer is valid only during the callback. The player and item handles belong to the receiving plugin.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemInteractionEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to ItemInteractionEventSize.
 	uint32_t             structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t             flags;
+	/// The handle of the player who activated the item. For shared stash, this is the local player.
 	PlayerHandle         player;
+	/// The handle of the existing item that the player activated.
 	ItemHandle           item;
+	/// The action that produced this event. D2RLoader currently sets it to Activate.
 	Action               action;
+	/// The input method reported by the root UI panel at dispatch.
 	InputSource          inputSource;
+	/// The game key state masked to the Shift, Control, and Alt bits. Zero means none of these keys is down.
 	uint32_t             modifiers;
+	/// The SDK container in which the item was activated.
 	Items::ItemContainer container;
+	/// The game's inventory page number for the item. For a belt event, D2RLoader sets it to the game's Belt page (5).
 	int32_t              inventoryPage;
+	/// The activated column in the inventory grid. For a belt event, this is the slot number modulo four.
 	int32_t              cellX;
+	/// The activated row in the inventory grid. For a belt event, this is the slot number divided by four, rounded down.
 	int32_t              cellY;
 };
 
+/// Receives an item activation on the UI thread before normal handling.
+///
+/// D2RLoader calls listeners in descending priority order, with ties in registration order.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The activation event. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied in ItemInteractionListener. It may be null.
+/// @retval Continue D2RLoader tries later matching listeners and allows normal handling if none consume the event.
+/// @retval Consume D2RLoader skips later listeners and normal handling of the activation.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.2.0
 using ItemInteractionCallback = Decision(__cdecl*)(const PluginContext* context, const ItemInteractionEvent* event, void* userData) noexcept;
 
+/// Holds the settings that a plugin supplies to registerListener.
+///
+/// D2RLoader copies the settings during registration. A listener registered during loading starts when the plugin is active.
+/// D2RLoader removes the listener when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemInteractionListener {
+	/// The size of this structure in bytes. Set it to ItemInteractionListenerSize. The minimum is 32 bytes.
 	uint32_t                structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t                flags;
+	/// The order for this listener. Higher numbers run first. Equal priorities run in registration order.
 	int32_t                 priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t                reserved;
+	/// The function to call for matching item activations. It must not be null.
 	ItemInteractionCallback callback;
+	/// The pointer D2RLoader passes unchanged to the callback. It may be null.
 	void*                   userData;
-	// Zero keeps DefaultContainerMask. Before adding SharedStash or Belt, check
-	// that the service contains supportedContainerMask and that it reports the bit.
+	/// The containers to receive, as bits from Items::ContainerBit. Zero or omission selects DefaultContainerMask.
+	/// Before requesting SharedStash or Belt, check that the service has supportedContainerMask and reports the bit.
+	/// @since 0.3.0
 	uint32_t                containerMask;
+	/// Reserved for future use. Set this field to zero.
+	/// @since 0.3.0
 	uint32_t                reserved2;
 };
 

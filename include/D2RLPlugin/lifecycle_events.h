@@ -12,179 +12,316 @@ struct PluginContext;
 
 namespace Lifecycle {
 
+/// Identifies a listener that D2RLoader registered for the plugin. Use it with the matching unregister function.
+/// InvalidHandle does not identify a listener.
+/// @origin d2rloader
+/// @since 0.2.0
 using ListenerHandle = uint64_t;
 
 inline constexpr ListenerHandle InvalidHandle = 0;
 
+/// Reports the outcome of registering or removing a lifecycle listener.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader registered the listener and wrote its handle, or removed the listener.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// The listener requests an unsupported event kind or has nonzero flags or reserved fields.
 	Unsupported     = 2,
+	/// An internal exception prevented the operation.
 	Unavailable     = 3,
+	/// An operation conflict. The listener functions do not currently return this value.
 	Conflict        = 4,
+	/// No registration of the requested listener type matches the handle.
 	NotFound        = 5,
+	/// The plugin is already active. Register listeners during D2RLoaderLoadPlugin.
 	Busy            = 6,
+	/// D2RLoader could not obtain access to the plugin for this operation.
 	OwnerInactive   = 7,
+	/// The listener belongs to a different plugin.
 	OwnerMismatch   = 8,
+	/// A handle that is no longer valid. The listener functions do not currently return this value.
 	StaleHandle     = 9,
+	/// A structured exception occurred during the call, for example while reading a listener or writing its handle.
 	CallbackFault   = 10,
 };
 
+/// Selects one of the local gameplay events that D2RLoader observes on the client.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class GameplayEventKind : uint32_t {
+	/// D2RLoader observed a new client game session. The event does not include a player ID.
 	GameJoined         = 1,
+	/// The previous client game session ended. The event describes the session that ended.
 	GameLeft           = 2,
+	/// D2RLoader found the local player unit. D2RLoader reports the initial act after this event.
 	LocalPlayerReady   = 3,
+	/// Reports the initial act or a change in the local player's act.
 	ActChanged         = 4,
+	/// Reports the first known area or a change in the local player's area. The first event waits until the area is known.
 	LevelChanged       = 5,
+	/// The local player changed from Death or Dead to another animation mode.
 	PlayerResurrected  = 6,
+	/// The local player's character level changed. The first known character level does not send an event.
 	PlayerLevelChanged = 7,
+	/// A quest's PrimaryGoalDone flag changed from zero to one.
+	/// D2RLoader records existing completions when the local player becomes ready or the quest data first becomes available.
 	QuestCompleted     = 8,
+	/// Reports the initial town status or a change in town status. It follows the LevelChanged that caused it.
+	/// Later area changes with the same town status do not send this event.
+	/// @since 0.4.0
 	TownChanged        = 9,
 };
 
-// Values match D2R's native unit types. Invalid marks an identity that is not
-// available, such as a death with no direct killer.
+/// Identifies the kind of unit in a unit identity. The unit values match D2R's native unit types.
+/// @origin game
+/// @since 0.3.0
 enum class UnitType : uint32_t {
+	/// A player character unit.
 	Player  = 0,
+	/// A monster unit.
 	Monster = 1,
+	/// A game object unit.
 	Object  = 2,
+	/// A missile unit, for example a projectile that directly caused a death.
 	Missile = 3,
+	/// An item unit.
 	Item    = 4,
+	/// A map tile unit.
 	Tile    = 5,
+	/// D2R's deleted unit type.
 	Deleted = 6,
+	/// D2RLoader uses this value when no unit identity is available, for example when a death has no direct killer.
 	Invalid = 0xFFFFFFFFU,
 };
 
 inline constexpr uint32_t InvalidUnitId = 0xFFFFFFFFU;
 
+/// Holds a copy of a unit's identity. D2RLoader fills it from the game unit without exposing a pointer to that unit.
+/// @origin d2rloader
+/// @since 0.3.0
 struct UnitIdentity {
+	/// The native unit type, or UnitType::Invalid if no unit is available.
 	UnitType type;
+	/// The native unit ID, or InvalidUnitId if no unit is available.
 	uint32_t id;
+	/// The native class ID for this unit type, or InvalidUnitId if no unit is available.
 	uint32_t classId;
+	/// Reserved for future use. D2RLoader sets this field to zero.
 	uint32_t reserved;
 };
 
-// revision starts at 1 and changes after every completed data-table load. The
-// event pointer is valid only until the listener returns.
+/// Reports a completed data-table load. D2RLoader fills this structure for the listener.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.2.0
 struct DataTablesLoadedEvent {
+	/// The size in bytes. D2RLoader sets it to DataTablesLoadedEventSize.
 	uint32_t structSize;
+	/// Load event flags. D2RLoader sets this field to zero.
 	uint32_t flags;
+	/// The load revision. It starts at 1 and increases after each completed data-table load.
 	uint64_t revision;
 };
 
+/// Receives notice that D2RLoader finished loading and processing the data tables.
+///
+/// D2RLoader calls the listener inline on the thread that loads the tables, including during startup.
+/// That thread owns the loaded tables.
+/// @param context The context of the plugin that registered the data-table listener.
+/// @param event The completed load and its revision. The event pointer is valid only during the call.
+/// @param userData The pointer supplied in DataTablesLoadedListener. It may be null.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.2.0
 using DataTablesLoadedCallback = void(__cdecl*)(const PluginContext* context, const DataTablesLoadedEvent* event, void* userData) noexcept;
 
-// Register during D2RLoaderLoadPlugin. Listeners run synchronously on the game
-// thread in registration order, after stock tables, plugin tables, and loader
-// post-processing finish. Keep the callback short. A plugin may register more
-// than one listener, and D2RLoader removes them all on unload.
+/// Describes a listener for completed data-table loads. The plugin fills it and registers it during D2RLoaderLoadPlugin.
+///
+/// D2RLoader calls listeners in registration order on the thread that loads the tables. It calls them inline after it
+/// loads stock and plugin tables and finishes processing those tables. Keep each callback short.
+/// A plugin can register more than one listener. D2RLoader removes them all when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.2.0
 struct DataTablesLoadedListener {
+	/// The size in bytes. Set it to DataTablesLoadedListenerSize. It must be at least DataTablesLoadedListenerRequiredSize.
 	uint32_t                 structSize;
+	/// Listener flags. Set this field to zero for a data-table notification.
 	uint32_t                 flags;
+	/// The function to call after a completed data-table load. It cannot be null.
 	DataTablesLoadedCallback callback;
+	/// The plugin pointer to pass to the data-table callback. It may be null.
 	void*                    userData;
 };
 
+/// Holds one local gameplay notification. D2RLoader fills this structure for the listener.
+///
+/// The event pointer is valid only until the listener returns. See kind for the meaning of its values.
+/// @origin d2rloader
+/// @since 0.2.0
 struct GameplayEvent {
+	/// The size in bytes. D2RLoader sets it to GameplayEventSize.
 	uint32_t          structSize;
+	/// Gameplay event flags. D2RLoader sets this field to zero.
 	uint32_t          flags;
+	/// The kind of event that occurred. It also determines which fields have a value for that event.
 	GameplayEventKind kind;
+	/// The native local player unit ID. GameLeft gives the last observed player ID, if available.
+	/// GameJoined, or GameLeft without an available player ID, uses InvalidUnitId.
 	uint32_t          playerId;
+	/// Identifies the session described by the event. GameLeft carries the generation of the old session.
+	/// A new generation makes player and item handles from the old session invalid.
 	uint64_t          sessionGeneration;
+	/// The prior zero-based act number, area level ID, character level, or town status, according to kind.
+	/// The first ActChanged, LevelChanged, and TownChanged for the player use -1. Other kinds that do not use it give zero.
 	int32_t           previousValue;
+	/// The new zero-based act number for ActChanged, native area level ID for LevelChanged, or level for PlayerLevelChanged.
+	/// TownChanged uses 1 for a town and 0 outside. Stock town level IDs are 1, 40, 75, 103, and 109.
+	/// D2RLoader also recognizes registered towns. Kinds that do not use this field give zero.
 	int32_t           currentValue;
+	/// For QuestCompleted, the quest difficulty: 0 for Normal, 1 for Nightmare, or 2 for Hell. Other kinds give zero.
 	uint32_t          difficulty;
+	/// The zero-based quest state row for QuestCompleted. Other kinds give zero.
 	uint32_t          questRecordId;
 };
 
-// Gameplay listeners run on the UI thread in registration order. ActChanged
-// uses the zero-based act number in previousValue/currentValue. LevelChanged
-// uses level ids. PlayerLevelChanged uses character levels. QuestCompleted is
-// emitted when PrimaryGoalDone changes from zero to one; difficulty is 0 for
-// Normal, 1 for Nightmare, or 2 for Hell, and questRecordId is the zero-based
-// quest state row. Existing completions are baselined when the player becomes
-// ready. Initial ActChanged/LevelChanged events use -1 as previousValue.
-// TownChanged comes after the LevelChanged event that caused it. Its
-// currentValue is 1 in an act town (level ids 1, 40, 75, 103, 109) and 0
-// outside. The first TownChanged after LocalPlayerReady uses -1 as
-// previousValue. A level change that does not enter or leave a town sends no
-// TownChanged. A loader without this kind returns Unsupported when the
-// listener registers. Fields not used by an event are zero. A new
-// sessionGeneration also invalidates player and item handles from the old game.
 
+/// Receives a gameplay event of the kind the plugin registered. D2RLoader calls listeners in registration order.
+/// @param context The context of the plugin that registered the gameplay listener.
+/// @param event The gameplay event. It is valid only during the call.
+/// @param userData The pointer supplied in GameplayEventListener. It may be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.2.0
 using GameplayEventCallback = void(__cdecl*)(const PluginContext* context, const GameplayEvent* event, void* userData) noexcept;
 
+/// Describes one gameplay listener. Register one structure per event kind during D2RLoaderLoadPlugin.
+/// D2RLoader removes the listeners when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.2.0
 struct GameplayEventListener {
+	/// The size in bytes. Set it to GameplayEventListenerSize. It must be at least GameplayEventListenerRequiredSize.
 	uint32_t              structSize;
+	/// Gameplay listener flags. Registration rejects nonzero values.
 	uint32_t              flags;
+	/// The event kind to receive. Registration returns Unsupported for an unknown kind, such as TownChanged on older versions.
 	GameplayEventKind     kind;
+	/// Reserved for future use. Registration requires zero.
 	uint32_t              reserved;
+	/// The function to call for the selected gameplay event. It cannot be null.
 	GameplayEventCallback callback;
+	/// The plugin pointer to pass with each matching gameplay event. It may be null.
 	void*                 userData;
 };
 
-// Register one listener for each wanted event during D2RLoaderLoadPlugin.
-// D2RLoader removes them on plugin unload.
 
+/// Holds a snapshot of the monster death. D2RLoader fills it before processing the drop and delivers it after the drop.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.3.0
 struct MonsterDeathEvent {
+	/// The size in bytes. D2RLoader sets it to MonsterDeathEventSize.
 	uint32_t     structSize;
+	/// Death event flags. D2RLoader sets this field to zero.
 	uint32_t     flags;
+	/// The native ID of the game in which the monster died.
 	uint32_t     gameId;
+	/// The native difficulty of that game: 0 for Normal, 1 for Nightmare, or 2 for Hell.
 	uint32_t     difficulty;
+	/// The native area level ID of the monster, or -1 if no level is available.
 	int32_t      levelId;
+	/// Reserved for future use. D2RLoader sets this field to zero.
 	uint32_t     reserved;
+	/// The identity of the dead monster. Its type is always UnitType::Monster.
 	UnitIdentity monster;
+	/// The identity of D2R's direct killer. It can be a player, monster, missile, or another unit type.
+	/// If no killer is available, its type is UnitType::Invalid and its unit and class IDs are InvalidUnitId.
 	UnitIdentity killer;
 };
 
+/// Observes a monster death after D2R processes the normal drop.
+/// D2RLoader calls the listener inline on the authoritative server thread. Use it only to observe the death.
+/// Return quickly.
+/// @param context The context of the plugin that registered the monster-death listener.
+/// @param event The death event. It is valid only during the call.
+/// @param userData The pointer supplied in MonsterDeathListener. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.3.0
 using MonsterDeathCallback = void(__cdecl*)(const PluginContext* context, const MonsterDeathEvent* event, void* userData) noexcept;
 
+/// Describes a monster-death listener. The plugin fills it and registers it during D2RLoaderLoadPlugin.
+/// D2RLoader removes the listener when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.3.0
 struct MonsterDeathListener {
+	/// The size in bytes. Set it to MonsterDeathListenerSize. It must be at least MonsterDeathListenerRequiredSize.
 	uint32_t             structSize;
+	/// Monster-death listener flags. Set this field to zero before registration.
 	uint32_t             flags;
+	/// The function to call after D2R processes a monster's normal drop. It cannot be null.
 	MonsterDeathCallback callback;
+	/// The plugin pointer to pass with each monster-death event. It may be null.
 	void*                userData;
 };
 
-// Monster-death listeners run synchronously on the authoritative server thread
-// after D2R processes the normal drop. They are observation-only and should
-// return quickly. monster is always the dead monster. killer is D2R's direct
-// killer and may be a player, monster, missile, or another unit type. Its type
-// is Invalid and its ids are InvalidUnitId when no killer is available. levelId
-// is -1 when the monster has no level. Event pointers are valid only until the
-// listener returns.
 
+/// Reports the creation of a new character. D2RLoader fills this structure for the listener.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.4.0
 struct CharacterCreatedEvent {
+	/// The size in bytes. D2RLoader sets it to CharacterCreatedEventSize.
 	uint32_t     structSize;
+	/// Character creation event flags. D2RLoader sets this field to zero.
 	uint32_t     flags;
+	/// The new character's handle for the receiving plugin. Use it with ItemService during the callback.
 	PlayerHandle player;
+	/// The native unit ID of the new character.
 	uint32_t     playerId;
+	/// The new character's zero-based PlayerClass row.
 	uint32_t     classId;
+	/// The new character's level. D2RLoader reports at least 1.
 	uint32_t     level;
+	/// Reserved for future use. D2RLoader sets this field to zero.
 	uint32_t     reserved;
 };
 
+/// Receives a new character during server setup. D2RLoader does not send this event for a loaded character.
+///
+/// D2RLoader calls the listener inline after D2R gives the charstats.txt start items and before the first save.
+/// ItemService changes and InventoryService quantity and durability changes reach the client when the character joins,
+/// together with the charstats.txt start items. The character has no room yet. Creating an item with a Ground
+/// destination returns Unavailable.
+/// @param context The context of the plugin that registered the character-created listener.
+/// @param event The new character and its player handle for this plugin. The event pointer is valid only during the call.
+/// @param userData The pointer supplied in CharacterCreatedListener. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using CharacterCreatedCallback = void(__cdecl*)(const PluginContext* context, const CharacterCreatedEvent* event, void* userData) noexcept;
 
+/// Describes a listener for new characters. The plugin fills it and registers it during D2RLoaderLoadPlugin.
+/// D2RLoader removes the listener when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.4.0
 struct CharacterCreatedListener {
+	/// The size in bytes. Set it to CharacterCreatedListenerSize. It must be at least CharacterCreatedListenerRequiredSize.
 	uint32_t                 structSize;
+	/// Character-created listener flags. Use zero for registration.
 	uint32_t                 flags;
+	/// The function to call during new character setup. It cannot be null.
 	CharacterCreatedCallback callback;
+	/// The plugin pointer to pass to the new character callback. It may be null.
 	void*                    userData;
 };
 
-// Character-created listeners run synchronously on the authoritative game
-// thread when D2R sets up a new character. They run after D2R gives the
-// charstats.txt start items and before the character's first save. A loaded
-// character does not send this event. player belongs to the receiving plugin,
-// and ItemService calls with it work during the callback. When ItemService
-// calls or the InventoryService quantity and durability setters in the
-// callback create or change items of this player, the client gets those items
-// when the character joins, together with the charstats.txt start items, not
-// at the call. The character has no room yet, so a create with a Ground
-// destination returns Unavailable. classId is the
-// zero-based PlayerClass row. level is the character level, at least 1. The
-// event pointer is valid only until the listener returns.
 
 inline constexpr uint32_t DataTablesLoadedEventSize            = static_cast<uint32_t>(sizeof(DataTablesLoadedEvent));
 inline constexpr uint32_t DataTablesLoadedEventRequiredSize    = static_cast<uint32_t>(offsetof(DataTablesLoadedEvent, revision) + sizeof(uint64_t));

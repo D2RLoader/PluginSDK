@@ -13,72 +13,134 @@ struct PluginContext;
 
 namespace Diagnostics {
 
+/// Reports the result of a DiagnosticsService operation.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader wrote the comparison status or completed the enumeration. The enumeration can have no entries.
 	Success         = 0,
+	/// A required argument is missing or a query, output size, or array capacity failed validation.
 	InvalidArgument = 1,
+	/// D2RLoader could not read the live bytes or prepare the comparison or enumeration result.
 	Unavailable     = 2,
+	/// D2RLoader could not obtain access to a loading or active plugin.
 	OwnerInactive   = 3,
+	/// D2RLoader caught a fault during the call, for example while reading expected bytes or writing output.
 	CallbackFault   = 4,
+	/// The output array cannot hold all entries, or a count-only call found entries.
+	/// D2RLoader writes the required count but no entries.
+	/// @since 0.3.0
 	BufferTooSmall  = 5,
 };
 
+/// Describes how a byte range relates to the expected bytes and to D2RLoader's records of plugin changes.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ModificationState : uint32_t {
+	/// All compared live bytes match the expected bytes.
 	Unchanged = 0,
+	/// In a comparison, a recorded plugin patch or hook overlaps the range. In the tracked list, the range is a record.
 	Tracked   = 1,
+	/// Live bytes differ from the expected bytes and no recorded plugin patch or hook overlaps the range.
 	Untracked = 2,
 };
 
+/// Identifies the kind of plugin change that D2RLoader records for a range.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ModificationKind : uint32_t {
+	/// D2RLoader reports no recorded change kind for the range.
 	Unknown    = 0,
+	/// The recorded change is a patch to live bytes.
 	BytePatch  = 1,
+	/// The recorded change is an inline hook.
 	InlineHook = 2,
+	/// Both a recorded byte patch and a recorded inline hook overlap a changed range in HookStatus.
 	Multiple   = 3,
 };
 
+/// Reports whether the address that a recorded inline hook uses to call the original code is in executable memory.
+///
+/// This check does not call the address or prove that a call to it is safe.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class CallThroughState : uint32_t {
+	/// There is no recorded inline hook to check, such as for a byte patch or an untracked change.
 	Unknown = 0,
+	/// The recorded inline hook has no call-through address or its address fails the executable-memory check.
 	No      = 1,
+	/// The recorded inline hook has a call-through address that passes the executable-memory check.
 	Yes     = 2,
 };
 
+/// Selects the game bytes to compare. The calling plugin supplies the address and the expected bytes.
+/// @origin d2rloader
+/// @since 0.2.0
 struct HookQuery {
+	/// The size of this structure in bytes. Set it to HookQuerySize.
 	uint32_t    structSize;
+	/// Query flags. Set this field to zero.
 	uint32_t    flags;
+	/// The address of the first byte to compare, as a byte offset from the game module base.
 	uint64_t    rva;
+	/// The expected bytes for the whole range. Supply a non-null pointer to expectedSize readable bytes.
 	const void* expected;
+	/// The number of bytes to compare. Supply 1 to 65,536 bytes.
 	uint32_t    expectedSize;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t    reserved;
 };
 
-// QueryHookStatus compares expectedSize live bytes at rva with expected. A
-// changed range is Tracked when it overlaps a D2RLoader-managed plugin patch or
-// inline hook. Untracked means the bytes changed without a known owner.
+/// Holds the comparison result for a whole HookQuery range. D2RLoader fills it after the plugin sets structSize.
+///
+/// queryHookStatus compares expectedSize live bytes at the query's rva with expected. If any byte differs, the range
+/// is Tracked when a recorded plugin patch or inline hook overlaps any part of it. Otherwise it is Untracked.
+/// @origin d2rloader
+/// @since 0.2.0
 struct HookStatus {
+	/// The size of this structure in bytes. Set it to HookStatusSize before calling queryHookStatus.
 	uint32_t          structSize;
+	/// Status flags. D2RLoader sets this field to zero.
 	uint32_t          flags;
+	/// The comparison state for the whole query, including bytes with no differences.
 	ModificationState state;
+	/// The kinds of recorded changes that overlap a changed range. It is Unknown for Unchanged or Untracked ranges.
 	ModificationKind  kind;
+	/// The starting byte offset from the game module base, copied from the query.
 	uint64_t          rva;
+	/// The number of bytes compared, copied from expectedSize in the query.
 	uint32_t          size;
+	/// For a tracked range, the number of distinct plugin IDs with a recorded change that overlaps the query.
+	/// It is zero for an unchanged or untracked range.
 	uint32_t          ownerCount;
+	/// The null-terminated plugin ID if ownerCount is one. Otherwise this is an empty string.
 	char              ownerPluginId[64];
 };
 
-// ownerPluginId is filled only when one plugin owns the tracked range.
-// ownerCount still reports how many distinct plugin owners overlap it.
 
-// Each tracked entry describes one known patch or hook inside a changed range.
-// Untracked entries cover changed bytes with no known owner. callThrough is Yes
-// only when D2RLoader can prove that an inline hook has an executable pointer
-// for calling the original code.
+/// Describes one entry that D2RLoader writes when it lists changed ranges or tracked modifications.
+///
+/// In a comparison, a tracked entry covers the changed bytes that overlap one recorded patch or hook. An untracked
+/// entry covers changed bytes with no recorded owner. In the tracked list, each entry covers a whole recorded change.
+/// @origin d2rloader
+/// @since 0.3.0
 struct ModificationRange {
+	/// The size of this structure in bytes. D2RLoader sets it to ModificationRangeSize.
 	uint32_t          structSize;
+	/// Flags for this range. D2RLoader sets this field to zero.
 	uint32_t          flags;
+	/// The first byte of the entry, as a byte offset from the game module base.
 	uint64_t          rva;
+	/// The number of bytes that this entry covers.
 	uint32_t          size;
+	/// Whether this entry covers a recorded plugin change or changed bytes with no record.
 	ModificationState state;
+	/// BytePatch or InlineHook for a tracked entry, or Unknown for an untracked entry.
 	ModificationKind  kind;
+	/// For an inline hook, whether its recorded address for calling the original code is in executable memory.
+	/// It is Unknown for byte patches and untracked entries.
 	CallThroughState  callThrough;
+	/// The null-terminated plugin ID for a tracked change, or an empty string for an untracked entry.
 	char              ownerPluginId[64];
 };
 
@@ -258,6 +320,9 @@ inline auto CheckExpectedBytesOrCallThrough(const PluginContext* ctx, uint64_t r
 		return false;
 	}
 
+	/// The fixed-size array that CheckExpectedBytesOrCallThrough uses to receive up to CallThroughCheckCapacity entries.
+	/// @origin d2rloader
+	/// @since 0.5.0
 	using Ranges = std::array<Diagnostics::ModificationRange, Diagnostics::CallThroughCheckCapacity>;
 	const Diagnostics::HookQuery query {
 		.structSize   = Diagnostics::HookQuerySize,

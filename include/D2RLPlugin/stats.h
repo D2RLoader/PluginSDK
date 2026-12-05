@@ -12,6 +12,9 @@ struct PluginContext;
 
 namespace Stats {
 
+/// Identifies a stat rule that D2RLoader registered for a plugin. InvalidHandle identifies no rule.
+/// @origin d2rloader
+/// @since 0.4.0
 using RuleHandle = uint64_t;
 
 inline constexpr RuleHandle InvalidHandle = 0;
@@ -20,26 +23,39 @@ inline constexpr RuleHandle InvalidHandle = 0;
 inline constexpr uint32_t MaxStatId       = 32'767;
 inline constexpr uint32_t MaxDependencies = 8;
 
+/// Reports the outcome of a StatService call.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class Result : uint32_t {
+	/// D2RLoader completed the requested operation.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// D2RLoader does not support the option or cannot apply the operation to this unit or value.
 	Unsupported     = 2,
+	/// The current thread or callback cannot perform the operation, or D2RLoader encountered an internal error.
 	Unavailable     = 3,
+	/// No registered stat rule matches the handle.
 	NotFound        = 4,
+	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive   = 5,
+	/// The registered rule belongs to a different plugin context or load generation.
 	OwnerMismatch   = 6,
+	/// D2RLoader caught a fault during the call, for example while accessing plugin memory.
 	CallbackFault   = 7,
 };
 
-// Base is the unit's own value, without items, states, and calculations.
-// Effective is the value that the game uses, with every bonus and every rule.
-// Native is the result of the game's own calculation of the stat, without the
-// plugin rules of that stat: the nativeValue that a rule sees. D2RLoader
-// calculates it at each call and does not store it. Without a rule, it is
-// equal to Effective.
+/// Selects which value readUnitStat reads for one stat and layer.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ValueKind : uint32_t {
+	/// The unit's own value before bonuses from items, states, and stat calculations.
 	Base      = 0,
+	/// The value the game uses after applying bonuses and plugin rules.
 	Effective = 1,
+	/// The game's value without applying the plugin rules for this stat. D2RLoader does not store the result of this read.
+	/// With no active rule for this stat, the read returns Effective. Otherwise it may calculate the value again.
+	/// This read can apply a minimum that D2RLoader has not yet applied to StatRuleEvent::nativeValue.
 	Native    = 2,
 };
 
@@ -53,41 +69,69 @@ inline constexpr uint32_t RuleMonsters = 1U << 1;
 // client calculates the stats of its units for its own display.
 inline constexpr uint32_t StatRuleClientUnit = 1U << 0;
 
-// The game calculated a new effective value of one stat. nativeValue is the
-// result of the game's rule. value starts as the result of the rule before this
-// one, or as nativeValue for the first rule. Set value to the effective value
-// that the unit gets. layer is the stat layer, for example the skill id of a
-// skill stat, and 0 for most stats. ownerUnit is the D2R Unit object, valid
-// only until the callback returns.
+/// Describes one stat calculation. D2RLoader fills this structure for each matching rule callback.
+///
+/// The structure and ownerUnit are valid only during the callback. D2RLoader uses only changes to value.
+/// @origin d2rloader
+/// @since 0.4.0
 struct StatRuleEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to StatRuleEventSize.
 	uint32_t                structSize;
+	/// D2RLoader sets StatRuleClientUnit for a client copy of a unit. Otherwise it sets this field to zero.
 	uint32_t                flags;
+	/// The ItemStatCost.txt row ID of the stat that D2RLoader is calculating, from 0 to MaxStatId.
 	uint32_t                statId;
+	/// The game's parameter for this stat, such as the skill ID for a skill bonus. Most stats use layer zero.
 	uint32_t                layer;
+	/// The unit type, unit ID, and class ID of the player or monster that owns the stat.
 	Lifecycle::UnitIdentity owner;
+	/// The game Unit object that owns the stat. This pointer is non-null and valid only during the callback.
 	void*                   ownerUnit;
+	/// The result of the game's calculation before D2RLoader applies plugin rules for this stat.
 	int32_t                 nativeValue;
+	/// The proposed effective value. The first callback receives nativeValue. Later callbacks receive the last accepted value.
+	/// Change this field to supply a new value or leave it unchanged to keep the current value.
 	int32_t                 value;
 };
 
-// Rules run on the game thread that calculates the stat, highest priority
-// first, then in registration order. A rule that faults changes nothing. Use
-// only the event and readUnitStat to make the result. Do not change stats or
-// start game actions from the callback.
+/// Lets a plugin change the proposed effective value of a stat during its calculation.
+///
+/// D2RLoader calls it on the thread that calculates the stat, which is the thread that owns the unit.
+/// For a unit of the host, that is the game thread.
+/// D2RLoader calls higher-priority rules first and calls equal-priority rules in registration order.
+/// D2RLoader ignores edits from a callback that faults. A calculation inside a rule skips plugin stat rules.
+/// Use only the event and readUnitStat to determine the result. Do not change stats or start game actions here.
+/// @param context The context of the plugin that registered the rule.
+/// @param event The current calculation. Set its value field to change the result. It is valid only during this call.
+/// @param userData The pointer supplied with the rule. It may be null.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.4.0
 using StatRuleCallback = void(__cdecl*)(const PluginContext* context, StatRuleEvent* event, void* userData) noexcept;
 
-// Set flags to zero. statId selects one stat. D2RLoader calculates the stat
-// again when one of the first dependencyCount stats in dependencies changes on
-// the unit. A dependency cannot be the stat itself.
+/// Defines a rule for the effective value of one stat. The plugin fills this structure before registerStatRule.
+/// @origin d2rloader
+/// @since 0.4.0
 struct StatRule {
+	/// The size of this structure in bytes. Set it to StatRuleSize.
 	uint32_t         structSize;
+	/// Rule flags. Set this field to zero.
 	uint32_t         flags;
+	/// The callback order. Higher values run first. Equal values run in registration order.
 	int32_t          priority;
+	/// The ItemStatCost.txt row ID of the stat to change, from 0 to MaxStatId.
 	uint32_t         statId;
+	/// The eligible unit types. Use RulePlayers, RuleMonsters, or both. Zero selects both.
 	uint32_t         unitMask;
+	/// The number of dependency stat IDs to use, from 0 to MaxDependencies. Zero means no dependencies.
 	uint32_t         dependencyCount;
+	/// D2RLoader recalculates the target stat when a change to one of the first dependencyCount stats propagates to the unit.
+	/// Use IDs from 0 to MaxStatId. Do not include statId itself.
 	uint32_t         dependencies[MaxDependencies];
+	/// The plugin function that can change the effective value. This pointer cannot be null.
 	StatRuleCallback callback;
+	/// The optional pointer that D2RLoader passes to callback unchanged.
 	void*            userData;
 };
 

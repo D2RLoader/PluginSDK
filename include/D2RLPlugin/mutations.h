@@ -12,54 +12,97 @@ struct PluginContext;
 
 namespace Mutations {
 
-// A mutation is a byte patch, inline hook, or image relay. A transaction applies
-// every staged mutation together, or restores the original bytes when commit
-// fails.
+// A mutation is a byte patch, inline hook, or image relay. Commit applies the
+// staged mutations as a group. If commit fails, D2RLoader tries to restore
+// patches and hooks. Rollback can fail and does not clear written relay bytes.
 //
 // An image relay is a 16-byte slot inside D2R.exe that jumps to plugin code.
 // Use it when a relative call or jump must reach a function outside D2R.exe:
 // stage the relay, then stage a relative patch whose targetRva is the returned
 // relay RVA. A relative patch may target a relay slot only when the same plugin
 // staged it in the same transaction, or wrote it in an earlier transaction that
-// is still committed. No plugin may write inside the relay section.
+// is still committed. Only relay operations can write inside the relay section.
+/// Identifies a transaction that D2RLoader created for the plugin through beginTransaction.
+///
+/// Use it to stage operations, commit the transaction, or cancel it. InvalidTransactionHandle identifies no transaction.
+/// @origin d2rloader
+/// @since 0.3.0
 using TransactionHandle = uint64_t;
+/// Identifies an operation staged in a transaction. Use it to match a commit failure to a staged operation.
+/// For an inline hook, also pass it to getInlineHookOriginal. InvalidOperationHandle identifies no operation.
+/// @origin d2rloader
+/// @since 0.3.0
 using OperationHandle   = uint64_t;
 
 inline constexpr TransactionHandle InvalidTransactionHandle = 0;
 inline constexpr OperationHandle   InvalidOperationHandle   = 0;
 inline constexpr uint32_t          MaxPatchSize             = 1U * 1'024U * 1'024U;
 
+/// Reports the outcome of a mutation service call.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class Result : uint32_t {
+	/// The requested action completed.
 	Success               = 0,
+	/// A required argument is missing, an input fails validation, or an output cannot be initialized.
 	InvalidArgument       = 1,
+	/// The requested feature or options are not available for this call.
 	Unsupported           = 2,
+	/// D2RLoader could not obtain access for a loading or active plugin.
 	OwnerInactive         = 3,
+	/// The plugin has no matching transaction, or the requested inline hook is not in that transaction.
 	NotFound              = 4,
+	/// The transaction state prevents this action, or the transaction is empty at commit.
 	InvalidState          = 5,
+	/// An operation overlaps another operation in this transaction or a conflicting modification.
 	Conflict              = 6,
+	/// The current bytes do not match the bytes that the operation expected.
 	ExpectedBytesMismatch = 7,
+	/// D2RLoader could not perform the work, for example because it reached a relay limit or could not read game bytes.
 	Unavailable           = 8,
+	/// Commit could not apply the transaction, but rollback succeeded. Read failureReason for the cause.
 	CommitFailed          = 9,
+	/// D2RLoader could not restore all patches and hooks after a commit failure or during a cleanup retry.
 	RollbackFailed        = 10,
+	/// D2RLoader caught a fault when it read input or wrote output.
 	CallbackFault         = 11,
 };
 
+/// Reports the specific cause of a commit failure when D2RLoader has one.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class FailureReason : uint32_t {
+	/// No specific failure reason is available. A successful commit also uses this value.
 	None                  = 0,
+	/// The transaction has no staged operations.
 	EmptyTransaction      = 1,
+	/// Commit could not resolve or read a patch range, reach a relative target, or accept the relay range.
 	InvalidRange          = 2,
+	/// A staged range overlaps another staged range or an existing modification that still conflicts.
 	Overlap               = 3,
+	/// The bytes already at the operation's address differ from its expected bytes.
 	ExpectedBytesMismatch = 4,
+	/// D2RLoader could not obtain native hook access for a transaction with an inline hook.
 	NativeHooksRequired   = 5,
+	/// D2RLoader could not initialize inline hooks or create a requested hook.
 	HookPreparationFailed = 6,
+	/// D2RLoader could not write a patch or relay slot.
 	MemoryWriteFailed     = 7,
+	/// D2RLoader could not schedule or enable the prepared hooks.
 	HookEnableFailed      = 8,
+	/// D2RLoader could not record an applied operation for diagnostics.
 	TrackingFailed        = 9,
+	/// Commit failed and D2RLoader could not remove all hooks or restore all patch bytes.
 	RollbackFailed        = 10,
 };
 
+/// Describes whether D2RLoader reports that a failed commit left the original state restored.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class CommitFlags : uint32_t {
+	/// No restoration flag is set. A successful commit uses this value.
 	None                  = 0,
+	/// No patch or hook from the failed commit remains active. This flag does not mean that relay bytes were cleared.
 	OriginalStateRestored = 1U << 0,
 };
 
@@ -71,69 +114,118 @@ constexpr auto HasFlag(CommitFlags value, CommitFlags flag) noexcept -> bool {
 	return (static_cast<uint32_t>(value) & static_cast<uint32_t>(flag)) != 0;
 }
 
-// The service copies expected and replacement bytes before stagePatchBytes
-// returns. Both sizes must match and cannot exceed MaxPatchSize. Set flags and
-// reserved fields to zero.
+/// Describes a replacement of game bytes. The plugin fills this structure for stageBytePatch.
+///
+/// D2RLoader copies both byte arrays before stageBytePatch returns. The arrays must have the same size.
+/// @origin d2rloader
+/// @since 0.3.0
 struct BytePatchRequest {
+	/// The size of this structure in bytes. Set it to BytePatchRequestSize.
 	uint32_t    structSize;
+	/// Byte patch flags. Set this field to zero.
 	uint32_t    flags;
+	/// The byte offset from the base of D2R.exe at which to replace the bytes.
 	uint64_t    rva;
+	/// The original bytes to compare at commit. Supply a nonnull pointer to expectedSize bytes.
 	const void* expected;
+	/// The number of bytes in expected. Set it to size.
 	uint32_t    expectedSize;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t    reserved;
+	/// The replacement bytes to write at commit. Supply a nonnull pointer to size bytes.
 	const void* bytes;
+	/// The number of replacement bytes. Supply 1 through MaxPatchSize bytes (1 MiB).
 	uint32_t    size;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t    reserved2;
 };
 
-// A relative patch writes a near call or jump followed by NOP bytes. The
-// target is another RVA in D2R.exe, or a relay slot from stageRelay. Size must
-// be at least 5 bytes. Set flags and reserved to zero.
+/// Describes a near relative call or jump. The plugin fills this structure for stageRel32Patch.
+///
+/// D2RLoader copies the expected bytes before stageRel32Patch returns. Commit writes the five-byte instruction
+/// and fills any remaining bytes in the patch with NOPs.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Rel32PatchRequest {
+	/// The size of this structure in bytes. Set it to Rel32PatchRequestSize.
 	uint32_t       structSize;
+	/// Relative patch flags. Set this field to zero.
 	uint32_t       flags;
+	/// The byte offset from the base of D2R.exe at which to write the instruction.
 	uint64_t       rva;
+	/// The original bytes for the entire patch range. Supply a nonnull pointer to expectedSize bytes.
 	const void*    expected;
+	/// The number of bytes in expected. It must match size, even if commit replaces part of the range with NOPs.
 	uint32_t       expectedSize;
+	/// The instruction to write. Select Call or Jump.
 	Rel32PatchKind kind;
+	/// The destination as a byte offset from the base of D2R.exe. Use a relay RVA for a destination outside D2R.exe.
+	/// The same plugin must have staged the relay in this transaction or written it in one that is still committed.
 	uint64_t       targetRva;
+	/// The total number of bytes to write, including the instruction and any NOPs. Supply 5 through MaxPatchSize bytes.
 	uint32_t       size;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t       reserved;
 };
 
-// Inline hooks require PluginFlags::NativeHooks. The target is the plugin's
-// hook function. Use getInlineHookOriginal after commit succeeds to get the
-// function pointer that calls the original code. Set flags and reserved fields
-// to zero.
+/// Describes an inline hook. The plugin fills this structure for stageInlineHook.
+///
+/// The plugin must declare PluginFlags::NativeHooks. D2RLoader copies the expected bytes during staging.
+/// After commit succeeds, use getInlineHookOriginal for a function pointer that calls the original code.
+/// @origin d2rloader
+/// @since 0.3.0
 struct InlineHookRequest {
+	/// The size of this structure in bytes. Set it to InlineHookRequestSize.
 	uint32_t    structSize;
+	/// Inline hook flags. Set this field to zero.
 	uint32_t    flags;
+	/// The byte offset from the base of D2R.exe at which to install the hook.
 	uint64_t    rva;
+	/// The original code bytes to check before installing the hook. The pointer must not be null.
 	const void* expected;
+	/// The number of original code bytes to check. Supply 5 through MaxPatchSize bytes.
 	uint32_t    expectedSize;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t    reserved;
+	/// The address of the plugin's hook function. It must not be null.
 	void*       target;
+	/// Reserved for future use. Set this field to zero.
 	uintptr_t   reserved2;
 };
 
-// A relay jumps to target, which must be committed executable memory, usually
-// a function of the plugin. Set flags to zero. Each load of a plugin can use up
-// to 256 relay slots. A slot that was written once is never given out again in
-// this process, also after rollback or unload, and it counts toward the limit
-// until the plugin loads again. Cancel frees a slot that was not written.
+/// Describes an image relay that jumps to an executable address. The plugin fills this structure for stageRelay.
+///
+/// A relay occupies a 16-byte slot in D2R.exe. Only relay operations can write inside the relay section.
+/// Each plugin load can use up to 256 slots.
+/// Cancel frees slots that D2RLoader has not started writing. Once a write starts, D2RLoader never reuses that slot
+/// in the same process, even after rollback or unload. It counts toward the limit until the plugin loads again.
+/// @origin d2rloader
+/// @since 0.5.0
 struct RelayRequest {
+	/// The size of this structure in bytes. Set it to RelayRequestSize.
 	uint32_t    structSize;
+	/// Relay flags. Set this field to zero.
 	uint32_t    flags;
+	/// The destination address, usually a plugin function. It must point to committed executable memory.
 	const void* target;
 };
 
+/// Receives the result of commit. The plugin sets structSize, and D2RLoader fills the structure.
+///
+/// Check the return value as well. D2RLoader can fail to read or write the result structure.
+/// @origin d2rloader
+/// @since 0.3.0
 struct CommitResult {
+	/// The size of this structure in bytes. Set it to CommitResultSize before calling commit.
 	uint32_t        structSize;
-	// OriginalStateRestored means that no operation from a failed commit remains
-	// active. A successful commit keeps flags at None.
+	/// Reports whether the original patch and hook state is restored after failure. Success sets flags to None.
+	/// D2RLoader does not clear bytes once it starts writing a relay slot, even if the commit fails.
 	CommitFlags     flags;
+	/// The outcome that D2RLoader wrote for this commit attempt.
 	Result          result;
+	/// A more specific cause of a failure, or FailureReason::None when no specific cause is available.
 	FailureReason   failureReason;
+	/// The handle of the operation associated with the failure, or InvalidOperationHandle if none was identified.
 	OperationHandle operation;
 };
 

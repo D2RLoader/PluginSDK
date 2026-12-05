@@ -12,129 +12,189 @@ struct PluginContext;
 
 namespace Combat {
 
+/// Identifies a listener that D2RLoader registered. Use it to unregister the listener from its owner plugin.
+/// InvalidHandle does not identify a listener.
+/// @origin d2rloader
+/// @since 0.4.0
 using ListenerHandle = uint64_t;
 
 inline constexpr ListenerHandle InvalidHandle = 0;
 
+/// Reports the outcome of registering or unregistering a combat listener.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class Result : uint32_t {
+	/// D2RLoader registered or removed the listener.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// A registration has nonzero flags or a nonzero reserved field.
 	Unsupported     = 2,
+	/// D2RLoader could not complete the operation because of an internal error.
 	Unavailable     = 3,
+	/// The handle does not identify a registered listener.
 	NotFound        = 4,
+	/// D2RLoader could not obtain access for the plugin in its current phase.
 	OwnerInactive   = 5,
+	/// The handle belongs to a different plugin.
 	OwnerMismatch   = 6,
+	/// D2RLoader caught a fault during registration, for example while reading input or writing the handle.
 	CallbackFault   = 7,
 };
 
-// The game path that started the effect. Native is a call from D2R code, for
-// example a skill or a curse. Burn and Poison are the fire and poison damage
-// over time of every attack, skill, and item.
+/// Identifies the path that started a Crushing Blow or timed state effect.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class Origin : uint32_t {
+	/// A direct call from game code, for example from a skill or a curse.
 	Native           = 0,
+	/// The Crushing Blow effect of an item stat.
 	ItemCrushingBlow = 1,
+	/// Crushing Blow from the Mirrored Blades skill rule.
 	MirroredBlades   = 2,
+	/// The timed state from an item's Open Wounds stat.
 	ItemOpenWounds   = 3,
+	/// The timed state from an item's slow effect.
 	ItemSlow         = 4,
+	/// Fire damage over time from an attack, skill, or item.
 	Burn             = 5,
+	/// Poison damage over time from an attack, skill, or item.
 	Poison           = 6,
 };
 
-// Life values use the game's 8.8 fixed-point format: 256 is one hit point.
-// divisor is the final divisor after the target type, boss, player count, and
-// ranged rules. nativeDamage is the life that the retail rule removes after
-// physical resistance. Set damage to the life to remove. Zero cancels the
-// proc. A listener that sets nonzero damage to zero stops lower-priority
-// listeners. A negative value counts as zero.
-// D2RLoader writes the life, marks a kill, and shows the proc overlay.
+/// Describes a Crushing Blow before it removes life. D2RLoader fills the event, and the listener can change damage.
+///
+/// Life values use the game's 8.8 fixed-point format. A value of 256 is one hit point.
+/// If the effect is not cancelled, D2RLoader writes the remaining life, marks a kill when damage result data is available,
+/// and shows the Crushing Blow overlay when damage is positive.
+/// @origin d2rloader
+/// @since 0.4.0
 struct CrushingBlowEvent {
+	/// The size of the event in bytes. D2RLoader sets it to CrushingBlowEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The path that triggered Crushing Blow.
 	Origin                  origin;
+	/// One if the ranged rule applies, zero otherwise.
 	uint32_t                ranged;
+	/// The identity of the source of the hit. Its type is Invalid if there is no source.
 	Lifecycle::UnitIdentity attacker;
+	/// The identity of the unit that loses life.
 	Lifecycle::UnitIdentity target;
+	/// The native Game object for this hit.
 	void*                   game;
+	/// The native Unit object for the attacker, or null if there is no source.
 	void*                   attackerUnit;
+	/// The native Unit object for the target.
 	void*                   targetUnit;
+	/// The positive divisor for the target's life, after target type, boss, player count, and ranged adjustments.
 	int32_t                 divisor;
+	/// The target's life before this effect, in 8.8 fixed point.
 	int32_t                 life;
+	/// The target's physical resistance in percent, capped at 100. Only positive resistance reduces the damage.
 	int32_t                 resistance;
+	/// The life that the game rule would remove after physical resistance, in 8.8 fixed point.
 	int32_t                 nativeDamage;
+	/// The life to remove, in 8.8 fixed point. D2RLoader starts with nativeDamage. The listener can change it.
+	/// A negative value counts as zero. Changing nonzero damage to zero stops later listeners.
+	/// Zero after all calls cancels an effect that would have done damage.
 	int32_t                 damage;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
 };
 
+/// Selects how D2RLoader applies a timed state. The listener can change this action.
+/// If a listener sets an unlisted action, D2RLoader ignores all edits from that call.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class StateAction : uint32_t {
-	// Keep the retail rule: the same skill and level refresh the duration, a
-	// lower level is rejected, and anything else replaces the existing state.
-	// A refresh also writes a changed value.
+	/// Apply the game rule. For an ordinary state from the same skill, the same level refreshes the duration
+	/// and writes a changed value. A lower level is rejected. Otherwise, replace the state.
+	/// For burn or poison, refresh only if the damage is at least the existing damage.
 	Native = 0,
-	// Do not apply the state. Lower-priority listeners do not run.
+	/// Do not apply the state. Do not call any later listeners.
 	Reject = 1,
-	// Keep the existing state and write value and duration into it. A zero
-	// duration keeps the existing expiry. A changed level is also written.
-	// Otherwise the state keeps its level. Without an existing state, this
-	// works like Native.
+	/// Keep the existing state, if any, and update its value and duration. Without one, apply the state as with Native.
+	/// For an ordinary state, zero duration keeps the existing expiry.
+	/// Keep the existing level unless the listener changes it.
+	/// For burn or poison, this action allows lower damage, but both damage and duration must be positive.
 	UpdateExisting = 2,
-	// Remove the existing state and create a new one.
+	/// Remove the existing state, if any, and create a new one.
 	ReplaceExisting = 3,
 };
 
-// Runs after the curse resistance and immunity checks, before the existing
-// state rule. duration is in game frames; 25 frames are one second, and zero
-// means no expiry. statId is -1 when the state has no stat value. Change value,
-// duration, and action. existingValue is the stat value of the existing state,
-// and existingFramesLeft its remaining frames (zero when it has no expiry).
-//
-// Burn (state 115) and Poison (state 2): value is the damage per frame, as a
-// positive number in the 8.8 life format, and statId is 74. existingValue is
-// the damage of the existing burn or poison. Poison has its skill id and
-// level, burn has 0. The Native action refreshes the existing state only when
-// value is at least existingValue. UpdateExisting also writes a lower damage.
-// A value or duration of zero or less applies nothing, like Reject. With
-// stacking poison, the existing state is the poison of the same source.
-//
-// From D2RLoader 1.4.1, the event has the fields below. Check
-// HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd first. An
-// older D2RLoader sends a smaller event and ignores a changed level.
-// - difficulty is the game difficulty: 0 Normal, 1 Nightmare, 2 Hell.
-// - existingLevel is the level of the existing state, 0 without one. Burn has
-//   level 0.
-// - sourceRootOwner is the unit at the top of the source's owner chain: a
-//   missile goes to the unit that fired it, and a minion, a summon, or a
-//   hireling goes to its owner, until the owner is not a monster. A player's
-//   summon and the missiles of that summon give the player. It is the source
-//   itself when the source has no owner, and Invalid when there is no source.
-//   sourceRootOwnerUnit is its native unit.
-// - A listener can change level. The state keeps the level, so a plugin can
-//   store a count in it. Native compares the changed level with existingLevel:
-//   the same level refreshes, a lower level is rejected, and a higher level
-//   replaces the state. Burn and poison ignore a changed level, because the
-//   game finds a poison stack by its level.
+/// Describes a timed state before the game applies it. D2RLoader fills the event after curse resistance and immunity
+/// checks, but before it decides what to do with an existing state.
+///
+/// The listener can change value, duration, action, and the level of an ordinary state. For burn and poison,
+/// a value or duration of zero or less prevents the application, as Reject does.
+/// With stacking poison, the existing state matches the source, skill ID, level, and contributor ID.
+///
+/// D2RLoader 1.4.1 added the fields from difficulty through sourceRootOwnerUnit and support for changing level.
+/// Before accessing those fields, call HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd.
+/// Older versions send a smaller event and ignore changes to level.
+/// @origin d2rloader
+/// @since 0.4.0
 struct TimedStateEvent {
+	/// The event size in bytes. Use it to check which fields D2RLoader supplied.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The path that started the state application.
 	Origin                  origin;
+	/// The game's ID for the state to apply. Burn is 115 and poison is 2.
 	uint32_t                stateId;
+	/// The identity of the unit that caused the state. Its type is Invalid if there is no source.
 	Lifecycle::UnitIdentity source;
+	/// The identity of the unit that receives the state.
 	Lifecycle::UnitIdentity target;
+	/// The native Game object for the state application.
 	void*                   game;
+	/// The native Unit object for the source, or null if there is no source.
 	void*                   sourceUnit;
+	/// The native Unit object that receives the state.
 	void*                   targetUnit;
+	/// The game's skill ID for the effect. Burn supplies zero. Poison supplies the skill ID of the hit.
 	uint32_t                skillId;
+	/// The level to store with the state. A listener can use it to store a count for an ordinary state.
+	/// With Native and the same skill, the new level determines whether to refresh, reject, or replace the state.
+	/// Burn supplies zero. Poison supplies the level of the hit, which can identify a stack.
+	/// D2RLoader ignores edits to level for burn and poison.
 	int32_t                 level;
+	/// The game's ID for the stat that the state changes, or -1 if there is none. Burn and poison use stat 74.
 	int32_t                 statId;
+	/// The new value of the stat. For burn and poison, it is positive damage per frame in 8.8 fixed point,
+	/// where 256 is one hit point. The listener can change this value.
 	int32_t                 value;
+	/// The duration in game frames, at 25 frames per second. The listener can change it. Negative edits count as zero.
+	/// Zero gives a new ordinary state no expiry and leaves the expiry of a refreshed ordinary state unchanged.
 	int32_t                 duration;
+	/// One if the target has a matching state, zero otherwise.
 	uint32_t                hasExisting;
+	/// The matching state's stat value, or zero if there is no matching state or no stat.
+	/// For burn and poison, it is the existing damage per frame in 8.8 fixed point.
 	int32_t                 existingValue;
+	/// The matching state's remaining game frames, or zero if there is no future expiry or no matching state.
 	uint32_t                existingFramesLeft;
+	/// The rule to use for the state application. D2RLoader starts with Native. The listener can change it.
 	StateAction             action;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
+	/// The game's difficulty. Zero is Normal, one is Nightmare, and two is Hell.
+	/// @since 0.5.0
 	uint32_t                difficulty;
+	/// The matching state's stored level. Burn and events without a matching state supply zero.
+	/// @since 0.5.0
 	int32_t                 existingLevel;
+	/// The identity of the root owner. D2RLoader first resolves a missile to its shooter if it can find the shooter.
+	/// It then follows up to 16 monster owners, including owners of minions, summons, and hirelings.
+	/// A player's summon or its missile can resolve to the player. With no owner, this is the source itself.
+	/// With no source, the type is Invalid.
+	/// @since 0.5.0
 	Lifecycle::UnitIdentity sourceRootOwner;
+	/// The native Unit object for sourceRootOwner, or null if there is no source.
+	/// @since 0.5.0
 	void*                   sourceRootOwnerUnit;
 };
 
@@ -143,191 +203,282 @@ struct TimedStateEvent {
 // table.
 inline constexpr uint32_t LastItemEffectHandler = 40;
 
+/// Selects whether an item or skill effect handler runs. The listener can change this action.
+/// If a listener sets an unlisted action, D2RLoader ignores the edit.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ItemEffectAction : uint32_t {
-	// Run the handler.
+	/// Run the handler as usual.
 	Native = 0,
-	// Do not run the handler. Lower-priority listeners do not run.
+	/// Skip the handler and do not call any later listeners. The skipped handler returns zero.
 	Skip   = 1,
 };
 
-// Runs before an effect handler runs. eventType is the unit event of the
-// effect (itemevent1 or itemevent2 for an item stat). owner is the unit that
-// has the effect, and target is the other unit of the event, or empty. damage
-// points to the game's damage data of the event, or is null. For an item stat,
-// argument is the stat key: the stat id in bits 32 to 47 and the layer in the
-// low 32 bits. Mirrored Blades replaces handler 16 (Crushing Blow) with its own
-// rule; that rule also sends this event with handler 16. Skip stops the handler
-// and the handler returns zero.
+/// Describes a call to an item or skill effect handler before it runs. D2RLoader fills the event.
+/// The listener can change action to skip the handler.
+///
+/// Mirrored Blades uses its own rule for Crushing Blow in place of handler 16. It still sends this event with handler 16.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemEffectEvent {
+	/// The size of the event in bytes. D2RLoader sets it to ItemEffectEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The game's effect handler index, from 1 to LastItemEffectHandler.
 	uint32_t                handler;
+	/// The game's unit event number, such as the event selected by itemevent1 or itemevent2 for an item stat.
 	uint32_t                eventType;
+	/// The identity of the unit that has the effect. Its type is Invalid if the caller supplies no owner.
 	Lifecycle::UnitIdentity owner;
+	/// The identity of the other unit in the event. Its type is Invalid if the event has no other unit.
 	Lifecycle::UnitIdentity target;
+	/// The native Game pointer supplied to the effect handler.
 	void*                   game;
+	/// The native Unit pointer for the owner, or null if no owner is supplied.
 	void*                   ownerUnit;
+	/// The native Unit pointer for the other unit, or null if there is none.
 	void*                   targetUnit;
+	/// The game's damage data for the unit event, if supplied. It can be null and is valid only during the callback.
 	const void*             damage;
+	/// The argument supplied to the handler. For an item stat, bits 32 to 47 hold the stat ID.
+	/// Bits 0 to 31 hold the stat layer.
 	uint64_t                argument;
+	/// The first signed 32-bit parameter of the handler. Item stat registrations supply zero.
 	int32_t                 arg1;
+	/// The second signed 32-bit parameter of the handler. Item stat registrations supply zero.
+	/// Handler 9 reads the bits of this parameter as the cast ID.
 	int32_t                 arg2;
+	/// The rule for the handler call. D2RLoader starts with Native. The listener can change it.
 	ItemEffectAction        action;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
 };
 
+/// Selects what happens to a pending item skill cast. The listener can change this action while the result is Pending.
+/// If a listener sets an unlisted action, D2RLoader ignores the edit.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ProcAction : uint32_t {
+	/// Let D2RLoader continue to the cast if no later listener cancels it.
 	Native = 0,
-	// Do not cast the skill. Lower-priority listeners do not run.
+	/// Do not cast the skill. Do not call any later listeners for Pending. The final result is Cancelled.
 	Cancel = 1,
 };
 
+/// Reports the stage or outcome of an item skill cast. D2RLoader sets this value.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ProcResult : uint32_t {
-	// The first call, before the cast.
+	/// The roll succeeded and the cast is ready to start. This is the only stage where edits take effect.
 	Pending   = 0,
-	// The game's cast function reported success.
+	/// The game's cast function reported successful setup, including running the start handlers.
+	/// A skill that starts and then has no effect still counts as Cast.
 	Cast      = 1,
-	// The game's cast function reported a failure.
+	/// The game's cast function reported failure.
 	Failed    = 2,
-	// A listener cancelled the cast.
+	/// A listener stopped the cast before the game attempted it.
 	Cancelled = 3,
 };
 
-// An item skill proc: handler 20 (on hit or attack), 21 (when struck), or 30
-// (on death). D2RLoader calls each listener two times for one proc:
-// - The first call comes after a successful roll, before the cast, with result
-//   Pending. Set action to Cancel to stop the cast.
-// - The second call comes after the cast, with result Cast, Failed, or
-//   Cancelled. Every listener gets it, also a listener that did not get the
-//   first call because a listener before it cancelled. D2RLoader ignores
-//   changes in this call.
-// Cast means that the skill setup and its start handlers ran. A skill that
-// starts and then has no effect still counts as Cast. owner is the unit with
-// the item stat. caster is the owner, or the target for a skill with ItemTgtDo.
-// A proc of an ItemTgtDo skill without a target sends no event. statId and
-// layer name the item stat of the proc. gameFrame is the current game frame;
-// 25 frames are one second.
+/// Describes an item skill cast after a successful roll. D2RLoader fills the event before the cast and updates it
+/// to report the result.
+///
+/// When result is Pending, the listener can set action to Cancel. The final result is Cast, Failed, or Cancelled.
+/// D2RLoader ignores edits to a final result event. It checks the active listeners again for that event,
+/// including listeners that did not receive Pending because an earlier listener cancelled the cast.
+/// Handler 20 sends no event when ItemTgtDo requires a target but there is none.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ProcCastEvent {
+	/// The size of the event in bytes. D2RLoader sets it to ProcCastEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The game's handler index: 20 for on hit or attack, 21 for when struck, or 30 for on death.
 	uint32_t                handler;
+	/// The game's ID for the skill. D2RLoader reads it from the item stat layer and accepts IDs up to 32,767.
 	uint32_t                skillId;
+	/// The identity of the unit with the item stat that triggered the cast.
 	Lifecycle::UnitIdentity owner;
+	/// The identity of the caster. This is the owner, except that handler 20 uses the target for a skill with ItemTgtDo.
 	Lifecycle::UnitIdentity caster;
+	/// The identity of the target unit. Its type is Invalid for a cast with no target unit.
 	Lifecycle::UnitIdentity target;
+	/// The native Game object in which the item effect runs.
 	void*                   game;
+	/// The native Unit object that supplies the item stat.
 	void*                   ownerUnit;
+	/// The native Unit object that will cast or attempted to cast the skill.
 	void*                   casterUnit;
+	/// The native Unit pointer for the target. It is null if the cast uses a position instead of a target unit.
 	void*                   targetUnit;
+	/// The game frame at the start of Pending. The game runs at 25 frames per second.
 	uint32_t                gameFrame;
+	/// The skill level decoded from the layer of the triggering item stat.
 	int32_t                 level;
+	/// The game's ID for the item stat that triggered the skill.
 	uint32_t                statId;
+	/// The layer of the triggering item stat. It encodes both the skill ID and level.
 	uint32_t                layer;
+	/// The positive chance from the item stat, in percent.
+	/// The cast passed a roll from 0 to 99 that was less than this value.
 	int32_t                 chance;
+	/// The decision for a pending cast. D2RLoader starts with Native and accepts edits only while result is Pending.
 	ProcAction              action;
+	/// Pending before the cast, or the outcome after the cast or cancellation.
 	ProcResult              result;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
 };
 
 // The retail result flags of reflected damage.
 inline constexpr uint32_t NativeReflectedResultFlags = 0x4021;
 
-// Damage that an item stat returns to the attacker: handler 6 (physical), 10
-// (lightning), 11 (fire), or 12 (cold). Runs before the game applies the
-// damage. owner is the unit with the item stat, and attacker takes the damage.
-// A listener can set damage (the game's 8.8 fixed-point format, so 256 is one
-// point of life), duration, and resultFlags. When damage is zero or less after
-// the listeners, the game applies no damage. duration is the cold length in
-// frames and is used only for handler 12 (cold); it is 0 for the other
-// handlers. resultFlags are the damage result flags that the game applies the
-// damage with. A value above 0xFFFF is invalid.
+/// Describes damage an item stat returns to the attacker. D2RLoader fills the event before the game applies the damage.
+/// The listener can change resultFlags, damage, and duration.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ReflectedDamageEvent {
+	/// The size of the event in bytes. D2RLoader sets it to ReflectedDamageEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The game's handler index: 6 for physical, 10 for lightning, 11 for fire, or 12 for cold.
 	uint32_t                handler;
+	/// The game's damage result flags. D2RLoader starts with NativeReflectedResultFlags.
+	/// A listener can change them. If the value is above 0xFFFF, D2RLoader ignores all edits from that call.
 	uint32_t                resultFlags;
+	/// The identity of the unit with the item stat that reflects the damage.
 	Lifecycle::UnitIdentity owner;
+	/// The identity of the original attacker, which receives the reflected damage.
 	Lifecycle::UnitIdentity attacker;
+	/// The native Game object in which the damage is reflected.
 	void*                   game;
+	/// The native Unit object that supplies the reflected damage.
 	void*                   ownerUnit;
+	/// The native Unit object that takes the reflected damage.
 	void*                   attackerUnit;
+	/// The damage to apply in the game's 8.8 fixed-point format, where 256 is one hit point. The listener can edit it.
+	/// After all listeners run, zero or a negative value prevents the damage.
 	int32_t                 damage;
+	/// The cold duration in game frames. Only handler 12 uses it. Other handlers start with zero.
+	/// The listener can change it. Negative edits count as zero.
 	int32_t                 duration;
 };
 
+/// Identifies which part of skill cost handling raised the event. D2RLoader sets this value.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class SkillCostPhase : uint32_t {
-	// The game checks whether the player can pay, before the skill starts.
+	/// The game checks whether the player can pay before the skill starts. D2RLoader ignores changes to action.
 	Check   = 0,
-	// The game pays the cost.
+	/// The game is about to pay the cost. The listener can take responsibility for paying it.
 	Payment = 1,
 };
 
+/// Selects who pays the cost of a skill. The listener can change this action only in Payment.
+/// In either phase, an unlisted action causes D2RLoader to ignore all edits from that call.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class SkillCostAction : uint32_t {
+	/// Let D2RLoader apply the payment rules to the cost and resource selected by the listeners.
 	Native  = 0,
-	// Only in the Payment phase: D2RLoader pays nothing, because the plugin
-	// pays the cost itself. Lower-priority listeners do not run.
+	/// The plugin handles payment. D2RLoader does not pay the cost and does not call any later payment listeners.
 	Handled = 1,
 };
 
-// The cost of a skill for a player. D2RLoader sends the event in two phases
-// for one cast. In the Check phase, the skill starts only when the resource is
-// at least the cost. Use the same rule in both phases, so that the check and
-// the payment agree. cost uses the game's 8.8 fixed-point format: 256 is one
-// point. resourceStat is 6 (life) or 8 (mana). bloodMana is 1 when the player
-// has the Blood Mana state; then the native resource is life, and the retail
-// Blood Mana rule pays a life cost. Set cost and resourceStat. A cost of zero
-// or less costs nothing. A life cost without Blood Mana needs more life than
-// the cost, so the player keeps some life. D2RLoader ignores action in the
-// Check phase. Charged
-// item skills send no event. The client checks the cost for its skill display
-// with its own code, so a plugin that moves a cost from mana to life must also
-// handle that display.
+/// Describes the resource cost of a player skill. D2RLoader fills the event during the affordability check or payment.
+///
+/// Use the same rule for cost and resourceStat in both phases, so the check and payment agree.
+/// For affordability, the player needs at least the cost. A life cost without Blood Mana requires more life than the cost.
+/// The game uses its Blood Mana payment rule when the state is active and the cost still uses life.
+///
+/// Item skills that use charges send no cost event. Some free casts bypass the affordability event.
+/// The client uses separate code for its skill display. If the plugin moves a cost from mana to life,
+/// it must also handle that display.
+/// @origin d2rloader
+/// @since 0.4.0
 struct SkillCostEvent {
+	/// The size of the event in bytes. D2RLoader sets it to SkillCostEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// Whether the game is checking the player's resources or paying the cost.
 	SkillCostPhase          phase;
+	/// The game's ID for the skill whose cost is being checked or paid.
 	uint32_t                skillId;
+	/// The identity of the player who would pay for the cast.
 	Lifecycle::UnitIdentity caster;
+	/// The native Game pointer obtained from the caster.
 	void*                   game;
+	/// The native Unit object for the player who would pay.
 	void*                   casterUnit;
+	/// The skill level used to calculate the original cost.
 	int32_t                 level;
+	/// The cost in the game's 8.8 fixed-point format, where 256 is one point of the resource. The listener can change it.
+	/// A cost of zero or less deducts nothing.
 	int32_t                 cost;
+	/// The game's stat ID for the resource: 6 for life or 8 for mana. D2RLoader starts with life under Blood Mana
+	/// and mana otherwise. The listener can change it. Any other ID invalidates all edits from that call.
 	uint32_t                resourceStat;
+	/// One if the caster has the Blood Mana state, zero otherwise.
 	uint32_t                bloodMana;
+	/// How to pay the cost. D2RLoader starts with Native and keeps edits only during Payment.
 	SkillCostAction         action;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
 };
 
+/// Identifies the damage component that D2RLoader selected from the hit. These values are not game element IDs.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class DamageType : uint32_t {
+	/// The physical amount, separate from elemental damage.
 	Physical  = 0,
+	/// The direct fire amount, separate from a burn state.
 	Fire      = 1,
+	/// The lightning amount of the hit.
 	Lightning = 2,
+	/// The cold damage amount, not the cold duration.
 	Cold      = 3,
+	/// The magic damage amount, separate from fire, lightning, and cold.
 	Magic     = 4,
+	/// The poison damage amount that the game applies over time, not the poison duration.
 	Poison    = 5,
 };
 
-// One damage type of a hit, after the game applied resistance and absorb for
-// that type, and before it adds all types into the total damage of the hit.
-// D2RLoader sends one event for each type that has damage above zero before
-// resistance, so a listener also sees a hit on an immune target. Amounts use
-// the game's 8.8 fixed-point format: 256 is one point of life. baseDamage is
-// the amount before resistance. Set damage to the amount that the game uses
-// for this type. A negative value counts as zero. attacker is the unit that
-// deals the hit: for a missile hit, it is the missile. When the game gives no
-// attacker, attacker.type is Invalid and attackerUnit is null. Poison is the
-// poison damage of the hit, which the game then applies over time.
+/// Describes one damage component of a hit. D2RLoader fills the event after the resistance step, including any absorb
+/// that the step applies, and before the game adds the components to the total damage.
+///
+/// Only types with positive damage before resistance send an event. A listener can still see a hit on an immune target.
+/// Amounts use the game's 8.8 fixed-point format. A value of 256 is one hit point.
+/// @origin d2rloader
+/// @since 0.4.0
 struct DamageEvent {
+	/// The size of the event in bytes. D2RLoader sets it to DamageEventSize.
 	uint32_t                structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
+	/// The damage component that this event describes. Poison is damage the game applies over time.
 	DamageType              type;
+	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
+	/// The identity of the unit that dealt the hit, including the missile for a missile hit.
+	/// Its type is Invalid if the game supplies no attacker.
 	Lifecycle::UnitIdentity attacker;
+	/// The identity of the defender that receives the hit.
 	Lifecycle::UnitIdentity target;
+	/// The native Game pointer from the resistance calculation.
 	void*                   game;
+	/// The native Unit pointer for the source of the hit, or null if the game supplies no attacker.
 	void*                   attackerUnit;
+	/// The native Unit pointer for the defender.
 	void*                   targetUnit;
+	/// The positive amount of this component before resistance, in 8.8 fixed point.
 	int32_t                 baseDamage;
+	/// The amount the game will use for this component, in 8.8 fixed point. The listener can change it.
+	/// A negative edit counts as zero.
 	int32_t                 damage;
 };
 
@@ -337,81 +488,214 @@ struct DamageEvent {
 // stay valid only until the callback returns. Do not free units or start a new
 // effect on the same target from the callback. Only the hosting process runs
 // these rules; a multiplayer client does not.
+/// Receives a Crushing Blow before it removes life. Change event.damage to select the amount of life to remove.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The Crushing Blow event. It cannot be null. The event and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in CrushingBlowListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using CrushingBlowCallback    = void(__cdecl*)(const PluginContext* context, CrushingBlowEvent* event, void* userData) noexcept;
+/// Receives a proposed timed state before D2RLoader applies it. Change its value, duration, or action,
+/// or change the level of an ordinary state.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The timed state event. It cannot be null. The event and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in TimedStateListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using TimedStateCallback      = void(__cdecl*)(const PluginContext* context, TimedStateEvent* event, void* userData) noexcept;
+/// Receives an item or skill effect before the handler runs. Set event.action to Skip to stop that handler call.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The handler call. It cannot be null. The event and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in ItemEffectListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ItemEffectCallback      = void(__cdecl*)(const PluginContext* context, ItemEffectEvent* event, void* userData) noexcept;
+/// Receives a pending item skill cast or its final result. Only a change to action during Pending affects the cast.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The item skill cast event. It cannot be null. It and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in ProcCastListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ProcCastCallback        = void(__cdecl*)(const PluginContext* context, ProcCastEvent* event, void* userData) noexcept;
+/// Receives reflected damage before it is applied. Change its amount, result flags, or cold duration.
+/// A later listener can restore damage that an earlier one set to zero.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The reflected damage event. It cannot be null. It and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in ReflectedDamageListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ReflectedDamageCallback = void(__cdecl*)(const PluginContext* context, ReflectedDamageEvent* event, void* userData) noexcept;
+/// Receives a player skill cost during Check or Payment. Change the cost or resource, or take over payment during Payment.
+///
+/// Do not free units or start a new effect on the caster during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The skill cost event. It cannot be null. The event and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in SkillCostListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using SkillCostCallback       = void(__cdecl*)(const PluginContext* context, SkillCostEvent* event, void* userData) noexcept;
+/// Receives a damage component after resistance. Change event.damage to select the amount that the game uses for this type.
+///
+/// Do not free units or start a new effect on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The damage component. It cannot be null. The event and its native pointers are valid only for this call.
+/// @param userData The pointer supplied in DamageListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using DamageCallback          = void(__cdecl*)(const PluginContext* context, DamageEvent* event, void* userData) noexcept;
 
+/// Registers a listener for Crushing Blow from any source. The plugin fills it for registerCrushingBlowListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct CrushingBlowListener {
+	/// The size in bytes. Set this field to CrushingBlowListenerSize.
 	uint32_t             structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t             flags;
+	/// The order for Crushing Blow calls. Higher values run first, and ties use registration order.
 	int32_t              priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t             reserved;
+	/// The function that receives each Crushing Blow event. It cannot be null.
 	CrushingBlowCallback callback;
+	/// A plugin pointer passed to callback for each Crushing Blow event. It can be null.
 	void*                userData;
 };
 
-// stateId selects one state. AnyState receives every timed state.
 inline constexpr uint32_t AnyState = 0xFFFFFFFFU;
 
+/// Registers a listener for one or all timed states. The plugin fills this structure for registerTimedStateListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct TimedStateListener {
+	/// The size in bytes. Set this field to TimedStateListenerSize.
 	uint32_t           structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t           flags;
+	/// The order among listeners that match a timed state. Higher values run first, and ties use registration order.
 	int32_t            priority;
+	/// The game's ID of the state to receive. Use AnyState to receive every timed state.
 	uint32_t           stateId;
+	/// The function that receives matching timed states. It cannot be null.
 	TimedStateCallback callback;
+	/// A plugin pointer passed to callback for each matching state. It can be null.
 	void*              userData;
 };
 
-// handler selects one handler, 1 to LastItemEffectHandler. AnyHandler
-// receives every handler.
 inline constexpr uint32_t AnyHandler = 0xFFFFFFFFU;
 
+/// Registers a listener for one or all effect handlers. The plugin fills this structure for registerItemEffectListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemEffectListener {
+	/// The size in bytes. Set this field to ItemEffectListenerSize.
 	uint32_t           structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t           flags;
+	/// The order among listeners that match a handler. Higher values run first, and ties use registration order.
 	int32_t            priority;
+	/// The game's effect handler index, from 1 to LastItemEffectHandler. Use AnyHandler to receive every handler.
 	uint32_t           handler;
+	/// The function that receives matching handler calls. It cannot be null.
 	ItemEffectCallback callback;
+	/// A plugin pointer passed to callback for each matching handler call. It can be null.
 	void*              userData;
 };
 
+/// Registers a listener for item skill casts. The plugin fills this structure for registerProcCastListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ProcCastListener {
+	/// The size in bytes. Set this field to ProcCastListenerSize.
 	uint32_t         structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t         flags;
+	/// The order for both pending casts and final results. Higher values run first, and ties use registration order.
 	int32_t          priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t         reserved;
+	/// The function that receives pending casts and final results. It cannot be null.
 	ProcCastCallback callback;
+	/// A plugin pointer passed to callback for both stages of the cast. It can be null.
 	void*            userData;
 };
 
+/// Registers a listener for damage that item stats return to an attacker. The plugin fills this structure
+/// for registerReflectedDamageListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ReflectedDamageListener {
+	/// The size in bytes. Set this field to ReflectedDamageListenerSize.
 	uint32_t                structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t                flags;
+	/// The order for reflected damage calls. Higher values run first, and ties use registration order.
 	int32_t                 priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t                reserved;
+	/// The function that receives damage before it is reflected. It cannot be null.
 	ReflectedDamageCallback callback;
+	/// A plugin pointer passed to callback when damage is about to be reflected. It can be null.
 	void*                   userData;
 };
 
+/// Registers a listener for player skill costs. The plugin fills this structure for registerSkillCostListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct SkillCostListener {
+	/// The size in bytes. Set this field to SkillCostListenerSize.
 	uint32_t          structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t          flags;
+	/// The order for Check and Payment calls. Higher values run first, and ties use registration order.
 	int32_t           priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t          reserved;
+	/// The function that receives affordability checks and payments. It cannot be null.
 	SkillCostCallback callback;
+	/// A plugin pointer passed to callback in either skill cost phase. It can be null.
 	void*             userData;
 };
 
+/// Registers a listener for individual damage components. The plugin fills this structure for registerDamageListener.
+/// @origin d2rloader
+/// @since 0.4.0
 struct DamageListener {
+	/// The size in bytes. Set this field to DamageListenerSize.
 	uint32_t       structSize;
+	/// Registration flags. Set this field to zero.
 	uint32_t       flags;
+	/// The order for each damage component. Higher values run first, and ties use registration order.
 	int32_t        priority;
+	/// Reserved for future use. Set this field to zero.
 	uint32_t       reserved;
+	/// The function that receives damage components after resistance. It cannot be null.
 	DamageCallback callback;
+	/// A plugin pointer passed to callback for each damage component. It can be null.
 	void*          userData;
 };
 

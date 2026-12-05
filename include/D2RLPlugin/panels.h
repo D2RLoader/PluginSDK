@@ -12,76 +12,155 @@ struct PluginContext;
 
 namespace Panels {
 
+/// Identifies a panel registration that D2RLoader owns. The plugin receives it from registerPanel.
+/// InvalidHandle (zero) identifies no panel registration.
+/// @origin d2rloader
+/// @since 0.2.0
 using RegistrationHandle    = uint64_t;
+/// Identifies a registered child layout. The plugin receives it from registerChildLayout and uses it to unregister the layout.
+/// InvalidChildLayoutHandle (zero) identifies no child layout registration.
+/// @origin d2rloader
+/// @since 0.2.0
 using ChildLayoutHandle     = uint64_t;
+/// Identifies a registered controller route. The plugin receives it from registerControllerRoute and uses it to unregister the route.
+/// InvalidControllerRouteHandle (zero) identifies no controller route registration.
+/// @origin d2rloader
+/// @since 0.2.0
 using ControllerRouteHandle = uint64_t;
 
 inline constexpr RegistrationHandle    InvalidHandle                = 0;
 inline constexpr ChildLayoutHandle     InvalidChildLayoutHandle     = 0;
 inline constexpr ControllerRouteHandle InvalidControllerRouteHandle = 0;
 
+/// Reports the outcome of a PanelService call. D2RLoader returns one of these values.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// The operation completed successfully.
 	Success         = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument = 1,
+	/// The descriptor requests an unsupported option, or the player page cannot use the requested grid binding.
 	Unsupported     = 2,
+	/// A registration limit, missing runtime state, or internal error prevented the operation.
 	Unavailable     = 3,
+	/// An existing registration, binding, or dependency prevents the requested operation.
 	Conflict        = 4,
+	/// D2RLoader could not find the requested registration, panel widget, or grid child.
 	NotFound        = 5,
+	/// The calling thread, registration state, or current UI state prevents the operation.
 	Busy            = 6,
+	/// D2RLoader could not obtain access for the plugin, or the operation requires an active owner.
 	OwnerInactive   = 7,
+	/// The panel, child layout, controller route, or page belongs to a different plugin instance.
 	OwnerMismatch   = 8,
+	/// A registration or grid binding changed or disappeared during the operation.
 	StaleHandle     = 9,
+	/// D2RLoader caught a fault during the call, for example while reading or writing plugin memory.
 	CallbackFault   = 10,
 };
 
+/// Describes the lifetime of a registration. D2RLoader reports the panel's state in PanelInfo.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class RegistrationState : uint32_t {
+	/// No registration state is specified. A successful getPanelInfo does not report this value.
 	Unknown = 0,
+	/// The plugin registered the panel during load. D2RLoader has not yet made the registration active.
 	Staged  = 1,
+	/// D2RLoader made the registration active after plugin load. The panel can still be closed.
 	Active  = 2,
+	/// D2RLoader is removing the registration or closing its owner.
 	Closing = 3,
 };
 
+/// Describes whether a panel is open. D2RLoader derives this state from the native widget and reports it in PanelInfo.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class PresentationState : uint32_t {
+	/// The native widget is visible but inactive, or active but hidden.
 	Unknown = 0,
+	/// The panel is staged, has no cached widget, or has a widget that is both hidden and inactive.
 	Closed  = 1,
+	/// The native widget is both visible and active.
 	Open    = 2,
 };
 
+/// Selects optional panel behavior. The plugin sets these bits in PanelRegistration.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class PanelFlags : uint32_t {
+	/// Uses no optional panel behavior.
 	None             = 0,
+	/// Lets an unhandled Escape key press close an open panel.
 	CloseOnEscape    = 0x00000001U,
+	/// Puts the plugin panel on the left and the stock player inventory on the right during gameplay.
+	/// Opening the panel closes incompatible stock compositions as the native UI switcher does.
+	/// When the panel closes, D2RLoader closes the inventory if it opened it for the panel. Otherwise the inventory stays open.
 	GameplayLeftSlot = 0x00000002U,
+	/// Suppresses plugin actions and D2R hotkeys while an input text box in this open panel has focus.
+	/// @since 0.4.0
 	TextEntry        = 0x00000004U,
 };
 
-// TextEntry suppresses plugin actions and D2R hotkeys while an input text box
-// in this open panel has focus.
-
+/// Selects the input layouts that can include a child layout. The plugin sets these bits in ChildLayoutRegistration.
+/// Do not combine KeyboardMouseOnly and ControllerOnly.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ChildLayoutFlags : uint32_t {
+	/// Allows the child in both keyboard and mouse layouts and controller layouts.
 	None              = 0,
+	/// Allows the child only in layouts for keyboard and mouse.
 	KeyboardMouseOnly = 0x00000001U,
+	/// Allows the child only in controller layouts.
 	ControllerOnly    = 0x00000002U,
 };
 
+/// Selects the stock panel that receives a child layout. The plugin supplies this value in ChildLayoutRegistration.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class StockPanel : uint32_t {
+	/// Selects no stock panel. registerChildLayout rejects this value.
 	Unknown         = 0,
+	/// Selects the stock player inventory as the parent of the child layout.
 	PlayerInventory = 1,
 };
 
+/// Selects how a controller route presents its panel. The plugin sets these bits in ControllerRouteRegistration.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ControllerRouteFlags : uint32_t {
+	/// Opens and focuses only the plugin panel. The panel cannot use GameplayLeftSlot.
 	None                    = 0,
+	/// Uses the two-panel controller display. Set GameplayLeftSlot on the registered panel to put it on the left
+	/// and open stock player inventory as its separate companion on the right.
+	/// D2RLoader closes that companion when the route closes, as it does for the stock hireling inventory tab.
 	PairWithPlayerInventory = 0x00000001U,
 };
 
-// Each placement names the stock controller tab that the route tab follows.
-// Pause stays the last stock tab.
+/// Selects the stock controller tab that a route tab follows. The plugin supplies this value in ControllerRouteRegistration.
+/// Routes do not change the stock tab order. Pause stays the last stock tab in the stock layout.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ControllerRoutePlacement : uint32_t {
+	/// Selects no stock tab. registerControllerRoute rejects this value.
 	Unknown                = 0,
+	/// Inserts the route tab after the player inventory tab.
 	AfterPlayerInventory   = 1,
+	/// Inserts the route tab after the party tab.
+	/// @since 0.5.0
 	AfterParty             = 2,
+	/// Inserts the route tab after the quest log tab.
+	/// @since 0.5.0
 	AfterQuestLog          = 3,
+	/// Inserts the route tab after the character tab.
+	/// @since 0.5.0
 	AfterCharacter         = 4,
+	/// Inserts the route tab after the skill tree tab.
+	/// @since 0.5.0
 	AfterSkillTree         = 5,
+	/// Inserts the route tab after the hireling inventory tab.
+	/// @since 0.5.0
 	AfterHirelingInventory = 6,
 };
 
@@ -133,85 +212,100 @@ constexpr auto HasFlag(ControllerRouteFlags flags, ControllerRouteFlags flag) no
 	return FlagsValue(flags & flag) != 0;
 }
 
-// A missing cached widget reports Closed. Unknown means its native state is
-// inconsistent: visible without active, or active without visible.
-
-// Register panels from D2RLoaderLoadPlugin. Set structSize to
-// PanelRegistrationSize. localId belongs to the calling plugin and uses 1-64
-// ASCII letters, digits, hyphens, or underscores. Do not use a slash. D2RLoader
-// copies localId before registerPanel returns.
-// The matching layout's root type must be Panel or a derived panel type, and
-// its root name must be exactly <plugin-id>/<localId>. A generic Widget root is
-// a valid layout resource but is not a panel and will be rejected when opened.
-// CloseOnEscape lets Escape close an open panel.
-// GameplayLeftSlot is a player-inventory composition: the plugin panel occupies
-// the left side and player inventory occupies the right. Opening it closes
-// incompatible stock compositions using UISwitcher-style behavior. If D2RCore
-// had to open player inventory, closing the plugin panel closes it again;
-// inventory that was already open remains open.
+/// Describes a panel that the plugin registers from D2RLoaderLoadPlugin.
+///
+/// The layout root must be a Panel or a derived panel type. Its name must be exactly <plugin-id>/<localId>.
+/// A generic Widget root is valid in a layout resource, but D2RLoader cannot open it as a panel.
+/// @origin d2rloader
+/// @since 0.2.0
 struct PanelRegistration {
+	/// The size of this structure in bytes. Set it to PanelRegistrationSize.
 	uint32_t    structSize;
+	/// The PanelFlags bits that control how the panel opens, closes, and handles text entry. Use None for no options.
 	PanelFlags  flags;
+	/// The plugin-local ID, as a null-terminated string of 1 to 64 ASCII letters, digits, hyphens, or underscores.
+	/// Do not include a slash. D2RLoader copies the ID before registerPanel returns.
 	const char* localId;
 };
 
-// Set structSize to PanelInfoSize before calling getPanelInfo. The panel and
-// its handle remain owned by D2RCore.
+/// Holds information about a panel registration. The plugin supplies the size and D2RLoader fills the structure.
+/// The panel and its handle remain owned by D2RLoader.
+/// @origin d2rloader
+/// @since 0.2.0
 struct PanelInfo {
+	/// The available size in bytes. Set it to PanelInfoSize. D2RLoader reports the number of bytes it wrote here.
 	uint32_t           structSize;
+	/// The PanelFlags bits from the panel registration.
 	PanelFlags         flags;
+	/// The handle that D2RLoader assigned to this panel registration.
 	RegistrationHandle handle;
+	/// The generation number of the plugin instance that owns this registration.
 	uint64_t           ownerGeneration;
+	/// The stage of the registration's lifetime, separate from whether the panel is open.
 	RegistrationState  registrationState;
+	/// The state of the panel widget. D2RLoader reports Closed for a staged panel.
 	PresentationState  presentationState;
+	/// Reserved. D2RLoader writes zero if this field fits in the output.
 	uint32_t           reserved;
 };
 
-// Bind an InventoryGridWidget child to a registered player page. Both handles
-// must belong to the calling plugin. D2RCore copies childName before returning
-// and applies the binding whenever the panel opens. D2RCore still owns the
-// panel, page, and native widget. flags is zero in v1.
+/// Describes a binding from an InventoryGridWidget child to a registered player page.
+/// The plugin fills this structure during load, while both registrations are staged.
+///
+/// D2RLoader applies the binding whenever the panel opens. D2RLoader still owns the panel, page, and native widget.
+/// @origin d2rloader
+/// @since 0.2.0
 struct PlayerPageGridBinding {
+	/// The size of this structure in bytes. Set it to PlayerPageGridBindingSize.
 	uint32_t                          structSize;
+	/// Binding options. Set this field to zero.
 	uint32_t                          flags;
+	/// The handle of the panel that contains the grid. It must belong to the calling plugin.
 	RegistrationHandle                panel;
+	/// The handle of the player page to show in the grid. It must belong to the calling plugin.
 	Inventory::PageRegistrationHandle page;
+	/// The exact name of a direct InventoryGridWidget child, as a null-terminated string of 1 to 64 printable ASCII characters.
+	/// D2RLoader copies the name before bindPlayerPageGrid returns.
 	const char*                       childName;
 };
 
-// Register during plugin load. localId uses the same plugin-local naming rules
-// as PanelRegistration and resolves to <plugin-id>/<localId>.
-// Panel and child layouts cannot reuse one localId. D2RCore loads that widget
-// layout as a child of the selected stock panel. KeyboardMouseOnly excludes it
-// from controller layouts; ControllerOnly excludes it from keyboard/mouse
-// layouts. The two flags cannot be combined. reserved must be zero in v1.
+/// Describes a widget layout that the plugin registers during load. D2RLoader adds it as a child of the selected stock panel.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ChildLayoutRegistration {
+	/// The size of this structure in bytes. Set it to ChildLayoutRegistrationSize.
 	uint32_t         structSize;
+	/// The input layouts that can include the child. Use None for both or select only one input layout.
 	ChildLayoutFlags flags;
+	/// The parent stock panel. Use StockPanel::PlayerInventory.
 	StockPanel       stockPanel;
+	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
+	/// The layout ID, with the same naming rules as PanelRegistration::localId. Do not reuse a panel or child layout ID.
+	/// The child layout's root name must be <plugin-id>/<localId>. D2RLoader copies the ID before registerChildLayout returns.
 	const char*      localId;
 };
 
-// Add a registered panel as a tab of the controller UI switcher during plugin
-// load. The panel must belong to the calling plugin and still be staged.
-// PairWithPlayerInventory makes the panel the primary left panel and opens the
-// stock player inventory as its separate right-side companion. The route
-// closes that companion again, matching the hireling-inventory lifecycle.
-// Flags None makes a standalone route: D2RCore opens and focuses only the
-// plugin panel. A standalone route cannot use a panel with GameplayLeftSlot.
-// placement names the stock tab that the route tab follows. Routes with the
-// same placement keep the plugin load order. When a mod layout has no tab for
-// the placement, the route has no tab. All plugins together can register 8
-// routes. reserved must be zero, and localizedLabelKey must be a non-empty D2R
-// string key that begins with '@'. D2RCore copies localizedLabelKey before
-// this call returns.
+/// Describes a controller UI switcher tab that the plugin registers during load.
+///
+/// All plugins together can register at most eight routes.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ControllerRouteRegistration {
+	/// The size of this structure in bytes. Set it to ControllerRouteRegistrationSize.
 	uint32_t                 structSize;
+	/// The controller panel display to use. Select None for a standalone panel or PairWithPlayerInventory for the paired display.
 	ControllerRouteFlags     flags;
+	/// The handle of the panel to open. It must belong to the calling plugin and still be staged.
 	RegistrationHandle       panel;
+	/// The stock tab that this route follows. Routes at the same placement keep their registration order during plugin load.
+	/// If a mod layout omits that stock tab, the route has no tab.
 	ControllerRoutePlacement placement;
+	/// Reserved. Set this field to zero.
 	uint32_t                 reserved;
+	/// The null-terminated localization key used for the label. Start with an at sign and include at least one character after it.
+	/// Use at most 255 printable ASCII characters, including the at sign, with no spaces. D2RLoader copies the key during the call.
+	/// A key without a namespace uses the namespace of the calling plugin.
 	const char*              localizedLabelKey;
 };
 

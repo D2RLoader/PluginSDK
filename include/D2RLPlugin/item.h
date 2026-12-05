@@ -21,25 +21,48 @@ inline constexpr uint32_t DefaultValue              = std::numeric_limits<uint32
 inline constexpr uint32_t RandomQualityRecord       = std::numeric_limits<uint32_t>::max();
 inline constexpr uint32_t NoFailedOperation         = std::numeric_limits<uint32_t>::max();
 
+/// Reports the outcome of an item service call. Each function lists the results it can return.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// The service completed the requested operation.
 	Success          = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument  = 1,
+	/// The service cannot perform this operation for the requested item, location, or options.
 	Unsupported      = 2,
+	/// The service could not obtain required game data, resources, or runtime state, or a native step failed.
 	Unavailable      = 3,
+	/// The requested operation conflicts with the current game state, such as an occupied cursor.
 	Conflict         = 4,
+	/// The item code or registration is unknown, or the item or location could not be found or reached.
 	NotFound         = 5,
+	/// The current thread, game scope, or page state prevents the call.
 	Busy             = 6,
+	/// The plugin is not active or D2RLoader could not obtain access for it.
 	OwnerInactive    = 7,
+	/// The handle does not belong to the calling plugin or the required player.
 	OwnerMismatch    = 8,
+	/// The handle no longer identifies the same live player or item in the current session.
 	StaleHandle      = 9,
+	/// A fault occurred during the call or a callback, for example while reading input or writing output.
 	CallbackFault    = 10,
+	/// The custom page policy did not allow the item placement.
 	PolicyRejected   = 11,
+	/// The operation requires a local game or a game hosted by this process.
 	NotAuthoritative = 12,
+	/// The tooltip buffer is absent or too small for the text and its null terminator.
+	/// @since 0.4.0
 	BufferTooSmall   = 13,
 };
 
+/// Identifies optional operations that D2RLoader advertises in ItemService::capabilities.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class ItemServiceCapability : uint64_t {
+	/// The service supports creating items in shared stash tabs and moving items to or from those tabs.
 	SharedStashWrite = 1ULL << 0U,
+	/// The service supports adding an affix with augmentItemAffix.
 	AffixAugment     = 1ULL << 1U,
 };
 
@@ -47,46 +70,86 @@ constexpr auto ItemServiceCapabilityBit(ItemServiceCapability capability) noexce
 	return static_cast<uint64_t>(capability);
 }
 
+/// Identifies the game's item quality in a snapshot or selects a quality for creation or preview.
+/// @origin game
+/// @since 0.2.0
 enum class Quality : uint32_t {
+	/// No quality is specified. A creation or preview request cannot use this value.
 	Unknown  = 0,
+	/// Low quality, such as Cracked. A preview cannot use this quality.
 	Inferior = 1,
+	/// Standard quality, without a low or superior quality modifier.
 	Normal   = 2,
+	/// High base quality, distinct from Magic quality.
 	Superior = 3,
+	/// Magic quality, with room for at most one magic prefix and one magic suffix.
 	Magic    = 4,
+	/// An item from a SetItems row.
 	Set      = 5,
+	/// Rare quality, which can hold more magic affixes than Magic quality.
 	Rare     = 6,
+	/// An item from a UniqueItems row.
 	Unique   = 7,
+	/// The quality used for crafted items.
 	Crafted  = 8,
 };
 
+/// Identifies an item's location as classified by D2RLoader or selects a destination for an item.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ItemContainer : uint32_t {
+	/// D2RLoader could not classify the location, or there is no item to locate.
 	Unknown       = 0,
+	/// An equipped slot, such as a weapon or armor slot.
 	Equipment     = 1,
+	/// The item held on the player's cursor.
 	Cursor        = 2,
+	/// A slot in the player's belt.
 	Belt          = 3,
+	/// The player's main inventory grid.
 	Inventory     = 4,
+	/// The storage grid inside the Horadric Cube.
 	Cube          = 5,
+	/// The player's trade inventory page.
 	Trade         = 6,
+	/// The character's own stash grid.
 	PersonalStash = 7,
+	/// A stash tab shared between characters.
 	SharedStash   = 8,
+	/// A custom inventory page provided by D2RLoader.
 	CustomPage    = 9,
+	/// The item is on the ground in the game world.
 	Ground        = 10,
 };
 
+/// Selects how D2RLoader chooses a position in an ItemDestination.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Placement : uint32_t {
+	/// Uses the first free grid position that fits, or the player's position for ground creation.
 	Automatic = 0,
+	/// Uses the supplied top-left grid cell or ground coordinates.
 	Exact     = 1,
 };
 
+/// Selects where D2RLoader obtains the seeds for item creation.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class SeedMode : uint32_t {
+	/// Uses game-generated seeds. Set both seed fields to zero.
 	Random        = 0,
+	/// Uses the supplied generationSeed and itemSeed. D2RLoader checks both values on the resulting item.
 	Deterministic = 1,
 };
 
-// StartItem marks the item as a character start item, like the charstats.txt
-// items of a new character.
+/// Defines the optional bits that the plugin can set in ItemCreateSpec::flags.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ItemCreateFlag : uint32_t {
+	/// Allows creation of a Unique item whose row was already generated in this game. Use only with Unique quality.
 	AllowDuplicateUnique = 1U << 0U,
+	/// Marks the item as a character start item, like an item from charstats.txt that a new character receives.
+	/// @since 0.4.0
 	StartItem            = 1U << 1U,
 };
 
@@ -96,17 +159,31 @@ constexpr auto ItemCreateFlagBit(ItemCreateFlag flag) noexcept -> uint32_t {
 
 inline constexpr uint32_t AllItemCreateFlags = ItemCreateFlagBit(ItemCreateFlag::AllowDuplicateUnique) | ItemCreateFlagBit(ItemCreateFlag::StartItem);
 
+/// Selects what to do with items inserted into the sockets of an item that will be destroyed.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class SocketedItemPolicy : uint32_t {
+	/// Refuses to destroy an item that contains any socketed item.
 	RejectIfNotEmpty = 0,
+	/// Permits destruction of the item and all items in its sockets.
 	DestroyContents  = 1,
 };
 
+/// Defines the bits that select which fields a plugin requests to change in an item edit.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class EditField : uint32_t {
+	/// Sets the stack quantity or amount of gold from ItemEdit::quantity.
 	Quantity   = 1U << 0U,
+	/// Sets the item's current durability, not its maximum durability.
 	Durability = 1U << 1U,
+	/// Sets or clears the identified state from the ItemStateIdentified bit in stateFlags.
 	Identified = 1U << 2U,
+	/// Sets the native item level, distinct from the level required to use the item.
 	ItemLevel  = 1U << 3U,
+	/// Uses ItemEdit::socketCount as the exact total number of sockets.
 	Sockets    = 1U << 4U,
+	/// Uses the ItemStateEthereal bit in stateFlags. An already ethereal item cannot be made non-ethereal.
 	Ethereal   = 1U << 5U,
 };
 
@@ -141,15 +218,20 @@ constexpr auto MakeItemCode(const char (&value)[Size]) noexcept -> uint32_t {
 	return MakeItemCode(value[0], Size > 2 ? value[1] : ' ', Size > 3 ? value[2] : ' ', Size > 4 ? value[3] : ' ');
 }
 
-// A property means one Properties.txt row, not one ItemStatCost.txt stat.
-// propertyId is that row's numeric *Id. parameter follows the Properties row
-// and is zero for many ordinary properties. D2R applies it through the cube
-// recipe engine, so one property may change several stats. Use equal minimum
-// and maximum values for an exact result.
+/// Describes one property that the plugin asks the game to apply during item creation.
+///
+/// A property uses one Properties.txt row, not an ItemStatCost.txt stat. The game applies it through
+/// its Cube recipe engine, so one property can change several stats. Set minimum and maximum equal for an exact value.
+/// @origin d2rloader
+/// @since 0.2.0
 struct PropertySpec {
+	/// The numeric *Id of the Properties.txt row to apply.
 	uint32_t propertyId;
+	/// The parameter for that Properties.txt row. Many ordinary properties use zero.
 	int32_t  parameter;
+	/// The lower bound of the property's value. It cannot exceed maximum.
 	int32_t  minimum;
+	/// The upper bound of the property's value, in the units that the property uses.
 	int32_t  maximum;
 };
 
@@ -157,118 +239,181 @@ constexpr auto MakeExactProperty(uint32_t propertyId, int32_t value, int32_t par
 	return { propertyId, parameter, value, value };
 }
 
-// Automatic finds the first free cell. Exact uses x/y as a top-left inventory
-// cell or a ground coordinate. customPageHandle is required only for CustomPage.
-// sharedStashPage is a zero-based normal tab number. It is used only when the
-// destination is SharedStash and structSize includes that field.
+/// Describes where to place an item. The plugin fills it for item creation or a move.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemDestination {
+	/// The size of this structure in bytes. Set it to ItemDestinationSize.
 	uint32_t      structSize;
+	/// Destination flags. Set this field to zero.
 	uint32_t      flags;
+	/// The item location to use. Supported destinations depend on the operation.
 	ItemContainer container;
+	/// Finds the first free grid cell that fits or uses x and y. Automatic ground creation uses the player's position.
 	Placement     placement;
+	/// The page registration handle for a CustomPage destination. Set it to zero for other containers.
 	uint64_t      customPageHandle;
+	/// The horizontal coordinate of the top-left grid cell or ground position for Exact placement.
 	uint32_t      x;
+	/// The vertical coordinate of the top-left grid cell or ground position for Exact placement.
 	uint32_t      y;
+	/// The zero-based normal tab number for SharedStash. The destination and request sizes must include this field.
+	/// @since 0.3.0
 	uint32_t      sharedStashPage;
+	/// Reserved. Set this field to zero.
+	/// @since 0.3.0
 	uint32_t      reserved;
 };
 
-// qualityRecordId is a zero-based SetItems or UniqueItems row for forced Set or
-// Unique creation. RandomQualityRecord lets D2R select a compatible row. D2R's
-// once-per-game rule for each Unique row remains active by default. Set the
-// AllowDuplicateUnique flag only when the plugin intentionally permits a
-// previously generated Unique row to be selected again.
-// prefixIds and suffixIds are one-based IDs in D2R's combined MagicSuffix,
-// MagicPrefix, and AutoMagic table. Zero leaves that slot unforced. A prefix ID
-// must point to MagicPrefix, and a suffix ID must point to MagicSuffix. For
-// example, with 10 suffix rows, MagicPrefix table-local ID 1 has combined ID 11.
-// quantity and durability use DefaultValue to keep the native default.
-// socketCount is the exact number of empty sockets requested.
+/// Describes an item to create and where to place it. The plugin fills this structure.
+///
+/// Affix slots use one-based IDs in the game's combined MagicSuffix, MagicPrefix, and AutoMagic table.
+/// For example, with 10 suffix rows, MagicPrefix table-local ID 1 has combined ID 11.
+/// The game's once-per-game rule for each Unique row applies unless the plugin sets AllowDuplicateUnique.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemCreateSpec {
+	/// The size of this structure in bytes. Set it to ItemCreateSpecSize.
 	uint32_t            structSize;
+	/// A mask of ItemCreateFlag bits. Zero keeps the default creation rules.
 	uint32_t            flags;
+	/// The game's four-byte base item code. Use MakeItemCode to encode it.
 	uint32_t            code;
+	/// The requested game quality. Select Inferior through Crafted.
 	Quality             quality;
+	/// The zero-based SetItems or UniqueItems row for forced creation. Use RandomQualityRecord to leave the row to the game.
 	uint32_t            qualityRecordId;
+	/// The requested native item level, from 1 to INT32_MAX. The game must be able to create the item at that level.
 	uint32_t            itemLevel;
+	/// Up to three forced prefixes. Each nonzero combined ID must refer to MagicPrefix. Zero leaves that slot unforced.
 	uint32_t            prefixIds[3];
+	/// Up to three forced suffixes. Each nonzero combined ID must refer to MagicSuffix. Zero leaves that slot unforced.
 	uint32_t            suffixIds[3];
+	/// Selects game-generated seeds or the supplied seed pair.
 	SeedMode            seedMode;
+	/// The native initialization seed to use in Deterministic mode. Set it to zero in Random mode.
 	uint32_t            generationSeed;
+	/// The native saved item seed to use in Deterministic mode. Set it to zero in Random mode.
 	uint32_t            itemSeed;
+	/// The requested positive stack quantity or gold amount, at most INT32_MAX and within the applicable stack limit.
+	/// Use DefaultValue to keep the game's default quantity.
 	uint32_t            quantity;
+	/// The requested current durability, at most the item's maximum. Use DefaultValue to keep the game's default durability.
 	uint32_t            durability;
+	/// The exact number of empty sockets requested, from zero to six and subject to the item's limit.
 	uint32_t            socketCount;
+	/// A mask of ItemStateIdentified and ItemStateEthereal. Zero requests neither state.
 	uint32_t            stateFlags;
+	/// The number of entries in properties, at most MaxProperties.
 	uint32_t            propertyCount;
+	/// The array of properties to apply. It may be null if propertyCount is zero.
 	const PropertySpec* properties;
+	/// Where to place the new item, for example in an inventory grid, on the cursor, or on the ground.
 	ItemDestination     destination;
 };
 
-// This is a copy. quantity is one for a non-stackable item. For Inferior, Set,
-// and Unique items, qualityRecordId is a zero-based row in LowQualityItems,
-// SetItems, and UniqueItems, respectively. Do not use it for other qualities.
-// prefixIds and suffixIds use the same combined IDs as ItemCreateSpec. For a
-// completed runeword, prefixIds[0] instead holds its name string ID.
-// sharedStashPage is UINT32_MAX when the tab is not known.
+/// Holds a copy of an item's identity, location, and basic state. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemInfo {
+	/// The size of this structure in bytes. Set it to ItemInfoSize before getItemInfo. D2RLoader also writes that size.
 	uint32_t      structSize;
+	/// Snapshot flags. D2RLoader sets this field to zero.
 	uint32_t      flags;
+	/// The item handle that D2RLoader assigned to the calling plugin.
 	ItemHandle    handle;
+	/// The game's four-byte base item code, or zero if the base item row is unavailable.
 	uint32_t      code;
+	/// The game's base item class ID, which identifies the item data row.
 	uint32_t      classId;
+	/// The game's runtime unit ID, distinct from the SDK item handle.
 	uint32_t      runtimeId;
+	/// The location that D2RLoader determined from the item's native mode and inventory page.
 	ItemContainer container;
+	/// The game's inventory page number, or -1 if the item has no page.
 	int32_t       inventoryPage;
+	/// The zero-based shared stash tab number, or UINT32_MAX if the tab is unknown or the item is elsewhere.
 	uint32_t      sharedStashPage;
+	/// The game's body location ID for the item's equipment slot.
 	int32_t       bodyLocation;
+	/// The horizontal position from the game's item location snapshot.
 	int32_t       x;
+	/// The vertical position from the game's item location snapshot.
 	int32_t       y;
+	/// The game's current quality number for the item.
 	Quality       quality;
+	/// The game's current item level, not the level required to use the item.
 	uint32_t      itemLevel;
+	/// The stack quantity or amount of gold. A non-stackable item other than gold has a quantity of one.
 	int32_t       quantity;
+	/// The item's current durability from the game's Durability stat.
 	int32_t       durability;
+	/// The maximum durability calculated by the game for this item.
 	int32_t       maximumDurability;
+	/// The zero-based row in LowQualityItems, SetItems, or UniqueItems for Inferior, Set, or Unique quality, respectively.
+	/// Do not use this field for other qualities.
 	int32_t       qualityRecordId;
+	/// The game's item initialization seed.
 	uint32_t      generationSeed;
+	/// The game's saved starting seed for the item.
 	uint32_t      itemSeed;
+	/// A mask of ItemStateIdentified and ItemStateEthereal for the item's current state.
 	uint32_t      stateFlags;
+	/// The total number of sockets, including empty sockets.
 	uint32_t      socketCount;
+	/// The number of items inserted into the sockets.
 	uint32_t      socketedItemCount;
+	/// Three prefix slots in the same combined ID space as ItemCreateSpec. For a completed runeword,
+	/// prefixIds[0] instead contains the game's name string ID for the runeword.
 	uint32_t      prefixIds[3];
+	/// Three suffix slots in the same combined ID space as ItemCreateSpec.
 	uint32_t      suffixIds[3];
 };
 
 inline constexpr uint32_t ItemDetailRuneword = 1U << 0U;
 
-// This is one entry from an item-owned magic stat list. It is not the item's
-// final stat total. Several entries can have the same statId and layer.
+/// Holds one entry that D2RLoader copies from an item-owned magic stat list, not the item's final stat total.
+/// Several entries can have the same statId and layer.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemStatValue {
+	/// The game's stat ID from the list entry, as used by ItemStatCost.
 	uint32_t statId;
+	/// The game's layer value for this entry. Its meaning depends on the stat ID.
 	uint32_t layer;
+	/// The raw value in native stat units for this entry alone.
 	int32_t  value;
+	/// The native flags of the stat list that supplied this entry.
 	uint32_t listFlags;
 };
 
-// Read this with getItemDetails. For Inferior items, lowQualityRecordId is a
-// zero-based LowQualityItems row. For other qualities it is -1. A completed
-// runeword has ItemDetailRuneword set. runewordRecordId is a zero-based Runes
-// row, or -1 if its recipe and stored name ID do not select one row. statCount is the
-// number of item-owned magic stat entries, including repeated stat IDs.
+/// Holds an item's low quality or runeword details and its stat count. D2RLoader fills it for getItemDetails.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemDetails {
+	/// The size of this structure in bytes. Set it to ItemDetailsSize before the call. D2RLoader also writes that size.
 	uint32_t structSize;
+	/// A mask that contains ItemDetailRuneword for a completed runeword and is zero otherwise.
 	uint32_t flags;
+	/// The zero-based LowQualityItems row for an Inferior item, or -1 if there is no valid row.
 	int32_t  lowQualityRecordId;
+	/// The zero-based Runes row, or -1 if the recipe and stored name ID do not identify a matching row.
 	int32_t  runewordRecordId;
+	/// The game's stored runeword name string ID, or zero if the item is not a completed runeword.
 	uint32_t runewordNameId;
+	/// The number of item-owned magic stat entries, including repeated IDs. The stats array must have room for this many.
 	uint32_t statCount;
 };
 
-// One exact total across the preview's item-owned magic stat lists.
-// Values use native units. For example, MaxHp 5120 means +20 life.
+/// Describes one exact stat total that the plugin requests across the preview item's magic stat lists.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemPreviewStat {
+	/// The game's ItemStatCost stat ID. It must fit in 16 bits and refer to an existing row.
 	uint32_t statId;
+	/// The game's stat layer to override. Each stat ID and layer pair may appear only once in the request.
 	uint32_t layer;
+	/// The exact total in native stat units. For example, a MaxHp value of 5120 means +20 life.
 	int32_t  value;
 };
 
@@ -278,28 +423,40 @@ struct ItemPreviewStat {
 // show item values.
 inline constexpr uint32_t ItemPreviewShowStatRanges = 1U << 0U;
 
-// Builds a disposable display item, not an inventory item. It does not change
-// gameplay items, unique-drop flags, or player inventory. Unlisted rolls use native
-// preview values and are examples, not a promise of a purchase result.
-// qualityRecordId is a SetItems or UniqueItems row. Use UINT32_MAX otherwise.
-// runewordRecordId is a Runes row, or UINT32_MAX for no runeword.
-// Affixes use one-based IDs within MagicPrefix or MagicSuffix. Zero means none.
-// These differ from ItemCreateSpec's combined IDs. Inferior is unsupported.
-// The stats array overrides modifier totals after native quality and affix properties.
-// flags accepts zero or ItemPreviewShowStatRanges. Other bits are invalid.
+/// Describes a temporary display item for getItemPreviewTooltip. The plugin fills this structure.
+///
+/// The preview does not change gameplay items, unique-drop flags, or the player's inventory.
+/// Unspecified rolls use the game's preview values. These examples do not predict the result of a purchase.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ItemPreviewSpec {
+	/// The size of this structure in bytes. Set it to ItemPreviewSpecSize.
 	uint32_t               structSize;
+	/// Set ItemPreviewShowStatRanges to show ranges or zero to show values. Other bits are invalid.
 	uint32_t               flags;
+	/// The game's four-byte base item code. Use MakeItemCode to encode it.
 	uint32_t               code;
+	/// The requested game quality. Select Normal through Crafted. Inferior is not supported.
 	Quality                quality;
+	/// The zero-based SetItems or UniqueItems row for Set or Unique quality. Use UINT32_MAX for other qualities.
 	uint32_t               qualityRecordId;
+	/// The zero-based Runes row for a Normal or Superior item, or UINT32_MAX for no runeword.
 	uint32_t               runewordRecordId;
+	/// The native item level to use for the preview, from 1 to 99.
 	uint32_t               itemLevel;
+	/// A mask of ItemStateIdentified and ItemStateEthereal for the preview item. Zero sets neither state.
 	uint32_t               stateFlags;
+	/// The requested number of sockets, from zero to six. It must match the rune count if a runeword is specified.
 	uint32_t               socketCount;
+	/// One-based MagicPrefix IDs, not combined IDs. Zero omits the prefix. Magic quality can use only the first slot.
+	/// Rare and Crafted quality can use all three slots. Other qualities must leave all slots zero.
 	uint32_t               prefixIds[3];
+	/// One-based MagicSuffix IDs, not combined IDs. Zero omits the suffix. Magic quality can use only the first slot.
+	/// Rare and Crafted quality can use all three slots. Other qualities must leave all slots zero.
 	uint32_t               suffixIds[3];
+	/// The number of entries in stats, at most MaxItemPreviewStats.
 	uint32_t               statCount;
+	/// The stat overrides, or null if statCount is zero. They apply after the game's quality and affix properties.
 	const ItemPreviewStat* stats;
 };
 
@@ -309,244 +466,407 @@ static_assert(sizeof(ItemPreviewStat) == 12);
 static_assert(offsetof(ItemPreviewSpec, stats) == 64);
 static_assert(sizeof(ItemPreviewSpec) == 72);
 
-// fields chooses what changes. The public handle and native item stay intact.
-// Turning ethereal off is unsupported because D2R's native 3/2 base-stat
-// conversion cannot be safely reversed.
+/// Describes an edit that the plugin requests on an existing item. The item keeps its handle and native unit.
+///
+/// D2RLoader cannot safely reverse the game's 3/2 base stat adjustment for ethereal items.
+/// An edit cannot turn the ethereal state off.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ItemEdit {
+	/// The size of this structure in bytes. Set it to ItemEditSize.
 	uint32_t structSize;
+	/// Edit flags. Set this field to zero.
 	uint32_t flags;
+	/// A nonzero mask of EditField bits that selects the values to change.
 	uint32_t fields;
+	/// The requested ItemStateIdentified and ItemStateEthereal bits. Only the states selected by fields change.
 	uint32_t stateFlags;
+	/// The new positive stack quantity or gold amount, at most INT32_MAX and subject to the stack limit where applicable.
 	uint32_t quantity;
+	/// The new current durability, from zero to the maximum, for an item with durability.
 	uint32_t durability;
+	/// The new native item level, from 1 to INT32_MAX.
 	uint32_t itemLevel;
+	/// The new total socket count. It cannot exceed six or the item's limit, or be less than the occupied socket count.
 	uint32_t socketCount;
 };
 
-// quantity is the logical amount consumed. Non-stackable items have a logical
-// quantity of one. Consuming less than a stack updates it in place; consuming
-// the whole logical quantity destroys it after the transaction commits.
+/// Describes one item that the plugin wants to consume in an exchange.
+/// @origin d2rloader
+/// @since 0.2.0
 struct TransactionInput {
+	/// The handle of an item that belongs to the transaction's player. Use each handle only once in the transaction.
 	ItemHandle         item;
+	/// The positive logical quantity to consume. A non-stackable item other than gold counts as one.
+	/// A partial debit updates the stack or gold in place. Committing a whole debit destroys the item.
 	uint32_t           quantity;
+	/// Whether a whole debit can destroy items inserted into the consumed item's sockets.
 	SocketedItemPolicy socketedItemPolicy;
 };
 
-// Every input and output belongs to player. D2RLoader writes output handles only
-// after the whole exchange commits. outputCapacity must cover outputCount. If
-// validation, creation, placement, or capacity fails, nothing commits and every
-// staged native item is rolled back.
+/// Describes an exchange of existing items for new items. The plugin fills it for executeTransaction.
+///
+/// D2RLoader does not commit if validation, creation, placement, or capacity checks fail.
+/// It destroys staged outputs and attempts to restore any inputs that it detached before commit.
+/// @origin d2rloader
+/// @since 0.2.0
 struct Transaction {
+	/// The size of this structure in bytes. Set it to TransactionSize.
 	uint32_t                structSize;
+	/// Exchange flags. Set this field to zero.
 	uint32_t                flags;
+	/// The handle of the player associated with all inputs and outputs.
 	PlayerHandle            player;
+	/// The number of entries in inputs, from 1 to MaxTransactionInputs.
 	uint32_t                inputCount;
+	/// The number of entries in outputs, from zero to MaxTransactionOutputs.
 	uint32_t                outputCount;
+	/// The non-null array of inputs to consume.
 	const TransactionInput* inputs;
+	/// The array of creation specs, all with the same structSize, or null if outputCount is zero.
 	const ItemCreateSpec*   outputs;
+	/// The writable array for the output handles, or null if outputCount is zero. D2RLoader writes handles after commit.
 	ItemHandle*             outputItems;
+	/// The number of handles that outputItems can hold. It must be at least outputCount.
 	uint32_t                outputCapacity;
+	/// Reserved. Set this field to zero.
 	uint32_t                reserved;
 };
 
+/// Holds the output count of an exchange. The plugin supplies the buffer and D2RLoader fills it for executeTransaction.
+/// @origin d2rloader
+/// @since 0.2.0
 struct TransactionResult {
+	/// The size in bytes. Set it to TransactionResultSize before the call. D2RLoader also writes that size.
 	uint32_t structSize;
+	/// Exchange result flags. D2RLoader sets this field to zero.
 	uint32_t flags;
+	/// The number of handles written to Transaction::outputItems after commit. D2RLoader initializes the count to zero.
 	uint32_t outputCount;
+	/// Reserved. D2RLoader writes zero.
 	uint32_t reserved;
 };
 
+/// Selects the payload that the plugin supplies in an ExistingItemOperation.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ExistingItemOperationKind : uint32_t {
+	/// Uses debit to reduce the amount without consuming the whole item.
 	Debit = 1,
+	/// Uses edit to change reversible fields on the item.
 	Edit  = 2,
+	/// Uses move to place the same item in a storage grid.
 	Move  = 3,
 };
 
+/// Describes a partial debit that the plugin requests in an existing item transaction.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemDebit {
+	/// The positive amount to subtract from the logical quantity. At least one must remain.
 	uint32_t quantity;
+	/// Reserved. Set this field to zero.
 	uint32_t reserved;
 };
 
-// Only reversible fields are accepted here. Quantity uses Debit instead.
+/// Describes reversible changes that the plugin requests in an existing item transaction. Use Debit to change quantity.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemEdit {
+	/// A nonzero mask of the Durability, Identified, and ItemLevel bits of EditField. Other bits are invalid.
 	uint32_t fields;
+	/// Set ItemStateIdentified to identify the item or zero to clear it. Set zero if fields does not select Identified.
 	uint32_t stateFlags;
+	/// The new current durability, from zero to the item's maximum, when fields selects Durability.
 	uint32_t durability;
+	/// The new native item level, from 1 to INT32_MAX, when fields selects ItemLevel.
 	uint32_t itemLevel;
 };
 
+/// Describes a move that the plugin requests in an existing item transaction.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemMove {
+	/// The destination grid: inventory, Cube, personal stash, shared stash, or the current custom page.
 	ItemDestination destination;
 };
 
 inline constexpr uint32_t AllExistingItemEditFields = EditFieldBit(EditField::Durability) | EditFieldBit(EditField::Identified) | EditFieldBit(EditField::ItemLevel);
 
-// Each item handle may appear only once. Debit must leave the item with a
-// positive logical quantity, so every operation preserves its handle and native
-// identity. Debit and Edit accept stored or cursor items. Move accepts stored
-// inventory, Cube, personal stash, shared stash, and the current custom page.
-// Equipment, cursor, belt, trade, corpse, and ground moves are rejected before
-// mutation. Shared-stash moves require ItemServiceCapability::SharedStashWrite.
+/// Describes one operation that the plugin requests on an existing item. It keeps the item's handle and native identity.
+///
+/// Debit and Edit accept stored items or items on the cursor. Move accepts items in an inventory, Cube,
+/// personal stash, shared stash, or the current custom page. It rejects moves involving equipment, the cursor,
+/// the belt, trade, a corpse, or the ground before mutation. Shared stash moves require SharedStashWrite.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemOperation {
+	/// The size of this structure in bytes. Set it to ExistingItemOperationSize.
 	uint32_t                  structSize;
+	/// Operation flags. Set this field to zero.
 	uint32_t                  flags;
+	/// The operation to perform. This value selects the corresponding union field.
 	ExistingItemOperationKind kind;
+	/// Reserved. Set this field to zero.
 	uint32_t                  reserved;
+	/// The handle of the item to change. Each handle can appear only once in the transaction.
 	ItemHandle                item;
 
 	union {
+		/// The amount to subtract when kind is Debit.
 		ExistingItemDebit debit;
+		/// The reversible field changes to apply when kind is Edit.
 		ExistingItemEdit  edit;
+		/// The destination to use when kind is Move.
 		ExistingItemMove  move;
+		/// Reserved storage for the union. No value of kind selects this field.
 		uint8_t           reservedData[32];
 	};
 };
 
+/// Describes a batch of changes to existing items. The plugin fills it for executeExistingItemTransaction.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemTransaction {
+	/// The size of this structure in bytes. Set it to ExistingItemTransactionSize.
 	uint32_t                     structSize;
+	/// Batch flags. Set this field to zero.
 	uint32_t                     flags;
+	/// The handle of the player whose items the batch changes.
 	PlayerHandle                 player;
+	/// The number of entries in operations, from 1 to MaxExistingItemOperations.
 	uint32_t                     operationCount;
+	/// Reserved. Set this field to zero.
 	uint32_t                     reserved;
+	/// The non-null array of operations. Every entry must have the same structSize.
 	const ExistingItemOperation* operations;
 };
 
-// failureIndex is NoFailedOperation on success or when failure happened before
-// an operation could be selected. committedOperationCount is zero on failure.
+/// Holds the batch outcome. The plugin supplies the buffer and D2RLoader fills it for executeExistingItemTransaction.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ExistingItemTransactionResult {
+	/// The size in bytes. Set it to ExistingItemTransactionResultSize before the call. D2RLoader also writes that size.
 	uint32_t structSize;
+	/// Batch result flags. D2RLoader sets this field to zero.
 	uint32_t flags;
+	/// The number of operations committed. The failure result contains zero.
 	uint32_t committedOperationCount;
+	/// The zero-based index of the failed operation, or NoFailedOperation on success or if no operation was identified.
 	uint32_t failureIndex;
 };
 
-// Splits quantity from one stored stack and puts the new stack on the cursor.
-// The source keeps its handle and saved identity. The cursor must be empty,
-// and quantity must leave at least one item in the source stack.
+/// Describes the plugin's request to split a stored stack onto an empty cursor. The source keeps its saved identity.
+/// @origin d2rloader
+/// @since 0.3.0
 struct SplitStackRequest {
+	/// The size of this structure in bytes. Set it to SplitStackRequestSize.
 	uint32_t     structSize;
+	/// Split flags. Set this field to zero.
 	uint32_t     flags;
+	/// The handle of the player who owns the stack and whose cursor receives the new stack.
 	PlayerHandle player;
+	/// The handle of the stored, stackable item to split. It cannot be gold or have filled sockets. It keeps this handle.
 	ItemHandle   sourceItem;
+	/// The positive number to move to the new stack. At least one must remain in the source stack.
 	uint32_t     quantity;
+	/// Reserved. Set this field to zero.
 	uint32_t     reserved;
 };
 
-// cursorItem is the new stack. remainingQuantity is the source stack's new
-// quantity. Both values are cleared when the split fails.
+/// Holds the new stack and remaining quantity. The plugin supplies the buffer and D2RLoader fills it for splitStack.
+/// @origin d2rloader
+/// @since 0.3.0
 struct SplitStackResult {
+	/// The size of this structure in bytes. Set it to SplitStackResultSize before the call. D2RLoader also writes that size.
 	uint32_t   structSize;
+	/// Split result flags. D2RLoader sets this field to zero.
 	uint32_t   flags;
+	/// The handle of the new stack on the cursor. D2RLoader initializes it to InvalidItemHandle before the split.
 	ItemHandle cursorItem;
+	/// The quantity left in the source stack. D2RLoader initializes it to zero before the split.
 	uint32_t   remainingQuantity;
+	/// Reserved. D2RLoader writes zero.
 	uint32_t   reserved;
 };
 
-// Where pickUpGroundItem puts the item. Automatic uses the rules of a stock
-// click: a scroll goes into a matching tome, then the belt, then the first
-// free inventory cell. Cursor puts the item on the empty cursor.
+/// Selects where pickUpGroundItem puts the item. Both choices require an empty cursor.
+/// @origin d2rloader
+/// @since 0.5.0
 enum class GroundPickupPlacement : uint32_t {
+	/// Uses the game's normal click placement. A scroll tries a matching tome, then the belt,
+	/// then the first free inventory cell.
 	Automatic = 0,
+	/// Puts the item on the player's empty cursor.
 	Cursor    = 1,
 };
 
-// Picks up one ground item for player, as a click on the item does. item
-// comes from InventoryService::forEachGroundItem. maxDistance is the reach in
-// subtiles: zero uses the stock reach of 4, and the maximum is 50. The line
-// from the player to the item must be free. Set flags and reserved to zero.
+/// Describes a ground item that the plugin wants the player to pick up as with a click. The line to the item must be clear.
+/// @origin d2rloader
+/// @since 0.5.0
 struct GroundPickupRequest {
+	/// The size of this structure in bytes. Set it to GroundPickupRequestSize.
 	uint32_t              structSize;
+	/// Pickup flags. Set this field to zero.
 	uint32_t              flags;
+	/// The handle of the player who picks up the item.
 	PlayerHandle          player;
+	/// The handle of the ground item. Use InventoryService::forEachGroundItem to find it.
 	ItemHandle            item;
+	/// Selects normal click placement or placement on the cursor.
 	GroundPickupPlacement placement;
+	/// The reach in subtiles. Zero uses the game's normal reach of 4. The maximum is 50.
 	uint32_t              maxDistance;
 };
 
-// item is the picked-up item. It keeps its unit id, so it is usually the
-// same handle as the request. container tells where it went: Belt,
-// Inventory, or Cursor. When the item does not exist after the pickup, for
-// example a scroll that went into a tome, item is invalid and container is
-// Unknown. Both values are cleared when the pickup fails.
+/// Holds the result of a pickup. The plugin supplies the buffer and D2RLoader fills it for pickUpGroundItem.
+/// @origin d2rloader
+/// @since 0.5.0
 struct GroundPickupResult {
+	/// The size in bytes. Set it to GroundPickupResultSize before the call. D2RLoader also writes that size.
 	uint32_t      structSize;
+	/// Pickup result flags. D2RLoader sets this field to zero.
 	uint32_t      flags;
+	/// The surviving item's handle, usually the request handle because the unit ID stays the same.
+	/// D2RLoader initializes it to InvalidItemHandle. It stays invalid if the item is gone or no handle is available.
 	ItemHandle    item;
+	/// Where the surviving item went: Belt, Inventory, or Cursor. D2RLoader initializes it to Unknown before pickup.
+	/// It stays Unknown if no item survives, for example when a scroll goes into a tome or the player picks up gold.
 	ItemContainer container;
+	/// Reserved. D2RLoader writes zero.
 	uint32_t      reserved;
 };
 
+/// Selects whether the plugin requests a random affix or specifies its ID.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class AffixSelection : uint32_t {
+	/// Rolls an eligible affix of the requested kind. Set affixId to zero.
 	RandomEligible = 0,
+	/// Requests one combined affix ID. The plugin must specify Prefix or Suffix.
 	ExplicitId     = 1,
 };
 
+/// Identifies whether an affix is a prefix or suffix, or allows either when choosing a random affix.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class AffixKind : uint32_t {
+	/// Lets D2RLoader choose between sides with room and an eligible affix. Use only with RandomEligible.
 	Either = 0,
+	/// Selects or identifies an affix from MagicPrefix.
 	Prefix = 1,
+	/// Selects or identifies an affix from MagicSuffix.
 	Suffix = 2,
 };
 
+/// Gives a more specific reason for a failure from augmentItemAffix when D2RLoader can report one.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class AffixAugmentFailure : uint32_t {
+	/// No specific failure is recorded. Use the service result to determine whether the operation succeeded.
 	None              = 0,
+	/// The request, calling conditions, or requested affix limits are invalid for this call.
 	InvalidRequest    = 1,
+	/// The target handle could not be resolved, or the target's location, quality, or state is not supported.
 	InvalidItem       = 2,
+	/// The item already has at least as many affixes as the effective total limit allows.
 	AtCapacity        = 3,
+	/// The requested prefix or suffix side has reached its effective limit.
 	SideAtCapacity    = 4,
+	/// The explicit ID does not identify a usable row in the game's combined affix table.
 	UnknownAffix      = 5,
+	/// The requested affix is on the wrong side or fails the item's eligibility rules.
 	IneligibleAffix   = 6,
+	/// The random selection did not find an eligible affix on a side with room.
 	NoEligibleAffix   = 7,
+	/// A native step failed, such as preparing the temporary copy or applying the requested affix.
 	NativeApplyFailed = 8,
+	/// The trial copy or the change failed a check of the expected item state or stat values.
 	InvariantMismatch = 9,
+	/// D2RLoader could not validate or stage the payment.
 	PaymentFailed     = 10,
+	/// D2RLoader cannot guarantee an unchanged state, or a previous failure of this kind blocked changes for this session.
 	RollbackFailed    = 11,
 };
 
-// Adds one eligible prefix or suffix to an existing Magic or Rare item. RandomEligible
-// requires affixId 0 and accepts Either, Prefix, or Suffix. ExplicitId requires
-// a combined, one-based affix ID and an exact side. These IDs match ItemInfo.
-// A zero maximum uses the native limit. A smaller maximum lets a plugin apply
-// its own crafting rule. Magic items allow one prefix and one suffix. Rare
-// jewels have a native total limit of four; other Rare items have a limit of six.
-//
-// Leave paymentItem invalid and paymentQuantity zero for a free operation.
-// Otherwise, the payment must be a different item owned by the same player.
-// The target and payment must be in an inventory, Cube, personal stash, current
-// custom page, or on the cursor. Shared-stash items are not supported. The
-// service can consume part of a stack or the whole payment item.
+/// Describes the plugin's request to add one eligible prefix or suffix to an existing Magic or Rare item.
+///
+/// The target and payment can be stored items in the player's inventory, Cube, personal stash, or a custom page,
+/// or items on the cursor. Shared stash items are not supported. A lower maximum can enforce a plugin's crafting rule.
+/// The requested maximums cannot exceed the game's limits for the item.
+/// @origin d2rloader
+/// @since 0.3.0
 struct AffixAugmentRequest {
+	/// The size of this structure in bytes. Set it to AffixAugmentRequestSize.
 	uint32_t       structSize;
+	/// Augmentation flags. Set this field to zero.
 	uint32_t       flags;
+	/// The handle of the player who owns the target and any payment item.
 	PlayerHandle   player;
+	/// The handle of the Magic or Rare item that receives the new affix.
 	ItemHandle     item;
+	/// The handle of a different item to consume as payment. Use InvalidItemHandle for a free operation.
 	ItemHandle     paymentItem;
+	/// The logical quantity to consume, or zero for a free operation. A whole payment cannot contain socketed items.
+	/// The service can consume part of a stack or the whole payment item.
 	uint32_t       paymentQuantity;
+	/// Selects a random eligible affix or requests the exact affixId.
 	AffixSelection selection;
+	/// Selects Prefix or Suffix. RandomEligible can also use Either.
 	AffixKind      kind;
+	/// The one-based combined ID used by ItemInfo for ExplicitId. Use zero for RandomEligible.
 	uint32_t       affixId;
+	/// The allowed prefix count after the change. Zero uses the native side limit: one for Magic or three for Rare.
 	uint32_t       maxPrefixes;
+	/// The allowed suffix count after the change. Zero uses the native side limit: one for Magic or three for Rare.
 	uint32_t       maxSuffixes;
+	/// The allowed total after the change. Zero uses the native limit: two for Magic, four for Rare jewels,
+	/// or six for other Rare items.
 	uint32_t       maxAffixes;
+	/// Reserved. Set this field to zero.
 	uint32_t       reserved;
 };
 
-// On success, appliedSlot is 0..2 and paymentConsumed is the amount removed.
-// On an ordinary failure, both items are unchanged. RollbackFailed means an
-// unexpected native error prevented that guarantee. D2RLoader then rejects
-// more affix changes until the next game session.
+/// Holds the outcome that D2RLoader writes to the plugin's buffer for augmentItemAffix.
+///
+/// An ordinary failure leaves both items unchanged. RollbackFailed means D2RLoader cannot guarantee this.
+/// D2RLoader then rejects further affix changes until the next game session. A result write can fail after a change commits.
+/// @origin d2rloader
+/// @since 0.3.0
 struct AffixAugmentResult {
+	/// The size in bytes. Set it to AffixAugmentResultSize before the call. D2RLoader also writes that size.
 	uint32_t            structSize;
+	/// Augmentation result flags. D2RLoader sets this field to zero.
 	uint32_t            flags;
+	/// The reason D2RLoader recorded for a failed change, or None if it recorded no specific reason.
 	AffixAugmentFailure failure;
+	/// The side of the affix that D2RLoader added: Prefix or Suffix on success.
 	AffixKind           appliedKind;
+	/// The added affix's one-based combined ID on success.
 	uint32_t            appliedAffixId;
+	/// The added affix's zero-based position, from 0 to 2, among prefixes or suffixes on success.
 	uint32_t            appliedSlot;
+	/// The total prefix and suffix count that D2RLoader read before the change, once it validates the item state.
 	uint32_t            affixesBefore;
+	/// The total prefix and suffix count after a successful change.
 	uint32_t            affixesAfter;
+	/// The amount of payment consumed on success. It is zero for a free change.
 	uint32_t            paymentConsumed;
+	/// Reserved. D2RLoader writes zero.
 	uint32_t            reserved;
 };
 
+/// Gives the plugin temporary access to the game's server item unit during editNativeItem.
+///
+/// The call runs synchronously on the game thread and requires PluginFlags::NativeHooks.
+/// D2RLoader does not validate or publish changes that the callback makes to the unit.
+/// @param context The non-null plugin context passed to editNativeItem.
+/// @param nativeItem The non-null pointer to the native item unit. It is valid only during this call.
+/// @param userData The pointer passed to editNativeItem. It may be null.
+/// @side server
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.2.0
 using NativeItemEditCallback = void(__cdecl*)(const PluginContext* context, void* nativeItem, void* userData) noexcept;
 
 inline constexpr uint32_t PropertySpecSize                             = static_cast<uint32_t>(sizeof(PropertySpec));

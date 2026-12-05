@@ -6,8 +6,13 @@ namespace D2RL {
 
 struct PluginContext;
 
+/// Selects the instruction that a plugin asks patchRel32 to write.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Rel32PatchKind : uint32_t {
+	/// Writes a near jump to the target with a signed 32-bit relative displacement.
 	Jump = 1,
+	/// Writes a near call to the target with a signed 32-bit relative displacement.
 	Call = 2,
 };
 

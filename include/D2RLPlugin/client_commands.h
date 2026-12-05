@@ -46,10 +46,13 @@ inline constexpr uint8_t AdvancedStashTakeToInventory = 1; // the first free cel
 inline constexpr uint8_t AdvancedStashTakeToCube      = 2; // the first free cell of the Horadric Cube
 inline constexpr uint8_t AdvancedStashTakeToBelt      = 3; // a belt slot that the host selects
 
-// A set of opcodes. It has one bit for each opcode. Opcode N is bit (N % 64) of
-// words[N / 64]. A zero-filled mask holds no opcode.
-// Example: MakeOpcodeMask(DropGoldOpcode, StatChangeOpcode) holds 0x3A and 0x47.
+/// Holds the opcodes a plugin selects. A zero-filled mask holds no opcode.
+///
+/// Example: MakeOpcodeMask(DropGoldOpcode, StatChangeOpcode) holds 0x3A and 0x47.
+/// @origin d2rloader
+/// @since 0.4.0
 struct OpcodeMask {
+	/// Four words with one bit per opcode. Opcode N is bit (N % 64) of words[N / 64].
 	uint64_t words[4];
 };
 
@@ -74,112 +77,108 @@ constexpr auto MakeOpcodeMask(Opcodes... opcodes) noexcept -> OpcodeMask {
 
 #pragma pack(push, 1)
 
-// 0x3A: the player spends free stat points on one base stat.
-// - statId: 0 is Strength, 1 is Energy, 2 is Dexterity, 3 is Vitality. Any other
-//   value spends no point.
-// - countMinusOne: the number of points minus one. 0 means one point, and 65535
-//   means 65536 points. The host spends points until it has no free point left.
-// Example: statId 3 and countMinusOne 4 ask for 5 points of Vitality.
+/// Requests that the host spend the player's free stat points on one base stat.
+///
+/// Example: statId 3 and countMinusOne 4 ask for 5 points of Vitality.
+/// @origin game
+/// @since 0.4.0
 struct StatChangeCommand {
-	uint8_t  opcode;        // 0x00
-	uint16_t statId;        // 0x01
-	uint16_t countMinusOne; // 0x03
+	/// StatChangeOpcode (0x3A), at byte offset 0x00.
+	uint8_t  opcode;
+	/// The base stat at byte offset 0x01. Use 0 for Strength, 1 for Energy, 2 for Dexterity, or 3 for Vitality.
+	/// Any other value spends no points.
+	uint16_t statId;
+	/// The requested point count minus one, at byte offset 0x03. Zero requests one point and 65,535 requests 65,536.
+	/// The host stops when it cannot spend another point, for example when no free points remain.
+	uint16_t countMinusOne;
 };
 
-// 0x47: the player drops carried gold on the ground.
-// - claimedGold: the gold that the client shows. The host accepts the command only
-//   when this equals the gold that the player carries.
-// - amount: the gold to drop. The host accepts 1 to claimedGold.
-// The host answers a command that it does not accept with result 1.
-// Example: a player with 500 gold sends claimedGold 500 and amount 120. The host
-// makes a gold pile of 120.
+/// Requests that the host drop part or all of the player's carried gold on the ground.
+///
+/// The host returns 1 when it rejects the gold values in this command.
+/// Example: a player with 500 gold sends claimedGold 500 and amount 120. The host makes a gold pile of 120.
+/// @origin game
+/// @since 0.4.0
 struct DropGoldCommand {
-	uint8_t  opcode;      // 0x00
-	uint32_t claimedGold; // 0x01
-	uint32_t amount;      // 0x05
+	/// DropGoldOpcode (0x47), at byte offset 0x00.
+	uint8_t  opcode;
+	/// The carried gold shown by the client, at byte offset 0x01. It must match the host's value for the player.
+	uint32_t claimedGold;
+	/// The gold to drop, at byte offset 0x05. The minimum is 1. The maximum is the lower of claimedGold and 2,147,483,647.
+	uint32_t amount;
 };
 
-// 0x61: share data of one player. The host keeps the whole command and sends the
-// payload to the other players.
-// - payloadLength: the framing rule of the game. The command has
-//   4 * payloadLength bytes in total.
-// - The payload follows the header. It has (size - 3) bytes.
-// D2RLoader accepts a command of 4 to 255 bytes whose size is 4 * payloadLength.
-// It drops any other size (the event has the flag Dropped).
+/// Starts the command that shares one player's data. The host stores the whole command and relays the data to other players.
+///
+/// The payload follows this three-byte header. D2RLoader accepts commands of 3 to 255 bytes in total.
+/// It drops a command outside that range or with a size other than 3 plus payloadLength. The event has the Dropped flag.
+/// @origin game
+/// @since 0.4.0
 struct ClientShareCommandHeader {
-	uint8_t opcode;        // 0x00
-	uint8_t shareType;     // 0x01, the game client sends 1
-	uint8_t payloadLength; // 0x02
+	/// ClientShareOpcode (0x61), at byte offset 0x00.
+	uint8_t opcode;
+	/// The share type at byte offset 0x01. The game client sends 1. The host does not check this field.
+	uint8_t shareType;
+	/// The number of payload bytes after this header, at byte offset 0x02. It must equal the total size minus 3.
+	uint8_t payloadLength;
 };
 
-// 0x62: a request for debug data about the host game. The host answers only
-// when its debug tools are on.
-// - category: 0 to 3. D2RLoader drops any other category (the event has the flag
-//   Dropped).
-// - argument1: signed in category 3. D2RLoader drops a category 3 request with a
-//   value below -2.
-// - argument2: its meaning depends on the category.
+/// Requests debug data about the host game. The host answers only when its debug tools are on.
+/// @origin game
+/// @since 0.4.0
 struct DebugDataRequestCommand {
-	uint8_t  opcode;    // 0x00
-	uint32_t category;  // 0x01
-	uint32_t argument1; // 0x05
-	uint32_t argument2; // 0x09
+	/// DebugDataRequestOpcode (0x62), at byte offset 0x00.
+	uint8_t  opcode;
+	/// The debug data category at byte offset 0x01. D2RLoader drops a category above 3 and sets the event's Dropped flag.
+	uint32_t category;
+	/// The first category argument, at byte offset 0x05. In category 3 it is signed, and D2RLoader drops values below -2.
+	uint32_t argument1;
+	/// The second argument, at byte offset 0x09. Its meaning depends on category.
+	uint32_t argument2;
 };
 
-// 0x63: the player acts on its advanced stash (the stash tabs for gems, runes, and
-// materials). The command always has 25 bytes.
-// - subcommand: one of the four AdvancedStash values above.
-// - stashId: the unit ID of the advanced stash of the player. The host accepts the
-//   command only when that unit exists, is an advanced stash, and belongs to the
-//   player who sends the command.
-// - itemId, param0, param1, and param2: their meaning depends on the subcommand.
-//
-// AdvancedStashMove (0): the item with the unit ID itemId goes into the stash.
-// - param0: the unit ID of the page that the item comes from.
-// - param1: the position of the item in that page, in the packed form of the game.
-//   D2RLoader has not published that form.
-// - param2: 0 when the item comes from the inventory of the player. Any other value
-//   when it comes from a shared stash page.
-// The game client sends 0 in all three parameters when the player moves an item.
-//
-// AdvancedStashTakeOne (1): one item of the stack comes out. itemId is the unit ID
-// of the stack item.
-// - param0: only the low byte counts. It is the mode (AdvancedStashTakeToInventory,
-//   AdvancedStashTakeToCube, AdvancedStashTakeToBelt, or any other value for the
-//   cursor).
-// - param1 and param2: not read.
-//
-// AdvancedStashTakeMany (2): as AdvancedStashTakeOne, but param1 is the largest
-// number of items that come out.
-//
-// AdvancedStashMoveAll (3): all stacks of the stash at stashId move into the
-// advanced stash with the unit ID itemId. param0, param1, and param2 are not read.
-//
-// The host answers a command that it does not accept with result 1.
-// Example: a player takes one rune out of a stack and wants it in the inventory.
-// The stash has the unit ID 90, and the stack item has the unit ID 412. The command
-// has subcommand 1, itemId 412, stashId 90, and param0 1.
+/// Requests a change to the player's advanced stash, which holds gems, runes, and materials. The command has 25 bytes.
+///
+/// The game client sets param0, param1, and param2 to zero for a move from inventory. The host returns 1 for a refusal.
+/// Example: subcommand 1, itemId 412, stashId 90, and param0 1 ask to take one rune from stack 412 into the inventory.
+/// @origin game
+/// @since 0.5.0
 struct AdvancedStashItemCommand {
-	uint8_t  opcode;     // 0x00
-	uint32_t subcommand; // 0x01
-	uint32_t itemId;     // 0x05
-	uint32_t stashId;    // 0x09
-	uint32_t param0;     // 0x0D
-	uint32_t param1;     // 0x11
-	uint32_t param2;     // 0x15
+	/// AdvancedStashItemOpcode (0x63), at byte offset 0x00.
+	uint8_t  opcode;
+	/// The operation at byte offset 0x01. AdvancedStashMove (0) puts an item in the stash.
+	/// AdvancedStashTakeOne (1) takes one item from a stack. AdvancedStashTakeMany (2) can take several.
+	/// AdvancedStashMoveAll (3) moves all stacks from stashId into the advanced stash named by itemId.
+	uint32_t subcommand;
+	/// The unit ID at byte offset 0x05. It names an item to move, an item stack to take from, or the MoveAll target stash.
+	uint32_t itemId;
+	/// The advanced stash unit ID at byte offset 0x09. The unit must exist, be an advanced stash, and belong to the sender.
+	uint32_t stashId;
+	/// At byte offset 0x0D. For Move, this is the unit ID of the source page.
+	/// For TakeOne or TakeMany, only the low byte counts. Use AdvancedStashTakeToInventory, AdvancedStashTakeToCube,
+	/// AdvancedStashTakeToBelt, or any other value for the cursor. MoveAll does not read this field.
+	uint32_t param0;
+	/// At byte offset 0x11. For Move, this is the position on the source page, in the game's unpublished packed format.
+	/// For TakeMany, this is the maximum number of items to take. TakeOne and MoveAll do not read this field.
+	uint32_t param1;
+	/// At byte offset 0x15. For Move, zero selects the player's inventory and any other value selects a shared stash page.
+	/// TakeOne, TakeMany, and MoveAll do not read this field.
+	uint32_t param2;
 };
 
-// 0x65: the player turns one Chronicle reward cosmetic on or off.
-// - stateId: 218 (backlight), 219 (footprints), or 220 (portal). The host returns
-//   3 for any other state.
-// - selectedValue: 0 turns the state off. Any other value turns it on.
-// - auxiliaryFlag: 0 or 1. D2RLoader returns 3 for a larger value (the event has
-//   the flag Dropped).
+/// Requests that the host turn one Chronicle reward cosmetic on or off.
+/// @origin game
+/// @since 0.4.0
 struct SetChronicleCosmeticsCommand {
-	uint8_t  opcode;        // 0x00
-	uint32_t stateId;       // 0x01
-	uint32_t selectedValue; // 0x05
-	uint32_t auxiliaryFlag; // 0x09
+	/// SetChronicleCosmeticsOpcode (0x65), at byte offset 0x00.
+	uint8_t  opcode;
+	/// The game state at byte offset 0x01: 218 for backlight, 219 for footprints, or 220 for the portal.
+	/// If the player has a Chronicle discovery context, the host returns 3 for any other state.
+	uint32_t stateId;
+	/// The selection at byte offset 0x05. Zero turns the state off and any other value turns it on.
+	uint32_t selectedValue;
+	/// The customization index at byte offset 0x09. Use 0 or 1. With a valid state, a larger value returns 3 and sets Dropped.
+	uint32_t auxiliaryFlag;
 };
 
 #pragma pack(pop)

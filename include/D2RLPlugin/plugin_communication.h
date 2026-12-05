@@ -13,7 +13,15 @@ struct PluginCommunicationService;
 
 namespace PluginCommunication {
 
+/// Identifies a service table acquisition that D2RLoader created for a consumer plugin.
+/// Keep it until the last call through the table finishes. InvalidServiceHandle does not identify an acquisition.
+/// @origin d2rloader
+/// @since 0.3.0
 using ServiceHandle      = uint64_t;
+/// Identifies an event subscription that D2RLoader created for a subscriber plugin.
+/// Pass it with that plugin's context to unsubscribeEvent. InvalidSubscriptionHandle does not identify a subscription.
+/// @origin d2rloader
+/// @since 0.3.0
 using SubscriptionHandle = uint64_t;
 
 inline constexpr ServiceHandle      InvalidServiceHandle      = 0;
@@ -21,89 +29,180 @@ inline constexpr SubscriptionHandle InvalidSubscriptionHandle = 0;
 inline constexpr uint32_t           MaxNameBytes              = 127;
 inline constexpr uint32_t           MaxEventDataBytes         = 1U * 1'024U * 1'024U;
 
+/// Reports the result of a PluginCommunicationService operation.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class Result : uint32_t {
+	/// D2RLoader completed the operation. An event publication can succeed without calling a subscriber.
 	Success            = 0,
+	/// An argument did not pass validation, or D2RLoader caught a fault outside a subscriber callback.
 	InvalidArgument    = 1,
+	/// The current service functions do not return this value.
 	Unsupported        = 2,
+	/// D2RLoader could not prepare or complete the operation because of an internal error.
 	Unavailable        = 3,
+	/// The provider already has a service with this name that is not closing.
 	AlreadyPublished   = 4,
+	/// No active publication matches the requested service, or no record matches the supplied handle.
 	NotFound           = 5,
+	/// The published service version is lower than the requested minimum.
 	UnsupportedVersion = 6,
+	/// The published table size in bytes is smaller than the requested minimum.
 	TableTooSmall      = 7,
+	/// The acquisition would make the consumer depend on itself, or D2RLoader could not complete the cycle check.
 	DependencyCycle    = 8,
+	/// D2RLoader could not obtain access to the plugin in a phase that the operation accepts.
 	OwnerInactive      = 9,
+	/// The handle belongs to a different plugin instance.
 	OwnerMismatch      = 10,
+	/// A subscriber callback faulted during event dispatch.
 	CallbackFault      = 11,
+	/// D2RLoader skipped a subscriber because 64 event callbacks were already nested on the publishing thread.
 	LimitExceeded      = 12,
 };
 
-// The loader uses the calling plugin as the provider. name is local to that
-// provider, so two plugins may use the same short name. The table must remain
-// valid until the provider unloads.
+/// Describes a service table that a plugin wants to publish. The calling plugin fills this request and owns the table.
+///
+/// D2RLoader uses the calling plugin as the provider. Other providers can publish their own tables with the same name.
+/// If the provider publishes during loading, consumers can acquire the table only after the provider becomes active.
+/// @origin d2rloader
+/// @since 0.3.0
 struct PublishServiceRequest {
+	/// The size of this structure in bytes. Set it to PublishServiceRequestSize.
 	uint32_t    structSize;
+	/// Publication flags. Set this field to zero.
 	uint32_t    flags;
+	/// The service name within the provider plugin. Supply 1 to 127 bytes followed by a null terminator.
+	/// Use lowercase ASCII letters or digits. Put periods, underscores, or hyphens only between letters or digits.
 	const char* name;
+	/// The version of the table that this plugin provides. Set this field to a nonzero value.
 	uint32_t    serviceVersion;
+	/// The size of the published table in bytes. Set this field to a nonzero value.
 	uint32_t    tableSize;
+	/// The function table to publish. It must not be null and must remain valid until the provider unloads.
 	const void* table;
 };
 
-// A higher service version must still support older callers. Add new table
-// fields at the end. Use a new service name for a breaking change.
+/// Selects a service table to acquire. The consumer plugin fills this request.
+///
+/// A higher version must still support older callers. Add new fields at the end of the table.
+/// Use a new service name for a change that breaks compatibility.
+/// @origin d2rloader
+/// @since 0.3.0
 struct AcquireServiceRequest {
+	/// The size of this structure in bytes. Set it to AcquireServiceRequestSize.
 	uint32_t    structSize;
+	/// Acquisition flags. Set this field to zero.
 	uint32_t    flags;
+	/// The ID of the plugin that published the service. Supply 1 to 127 bytes followed by a null terminator.
+	/// Use lowercase ASCII letters or digits. Put periods, underscores, or hyphens only between letters or digits.
 	const char* providerPluginId;
+	/// The published name of the service within that plugin. It follows the same format as providerPluginId.
 	const char* name;
+	/// The lowest table version the consumer accepts. Set this field to a nonzero value.
 	uint32_t    minimumVersion;
+	/// The smallest table size in bytes that the consumer can use. Set this field to a nonzero value.
 	uint32_t    minimumTableSize;
 };
 
-// Keep handle until the last call through table has finished. Releasing it lets
-// the provider unload after this consumer.
+/// Holds a service table acquired from another plugin. D2RLoader fills this structure after the consumer sets structSize.
+///
+/// Keep the handle until the last call through the table finishes. While the handle is held, the consumer unloads before
+/// the provider. Releasing the handle removes that unload dependency for this acquisition.
+/// @origin d2rloader
+/// @since 0.3.0
 struct AcquiredService {
+	/// The size of this structure in bytes. Set it to AcquiredServiceSize before calling acquireService.
 	uint32_t      structSize;
+	/// Flags for the acquired table. D2RLoader sets this field to zero.
 	uint32_t      flags;
+	/// The handle for this acquisition. Pass it to releaseService when the consumer no longer uses the table.
 	ServiceHandle handle;
+	/// The provider's function table. D2RLoader returns the same pointer that the provider published.
 	const void*   table;
+	/// The table version that the provider published.
 	uint32_t      serviceVersion;
+	/// The size in bytes that the provider published for this table.
 	uint32_t      tableSize;
 };
 
-// publishEvent copies data before callbacks begin. Event callbacks receive a
-// view of that copy. The pointers in EventView are valid only for the callback.
+/// Describes an event to send to plugins in the same process. The publishing plugin fills this request.
+///
+/// D2RLoader copies the data before callbacks begin. Each callback receives an EventView of that copy.
+/// @origin d2rloader
+/// @since 0.3.0
 struct PublishEventRequest {
+	/// The size of this structure in bytes. Set it to PublishEventRequestSize.
 	uint32_t    structSize;
+	/// Event publication flags. Set this field to zero.
 	uint32_t    flags;
+	/// The event name within the publishing plugin. Supply 1 to 127 bytes followed by a null terminator.
+	/// Use lowercase ASCII letters or digits. Put periods, underscores, or hyphens only between letters or digits.
 	const char* name;
+	/// The version of the event data. Set a nonzero value that subscribers can compare with their minimumVersion.
 	uint32_t    eventVersion;
+	/// The number of bytes to copy from data. Supply at most 1 MiB. Use zero for an event without data.
 	uint32_t    dataSize;
+	/// The bytes to send with the event. This pointer can be null only when dataSize is zero.
 	const void* data;
 };
 
+/// Holds a published event and its copied data. D2RLoader fills this structure for the subscriber callback.
+///
+/// The view, its strings, and its data are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.3.0
 struct EventView {
+	/// The size of this structure in bytes. D2RLoader sets it to EventViewSize.
 	uint32_t    structSize;
+	/// Flags for the delivered event. D2RLoader sets this field to zero.
 	uint32_t    flags;
+	/// The null-terminated ID of the plugin that called publishEvent.
 	const char* publisherPluginId;
+	/// The null-terminated name that the publisher supplied for this event.
 	const char* name;
+	/// The version that the publisher supplied for the event data.
 	uint32_t    eventVersion;
+	/// The number of bytes in the copied event data.
 	uint32_t    dataSize;
+	/// The copy of the published event data. It is null when dataSize is zero.
 	const void* data;
 };
 
+/// Receives a matching event while the subscriber plugin is active. D2RLoader calls it before publishEvent returns.
+///
+/// If two threads publish matching events at the same time, they can call the same callback at the same time.
+/// @param context The context of the plugin that subscribed to the event.
+/// @param event The event view. The view, its strings, and its data are valid only during the callback.
+/// @param userData The pointer the subscriber supplied when it registered. It can be null.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.3.0
 using EventCallback = void(__cdecl*)(const PluginContext* context, const EventView* event, void* userData) noexcept;
 
-// A subscription may be registered before its publisher loads. A matching
-// event runs on the thread that calls publishEvent.
+/// Selects which events a callback receives. The subscribing plugin fills this request.
+///
+/// A plugin can subscribe before the publisher loads. The callback runs on the thread that calls publishEvent.
+/// @origin d2rloader
+/// @since 0.3.0
 struct EventSubscription {
+	/// The size of this structure in bytes. Set it to EventSubscriptionSize.
 	uint32_t      structSize;
+	/// Subscription flags. Set this field to zero.
 	uint32_t      flags;
+	/// The ID of the plugin whose events this subscription receives. Supply 1 to 127 bytes and a null terminator.
+	/// Use lowercase ASCII letters or digits. Put periods, underscores, or hyphens only between letters or digits.
 	const char*   publisherPluginId;
+	/// The name of the event to receive. It follows the same format as publisherPluginId.
 	const char*   name;
+	/// The lowest event version that the callback accepts. Set this field to a nonzero value.
 	uint32_t      minimumVersion;
+	/// The smallest event payload in bytes that the callback accepts. Zero also accepts events without data.
 	uint32_t      minimumDataSize;
+	/// The function to call for a matching event. It must not be null.
 	EventCallback callback;
+	/// A plugin pointer that D2RLoader passes unchanged to the callback. It can be null.
 	void*         userData;
 };
 
@@ -141,6 +240,12 @@ static_assert(sizeof(PublishEventRequest) == 32);
 static_assert(sizeof(EventView) == 40);
 static_assert(sizeof(EventSubscription) == 48);
 
+/// Holds a typed service table and owns its acquisition handle. The SDK fills this lease on a successful Acquire call.
+///
+/// The lease can move but cannot be copied. Reset and destruction attempt to release the handle.
+/// Keep the lease until the last call through the table finishes.
+/// @origin d2rloader
+/// @since 0.3.0
 template <typename Table>
 class ServiceLease {
   public:
@@ -181,11 +286,17 @@ class ServiceLease {
   private:
 	void Adopt(const PluginContext* owner, const PluginCommunicationService* ownerService, const AcquiredService& acquired) noexcept;
 
+	/// The consumer plugin context used to release the handle, or null when empty.
 	const PluginContext*              context        = nullptr;
+	/// The SDK service used to release the acquisition, or null when empty.
 	const PluginCommunicationService* service        = nullptr;
+	/// The owned acquisition handle, or InvalidServiceHandle when empty.
 	ServiceHandle                     handle         = InvalidServiceHandle;
+	/// The acquired table as a pointer to Table, or null when empty.
 	const Table*                      table          = nullptr;
+	/// The provider's table version, or zero when empty.
 	uint32_t                          serviceVersion = 0;
+	/// The acquired table size in bytes, or zero when empty.
 	uint32_t                          tableSize      = 0;
 
 	template <typename OtherTable>

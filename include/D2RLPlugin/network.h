@@ -14,7 +14,15 @@ struct PluginContext;
 
 namespace Network {
 
+/// Identifies a channel registered with registerChannel. InvalidChannelHandle identifies no channel.
+/// @origin d2rloader
+/// @since 0.2.0
 using ChannelHandle = uint64_t;
+/// Identifies one connection on a plugin channel. InvalidPeerHandle identifies no connection.
+///
+/// Do not reuse a peer handle after its connection closes or the game session ends.
+/// @origin d2rloader
+/// @since 0.2.0
 using PeerHandle    = uint64_t;
 
 inline constexpr ChannelHandle InvalidChannelHandle = 0;
@@ -27,79 +35,174 @@ inline constexpr PeerHandle    InvalidPeerHandle    = 0;
 // Older D2RLoader versions allowed at most 224 bytes.
 inline constexpr uint32_t MaxPayloadSize = 4096;
 
+/// Reports the result of a NetworkService call. A successful send does not confirm delivery to a callback.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader completed or accepted the operation.
 	Success           = 0,
+	/// A required argument is missing or an input fails validation.
 	InvalidArgument   = 1,
+	/// The operation is not supported. The current NetworkService does not return this value.
 	Unsupported       = 2,
+	/// The service could not complete the operation, for example because the session is not ready or a send failed.
 	Unavailable       = 3,
+	/// The plugin ID, load scope, and local channel ID already identify a registered channel.
 	Conflict          = 4,
+	/// The channel, observer, or wrapper handle has no matching registration.
 	NotFound          = 5,
+	/// The operation cannot run now, for example while a connection request is in its retry delay.
 	Busy              = 6,
+	/// D2RLoader could not obtain access for the plugin, or the operation requires an active channel or plugin.
 	OwnerInactive     = 7,
+	/// The registration belongs to another plugin, or the peer belongs to another channel.
 	OwnerMismatch     = 8,
+	/// The peer handle no longer identifies a connection in the current session.
 	StaleHandle       = 9,
+	/// D2RLoader caught a fault during the call, for example while reading plugin data or writing a result.
 	CallbackFault     = 10,
+	/// The message has more than MaxPayloadSize bytes. D2RLoader sends nothing.
 	PayloadTooLarge   = 11,
+	/// The required channel connection or peer is not available in the current session.
 	NotConnected      = 12,
+	/// The current game session does not have the host role that the operation requires.
 	WrongRole         = 13,
+	/// The operation is incompatible. The current NetworkService does not return this value.
+	/// A channel token mismatch is reported as RejectionReason::Incompatible instead.
 	Incompatible      = 14,
+	/// The message would exceed the channel's message count or byte limit.
 	RateLimited       = 15,
-	// observeClientCommands returns this when the plugin already has
-	// MaxClientCommandObserversPerPlugin observers, or all plugins together have
-	// MaxClientCommandObservers. wrapClientCommand returns it when the opcode
-	// already has MaxClientCommandWrappersPerOpcode wrappers, or all plugins
-	// together have MaxClientCommandWrappers. observeServerCommands returns it when
-	// the plugin already has MaxServerCommandObserversPerPlugin observers, or all
-	// plugins together have MaxServerCommandObservers. wrapServerCommand returns it
-	// when the opcode already has MaxServerCommandWrappersPerOpcode wrappers, or all
-	// plugins together have MaxServerCommandWrappers. wrapOutgoingClientCommand
-	// returns it when the opcode already has MaxOutgoingClientCommandWrappersPerOpcode
-	// wrappers, or all plugins together have MaxOutgoingClientCommandWrappers.
+	/// An observer or wrapper registration would exceed a limit.
+	/// observeClientCommands checks MaxClientCommandObserversPerPlugin and MaxClientCommandObservers.
+	/// observeServerCommands checks MaxServerCommandObserversPerPlugin and MaxServerCommandObservers.
+	/// wrapClientCommand checks MaxClientCommandWrappersPerOpcode and MaxClientCommandWrappers.
+	/// wrapServerCommand checks MaxServerCommandWrappersPerOpcode and MaxServerCommandWrappers.
+	/// wrapOutgoingClientCommand checks MaxOutgoingClientCommandWrappersPerOpcode and MaxOutgoingClientCommandWrappers.
+	/// @since 0.4.0
 	LimitReached      = 16,
-	// wrapClientCommand, wrapServerCommand, and wrapOutgoingClientCommand return this
-	// when the plugin already has a wrapper of that kind for the same opcode. Remove
-	// the old wrapper first.
+	/// The plugin already has a wrapper of this kind for the opcode. Remove it before registering a replacement.
+	/// This applies to wrapClientCommand, wrapServerCommand, and wrapOutgoingClientCommand.
+	/// @since 0.4.0
 	AlreadyRegistered = 17,
 };
 
+/// Describes the channel registration, separate from its connection to the host.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ChannelState : uint32_t {
+	/// D2RLoader could not map the internal registration state to a public state.
 	Unknown = 0,
+	/// D2RLoader accepted the registration during plugin loading but has not activated it.
 	Staged  = 1,
+	/// D2RLoader activated the registration. The channel can participate in connections.
 	Active  = 2,
+	/// D2RLoader is closing the registration. It no longer delivers new callbacks for it.
 	Closing = 3,
 };
 
+/// Describes the local client's connection to the host on one registered channel.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ConnectionState : uint32_t {
+	/// There is no connection or pending request. This is the initial state.
 	Disconnected = 0,
+	/// A TCP/IP connection request awaits a reply from the host.
 	Connecting   = 1,
+	/// The in-process or TCP/IP connection is ready for plugin messages.
 	Connected    = 2,
+	/// The host refused the request, or D2RLoader could not complete the connection attempt.
 	Rejected     = 3,
 };
 
+/// Explains why a local channel connection failed or closed.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class RejectionReason : uint32_t {
+	/// D2RLoader reports no failure or refusal for this state.
 	None               = 0,
+	/// The host has no channel registered for the requested plugin ID.
 	UnknownPlugin      = 1,
+	/// The host has a registration for the plugin and scope, but not for the requested local channel ID.
 	UnknownChannel     = 2,
+	/// The host knows the plugin ID but has no channel for it in the requested load scope.
 	ScopeMismatch      = 3,
+	/// The client and host registered different compatibility tokens for the same channel.
 	Incompatible       = 4,
+	/// Indicates different channel protocol versions. The current loader discards frames of another protocol version.
 	ProtocolMismatch   = 5,
+	/// D2RLoader could not send the request or a message, the request timed out, or the host could not assign a channel ID.
 	HostUnavailable    = 6,
+	/// The matching host registration was not active, or the host sent a close notice.
 	RegistrationClosed = 7,
 };
 
+/// Reports a change in the local client's connection to the host. D2RLoader fills it for the connection callback.
+///
+/// The event is valid only during the callback.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ConnectionEvent {
+	/// The size of this event in bytes. D2RLoader sets it to ConnectionEventSize.
 	uint32_t        structSize;
+	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t        flags;
+	/// The handle of the channel whose connection state changed.
 	ChannelHandle   channel;
+	/// The local connection's peer handle, or InvalidPeerHandle when it is not connected.
 	PeerHandle      peer;
+	/// The new connection state for the local client.
 	ConnectionState state;
+	/// The reason for the change if one is available, or None.
 	RejectionReason reason;
 };
 
+/// Receives a plugin message from a connected client on the host.
+///
+/// For an in-process peer, D2RLoader can call this function before sendToHost returns, on the same thread.
+/// For a remote peer, D2RLoader calls it while the host processes queued messages.
+/// D2RLoader does not check the calling thread of sendToHost.
+/// @param context The context of the plugin that registered the channel.
+/// @param channel The handle of the receiving channel.
+/// @param peer The sending peer's handle. Use it to reply with sendToClient.
+/// @param messageId The plugin-defined message ID that the sender supplied.
+/// @param data The read-only payload. It is valid only during the call and can be null when size is zero.
+/// @param size The number of payload bytes, from zero to MaxPayloadSize.
+/// @param userData The pointer supplied at channel registration. It may be null.
+/// @side server
+/// @thread ui-or-game
+/// @origin d2rloader
+/// @since 0.2.0
 using HostMessageCallback = void(__cdecl*)(const PluginContext* context, ChannelHandle channel, PeerHandle peer, uint16_t messageId, const void* data, uint32_t size, void* userData) noexcept;
 
+/// Receives a plugin message from the host at the client end of a channel.
+///
+/// For an in-process peer, D2RLoader can call this function before sendToClient returns, on the same thread.
+/// This includes a host that connected to itself with connectToHost. D2RLoader does not check the calling thread.
+/// For a remote host, D2RLoader calls it while the client processes queued messages.
+/// @param context The context of the plugin that registered the channel.
+/// @param channel The handle of the receiving channel.
+/// @param messageId The plugin-defined message ID that the host supplied.
+/// @param data The read-only payload. It is valid only during the call and can be null when size is zero.
+/// @param size The number of payload bytes, from zero to MaxPayloadSize.
+/// @param userData The pointer supplied at channel registration. It may be null.
+/// @side shared
+/// @thread ui-or-game
+/// @origin d2rloader
+/// @since 0.2.0
 using ClientMessageCallback = void(__cdecl*)(const PluginContext* context, ChannelHandle channel, uint16_t messageId, const void* data, uint32_t size, void* userData) noexcept;
 
+/// Receives a change in the local client's connection to the host, including an in-process connection on the host.
+///
+/// D2RLoader can call this function while it processes network traffic or a change to the game session.
+/// It can also call it before a NetworkService call such as getChannelInfo or connectToHost returns, on the same thread.
+/// D2RLoader does not check the calling thread of these calls.
+/// @param context The context of the plugin that registered the channel.
+/// @param event The change in the local connection. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at channel registration. It may be null.
+/// @side shared
+/// @thread ui-or-game
+/// @origin d2rloader
+/// @since 0.2.0
 using ConnectionStateCallback = void(__cdecl*)(const PluginContext* context, const ConnectionEvent* event, void* userData) noexcept;
 
 // ---- Client command observers ----
@@ -112,6 +215,10 @@ using ConnectionStateCallback = void(__cdecl*)(const PluginContext* context, con
 // An observer only watches. It cannot change a command or its result, and it
 // cannot stop a command.
 
+/// Identifies a host-side client command observer. Pass this handle to unobserveClientCommands to remove it.
+/// InvalidClientCommandObserverHandle identifies no observer.
+/// @origin d2rloader
+/// @since 0.4.0
 using ClientCommandObserverHandle = uint64_t;
 
 inline constexpr ClientCommandObserverHandle InvalidClientCommandObserverHandle = 0;
@@ -125,34 +232,40 @@ inline constexpr uint32_t MaxClientCommandObservers          = 64;
 // command.
 inline constexpr uint32_t InvalidClientCommandClientId = 0xFFFFFFFF;
 
-// Who handled a command. A later version may add more values, so compare with ==
-// and keep a default branch.
+/// Identifies who handled an incoming client command, or who decided not to handle it.
+///
+/// Compare individual values with == and keep a default branch for future values.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ClientCommandOwner : uint32_t {
-	Native    = 1, // The game's own handler.
-	D2RLoader = 2, // A handler of D2RLoader, or D2RLoader itself dropped the command.
-	Plugin    = 3, // At least one plugin wrapper ran for the command. See wrapClientCommand.
+	/// The handler for the command belongs to the game.
+	Native    = 1,
+	/// The handler belongs to D2RLoader, or D2RLoader dropped the command without a handler.
+	D2RLoader = 2,
+	/// At least one plugin wrapper ran. See wrapClientCommand.
+	Plugin    = 3,
 };
 
-// What happened to a command. Today each event has exactly one of Handled,
-// Dropped, and Ignored. A later version may add more flags, so test a flag with
-// HasClientCommandFlag and do not compare the whole value.
+/// Describes what happened to an incoming client command.
+///
+/// Each current event has exactly one of Handled, Dropped, or Ignored. Test a flag with HasClientCommandFlag
+/// rather than comparing the whole value, because a later version can add flags.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ClientCommandFlags : uint32_t {
+	/// No outcome flags are set.
 	None    = 0,
-	// The handler ran, and D2RLoader did not drop the command. `result` is the
-	// result of the handler. A handler may still answer "no" by a game rule, for
-	// example a gold drop with more gold than the player has. The game gives that
-	// answer as a result (1 in this example), and the event still has Handled.
+	/// The handler or wrapper chain completed without marking the command as dropped. The base handler may not have run.
+	/// The result is the handler or chain result. A game rule can still refuse the action. For example, the game can
+	/// return 1 for a gold drop that exceeds the player's gold, and the event is still Handled.
 	Handled = 1,
-	// D2RLoader refused the command because of a check of its own, for example a
-	// command of the wrong size, or opcode 0x62 with a category that the game
-	// cannot answer. The command changed nothing in the game. `result` is the value
-	// that the host returned for it (0 in most cases). A command that no handler
-	// can run also has this flag. A command that a plugin wrapper refused (it
-	// returned Rejected and did not call callNext) has this flag too. Then `owner`
-	// is Plugin.
+	/// D2RLoader refused the command on its own checks or found no handler for it. Examples include a wrong command size
+	/// and opcode 0x62 with a category the game cannot answer. These checks do not apply the command to the game.
+	/// The result is the value the host returned, usually 0. The flag also applies when a wrapper returned Rejected
+	/// without calling callNext. In that case the owner is Plugin.
 	Dropped = 2,
-	// The host did not run the handler. The player was dead or dying, could not be
-	// interrupted, or had no player data. `result` is 0.
+	/// The host did not run the handler because there was no player data or the player's state did not allow the command.
+	/// For example, the player was dead, dying, or could not be interrupted. The result is 0.
 	Ignored = 4,
 };
 
@@ -164,51 +277,67 @@ constexpr auto HasClientCommandFlag(ClientCommandFlags flags, ClientCommandFlags
 	return (static_cast<uint32_t>(flags) & static_cast<uint32_t>(flag)) != 0;
 }
 
-// One client command that reached the host. D2RLoader builds the event on the
-// stack for each call and passes a pointer to it. The pointer, and `bytes`, are
-// valid only during the call. Copy what you need.
-//
-// Check structSize before you read a field that a later version may add. The
-// first version has the fields up to and including `flags`. SDK 1.4.1 adds
-// `player`. Read it only when
-// HasClientCommandEventField(event, offsetof(ClientCommandEvent, player) + sizeof(PlayerHandle))
-// is true.
-//
-// `player` is a handle for the player that sent the command. It belongs to your
-// plugin and works like the handle from getPeerPlayer: ItemService and
-// InventoryService calls with it work during the callback, on the game thread. Do
-// not keep it after the command. It is InvalidPlayerHandle when the command has no
-// player (no handler, or no player data), or when D2RLoader cannot make a handle
-// (for example, when too many handles exist), so check it.
+/// Describes one client command that reached the host. D2RLoader builds this event on the stack for each observer call.
+///
+/// The event and its bytes are valid only during the call. Copy what you need.
+/// The first version includes fields through flags. Check structSize before reading a newer field.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ClientCommandEvent {
+	/// The event size in bytes. Read player only if
+	/// HasClientCommandEventField(event, offsetof(ClientCommandEvent, player) + sizeof(PlayerHandle)) is true.
 	uint32_t           structSize;
-	uint32_t           opcode;   // 0 to 255. The same as bytes[0].
-	uint32_t           clientId; // The sender, or InvalidClientCommandClientId.
-	uint32_t           size;     // The size of the command in bytes, with the opcode byte.
-	const uint8_t*     bytes;    // Read-only. size bytes. Never write to them.
-	int64_t            result;   // The result of the handler. See ClientCommandFlags.
+	/// The game's client opcode, from 0 to 255. It equals bytes[0].
+	uint32_t           opcode;
+	/// The sender's game client ID, or InvalidClientCommandClientId if the host cannot identify the sender.
+	uint32_t           clientId;
+	/// The number of bytes in the client command, including its opcode byte.
+	uint32_t           size;
+	/// The read-only client command. It contains size bytes. Never write to it.
+	const uint8_t*     bytes;
+	/// The handler or wrapper chain result that the host returns. See ClientCommandFlags.
+	int64_t            result;
+	/// The owner of the handler, or Plugin if any wrapper ran. If there was no handler, this is D2RLoader.
 	ClientCommandOwner owner;
+	/// Whether the host treated the command as handled, dropped, or ignored.
 	ClientCommandFlags flags;
-	PlayerHandle       player; // The sender's player, or InvalidPlayerHandle. See above.
+	/// The sending player's handle. It belongs to the observing plugin. Use it like the handle from getPeerPlayer
+	/// with ItemService and InventoryService on the game thread during the callback. Do not keep it after the command.
+	/// Check for InvalidPlayerHandle. D2RLoader uses it when there is no handler or player data, or it cannot make
+	/// a handle. This can happen when too many handles exist.
+	/// @since 0.5.0
+	PlayerHandle       player;
 };
 
-// D2RLoader calls this on the game thread, after the handler has run, once for
-// each command whose opcode is in the observer's mask. If plugins wrapped the
-// opcode (see wrapClientCommand), the observer runs after the whole chain, and
-// `result` is the final result. The callback must return
-// quickly. It must not wait for another thread, a lock, a file, or the network.
-// The host waits for it before it handles the next command.
-// A callback may call unobserveClientCommands for its own handle.
+/// Observes a client command after the host finishes processing it, including commands that it drops or ignores.
+///
+/// D2RLoader calls the observer once per matching command. If plugins wrapped the opcode with wrapClientCommand,
+/// the observer runs after the whole chain and sees its final result.
+/// Return quickly. Do not wait for another thread, a lock, a file, or the network. The host waits for this call
+/// before it processes the next command. The callback may call unobserveClientCommands for its own handle.
+/// @param context The context of the plugin that registered the observer.
+/// @param event The completed command event. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at observer registration. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ClientCommandObserver = void(__cdecl*)(const PluginContext* context, const ClientCommandEvent* event, void* userData) noexcept;
 
-// flags must be 0. opcodes must hold at least one opcode. callback must not be
-// null. Example: a mask for opcodes 0x3A and 0x47 is
-// ClientCommands::MakeOpcodeMask(0x3A, 0x47).
+/// Describes which incoming client commands to observe. The plugin fills it before calling observeClientCommands.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ClientCommandObserverRegistration {
+	/// The registration size in bytes. Set it to ClientCommandObserverRegistrationSize.
 	uint32_t                   structSize;
+	/// Client command observer flags. Set this field to zero.
 	uint32_t                   flags;
+	/// Selects the incoming client opcodes to observe. Select at least one, for example with
+	/// ClientCommands::MakeOpcodeMask(0x3A, 0x47).
 	ClientCommands::OpcodeMask opcodes;
+	/// The function that receives each matching client command event. It cannot be null.
 	ClientCommandObserver      callback;
+	/// A plugin pointer to pass to the host-side observer unchanged. It may be null.
 	void*                      userData;
 };
 
@@ -241,6 +370,10 @@ struct ClientCommandObserverRegistration {
 // A wrapper cannot change the bytes of a command. When the chain reaches the base
 // handler, the handler checks the real bytes, for example their size.
 
+/// Identifies a host-side client command wrapper. Pass this handle to unwrapClientCommand to remove it.
+/// InvalidClientCommandWrapperHandle identifies no wrapper.
+/// @origin d2rloader
+/// @since 0.4.0
 using ClientCommandWrapperHandle = uint64_t;
 
 inline constexpr ClientCommandWrapperHandle InvalidClientCommandWrapperHandle = 0;
@@ -260,71 +393,88 @@ inline constexpr uint32_t MaxClientCommandWrappers          = 64;
 // ClientCommandCallNextError.
 inline constexpr int64_t ClientCommandCallNextError = INT64_MIN;
 
-// How a wrapper ends its layer. D2RLoader turns the outcome into the result of the
-// layer. The layer above you sees that result as the return value of its `callNext`.
+/// Selects the result of a host-side wrapper layer. The preceding layer receives this result from callNext.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ClientCommandOutcome : uint32_t {
-	// The layer handled the command. The result of the layer is 0. Return this
-	// after `callNext` when you want to hide the result of the layers below.
-	// Return it without `callNext` when your plugin handled the command itself.
+	/// The layer returns 0. Use this after callNext to hide the lower result, or without callNext if the plugin
+	/// handled the command.
 	Done        = 1,
-	// The layer refused the command. The result of the layer is 1. If you did not
-	// call `callNext`, the layers below did not run, and the observers get the flag
-	// Dropped.
+	/// The layer returns 1. If it did not call callNext, lower layers did not run and observers get Dropped.
 	Rejected    = 2,
-	// Return the result of `callNext` unchanged. This keeps special results of the
-	// handler, for example the result that makes the host retry the command. If you
-	// did not call `callNext`, D2RLoader treats the outcome as Done, because there is
-	// no result to return, and writes one log line for your wrapper. A value that
-	// D2RLoader does not know is handled like PassThrough.
+	/// The layer returns the callNext result unchanged. This preserves special handler results, such as a host retry.
+	/// Without callNext, D2RLoader treats the outcome as Done and logs it once for that wrapper.
+	/// D2RLoader treats an unknown outcome as PassThrough.
 	PassThrough = 3,
 };
 
 struct ClientCommandRequest;
 
-// Runs the layer below the caller, and returns its result. Pass the request that
-// the wrapper callback got. D2RLoader runs the layer below at most once for each
-// layer and each command. A second call returns ClientCommandCallNextError. After
-// the callback returns, `callNext` does nothing and returns the same value. Call it
-// only on the thread that runs the callback.
+/// Runs the next host-side wrapper layer or the base handler. D2RLoader lets each wrapper do this once per command.
+///
+/// Call it during the wrapper callback on that callback's thread.
+/// @param request The request received by the current wrapper callback. Do not keep it after the callback returns.
+/// @return The result of the next layer or ClientCommandCallNextError if D2RLoader did not run it.
+/// A second call, a request for a different layer, or a call outside the active callback cannot run the next layer.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ClientCommandCallNext = int64_t(__cdecl*)(const ClientCommandRequest* request) noexcept;
 
-// One client command that reaches your layer. D2RLoader builds the request on the
-// stack for each call. The pointer, and `bytes`, are valid only during the call.
-// Copy what you need.
-//
-// Check structSize before you read a field that a later version may add. The
-// first version has the fields up to and including `callNextToken`.
+/// Describes a client command before the next host-side layer runs. D2RLoader builds the request on the stack.
+///
+/// The request and its bytes are valid only during the wrapper call. Copy what you need.
+/// The first version includes fields through callNextToken. Check structSize before reading a newer field.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ClientCommandRequest {
+	/// The size in bytes of the host-side wrapper request. D2RLoader sets it to ClientCommandRequestSize.
 	uint32_t              structSize;
-	uint32_t              opcode;        // 0 to 255. The same as bytes[0].
-	uint32_t              clientId;      // The sender, or InvalidClientCommandClientId.
-	uint32_t              size;          // The size of the command in bytes, with the opcode byte.
-	PlayerHandle          player;        // The sender's player, or InvalidPlayerHandle. See below.
-	const uint8_t*        bytes;         // Read-only. size bytes. Never write to them.
-	ClientCommandCallNext callNext;      // Runs the layer below. See ClientCommandCallNext.
-	uint64_t              callNextToken; // D2RLoader uses this value to find your layer. Do not change it.
+	/// The incoming client opcode, from 0 to 255. It equals bytes[0].
+	uint32_t              opcode;
+	/// The sender's game client ID, or InvalidClientCommandClientId if no client ID is available.
+	uint32_t              clientId;
+	/// The length of the incoming command in bytes, including its opcode.
+	uint32_t              size;
+	/// The sending player's handle, owned by the plugin. Use it like the handle from getPeerPlayer on the game thread.
+	/// Do not keep it after the command. Check for InvalidPlayerHandle, for example when too many handles exist.
+	PlayerHandle          player;
+	/// A read-only view of the incoming command. It contains size bytes. Never write to it.
+	const uint8_t*        bytes;
+	/// Runs the next host-side layer with this request. See ClientCommandCallNext for the call rules.
+	ClientCommandCallNext callNext;
+	/// The value D2RLoader uses to identify this active host-side layer. Do not change it.
+	uint64_t              callNextToken;
 };
 
-// The callback of a wrapper. The host game thread calls it before the layers below
-// run. See ClientCommandOutcome for what to return. A callback may call
-// unwrapClientCommand for its own handle. Do not keep the request: `callNext` works
-// only until the callback returns.
-//
-// `request->player` is a handle for the player that sent the command. It belongs
-// to your plugin and works like the handle from getPeerPlayer: use it only on the
-// game thread, and do not keep it after the command. D2RLoader may give
-// InvalidPlayerHandle if it cannot make a handle (for example, when too many
-// handles exist), so check it.
+/// Wraps an incoming client command before the next host-side layer runs.
+///
+/// The callback may call unwrapClientCommand for its own handle. Do not keep the request or use callNext after this call.
+/// @param context The context of the plugin that registered the host-side wrapper.
+/// @param request The command at this layer. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at wrapper registration. It may be null.
+/// @retval Done D2RLoader returns 0 for this layer, regardless of the result of callNext.
+/// @retval Rejected D2RLoader returns 1. It marks the command as dropped if this layer did not call callNext.
+/// @retval PassThrough D2RLoader preserves the callNext result. Without callNext, it returns 0 and logs once per wrapper.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ClientCommandWrapper = ClientCommandOutcome(__cdecl*)(const PluginContext* context, const ClientCommandRequest* request, void* userData) noexcept;
 
-// opcode must be the opcode of a command that has a handler: 0x01 to 0x63, or
-// 0x65. The opcodes 0x00, 0x64, 0x66, and 0x67 or more have no handler, so
-// wrapClientCommand returns InvalidArgument for them. callback must not be null.
-// Example: to wrap gold drops, set opcode to ClientCommands::DropGoldOpcode (0x47).
+/// Describes a wrapper for one incoming client opcode. The plugin fills it before calling wrapClientCommand.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ClientCommandWrapperRegistration {
+	/// The registration size in bytes. Set it to ClientCommandWrapperRegistrationSize.
 	uint32_t             structSize;
+	/// A client opcode with a host handler, 0x01 to 0x63 or 0x65. Other opcodes give InvalidArgument.
+	/// For example, set ClientCommands::DropGoldOpcode (0x47) to wrap gold drops.
 	uint32_t             opcode;
+	/// The function that wraps this command on the host. It cannot be null.
 	ClientCommandWrapper callback;
+	/// A plugin pointer to pass to the host-side wrapper unchanged. It may be null.
 	void*                userData;
 };
 
@@ -340,6 +490,10 @@ struct ClientCommandWrapperRegistration {
 // There is no client ID in an event, because the host is always the sender. There is
 // no result either, because the handlers of the client return nothing.
 
+/// Identifies a client-side observer of server commands. Pass this handle to unobserveServerCommands to remove it.
+/// InvalidServerCommandObserverHandle identifies no observer.
+/// @origin d2rloader
+/// @since 0.4.0
 using ServerCommandObserverHandle = uint64_t;
 
 inline constexpr ServerCommandObserverHandle InvalidServerCommandObserverHandle = 0;
@@ -350,35 +504,41 @@ inline constexpr ServerCommandObserverHandle InvalidServerCommandObserverHandle 
 inline constexpr uint32_t MaxServerCommandObserversPerPlugin = 8;
 inline constexpr uint32_t MaxServerCommandObservers          = 64;
 
-// Who owns the handler that ran. A later version may add more values, so compare
-// with == and keep a default branch.
+/// Identifies who handled a server command, or who decided not to handle it.
+///
+/// Compare individual values with == and keep a default branch for future values.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ServerCommandOwner : uint32_t {
-	Native    = 1, // The game's own handler. This includes the empty function that the game uses for a command with no work to do.
-	D2RLoader = 2, // A handler of D2RLoader, or D2RLoader itself decided about the command.
-	Plugin    = 3, // At least one plugin wrapper ran for the command. See wrapServerCommand.
+	/// The client handler belongs to the game. It may have no work to do.
+	Native    = 1,
+	/// D2RLoader owns the client handler or made the decision without one. This includes its empty replacement handlers.
+	D2RLoader = 2,
+	/// At least one plugin wrapper ran on the client. See wrapServerCommand.
+	Plugin    = 3,
 };
 
-// What happened to a command. Today each event has exactly one of Handled,
-// Dropped, and Ignored. A later version may add more flags, so test a flag with
-// HasServerCommandFlag and do not compare the whole value.
+/// Describes what happened to a server command on the receiving client.
+///
+/// Each current event has exactly one of Handled, Dropped, or Ignored. Test a flag with HasServerCommandFlag
+/// rather than comparing the whole value, because a later version can add flags.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ServerCommandFlags : uint32_t {
+	/// No outcome flags are set.
 	None    = 0,
-	// The handler ran. Some commands have no real handler: the game applies them
-	// later, from a queue, for example the unit updates 0x0C to 0x10. For them the
-	// handler is an empty function, and the event still has Handled. The event comes
-	// when the game queues the command, not when the game applies it.
+	/// The handler or wrapper chain completed without marking the command as dropped. The base handler may not have run.
+	/// For deferred unit updates such as 0x0C to 0x10, the handler is empty. The event reports that the client queued
+	/// the update for later. It does not wait for the client to apply the update.
 	Handled = 1,
-	// A handler of D2RLoader refused the command because of a check of its own, for
-	// example a path correction (0x2B) with more than 50 points. The command changed
-	// nothing in the game. A command that a plugin wrapper stopped (it returned
-	// Rejected and did not call callNext) has this flag too. Then `owner` is Plugin.
+	/// A D2RLoader handler refused the command, for example a path correction (0x2B) with more than 50 points.
+	/// A wrapper that returns Rejected without calling callNext also sets this flag. In that case the owner is Plugin.
+	/// A drop does not undo work the dispatcher already did, such as queuing a deferred unit update.
 	Dropped = 2,
-	// D2RLoader did not run a handler. This happens when the size of the command does
-	// not fit its opcode. It also happens for a unit update (for example 0x0C to
-	// 0x10) that the game cannot look up safely: its unit type is 6 or more, or the
-	// command is shorter than the bytes that the lookup reads. The game then ignores
-	// the whole command: it does not queue it for a unit either. The same flag is
-	// used for an opcode that has no handler (the game has no such opcode today).
+	/// The client did not run a handler, for example because the command size did not fit the opcode or no handler existed.
+	/// All current game opcodes have a handler in the game table.
+	/// It also ignores a unit update that fails validation. Examples include a unit type of 6 or more and a command
+	/// too short for the unit lookup. The client does not queue an invalid update.
 	Ignored = 4,
 };
 
@@ -390,45 +550,58 @@ constexpr auto HasServerCommandFlag(ServerCommandFlags flags, ServerCommandFlags
 	return (static_cast<uint32_t>(flags) & static_cast<uint32_t>(flag)) != 0;
 }
 
-// One server command that reached the client. D2RLoader builds the event on the
-// stack for each call and passes a pointer to it. The pointer, and `bytes`, are
-// valid only during the call. Copy what you need.
-//
-// For opcode 0x8F (the heartbeat), D2RLoader writes the tick count of the client
-// into bytes 13 to 16 before the handler runs, as the game does. The bytes in the
-// event hold that number, not the number that the host sent. For the unit updates,
-// the game also saves a copy of the command in the queue of the unit before the
-// handler runs. The event comes after that.
-//
-// Check structSize before you read a field that a later version may add. The first
-// version has the fields up to and including `owner` and `flags`.
+/// Describes one server command that reached the client. D2RLoader builds this event on the stack for each observer call.
+///
+/// The event and its bytes are valid only during the call. Copy what you need. The event comes after dispatch,
+/// including any copy of a unit update that the client saves in the unit queue before running the handler.
+/// The first version includes fields through owner and flags. Check structSize before reading a newer field.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ServerCommandEvent {
+	/// The event size in bytes. D2RLoader sets it to ServerCommandEventSize.
 	uint32_t           structSize;
-	uint32_t           opcode; // 0x00 to 0xAE. The same as bytes[0].
-	uint32_t           size;   // The size of the command in bytes, with the opcode byte.
-	const uint8_t*     bytes;  // Read-only. size bytes. Never write to them.
+	/// The game's server opcode, from 0x00 to 0xAE. It equals bytes[0].
+	uint32_t           opcode;
+	/// The number of bytes in the server command, including its opcode byte.
+	uint32_t           size;
+	/// The read-only server command. It contains size bytes. Never write to it. If the heartbeat (0x8F) reached
+	/// the handler stage, bytes 13 to 16 contain the client's tick count, not the value that the host sent.
+	const uint8_t*     bytes;
+	/// The owner of the client handler, or Plugin if a wrapper ran. If there was no handler, this is D2RLoader.
 	ServerCommandOwner owner;
+	/// Whether the client treated the command as handled, dropped, or ignored.
 	ServerCommandFlags flags;
 };
 
-// D2RLoader calls this on the game thread, after the handler has run and after the
-// game has counted the command, once for each command whose opcode is in the
-// observer's mask. If plugins wrapped the opcode (see wrapServerCommand), the
-// observer runs after the whole chain. It calls the observers in the order of the
-// commands. The callback must return quickly. It must not wait for another thread, a lock, a file, or the
-// network. The client waits for it before it handles the next command.
-// A callback may call unobserveServerCommands for its own handle.
+/// Observes a server command after the client finishes processing and counting it.
+///
+/// D2RLoader calls the observer once per matching command, in command order. If plugins wrapped the opcode
+/// with wrapServerCommand, the observer runs after the whole chain.
+/// Return quickly. Do not wait for another thread, a lock, a file, or the network. The client waits for this call
+/// before it processes the next command. The callback may call unobserveServerCommands for its own handle.
+/// @param context The context of the plugin that registered the observer.
+/// @param event The completed server command event. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at observer registration. It may be null.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ServerCommandObserver = void(__cdecl*)(const PluginContext* context, const ServerCommandEvent* event, void* userData) noexcept;
 
-// flags must be 0. opcodes must hold at least one opcode, and only game opcodes
-// (0x00 to 0xAE). callback must not be null.
-// Example: a mask for the opcodes 0x2B and 0x2C is
-// ServerCommands::MakeOpcodeMask(0x2B, 0x2C).
+/// Describes which server commands the client observes. The plugin fills it before calling observeServerCommands.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ServerCommandObserverRegistration {
+	/// The registration size in bytes. Set it to ServerCommandObserverRegistrationSize.
 	uint32_t                   structSize;
+	/// Server command observer flags. Set this field to zero.
 	uint32_t                   flags;
+	/// Selects server opcodes to observe. Select at least one and only from 0x00 to 0xAE, for example with
+	/// ServerCommands::MakeOpcodeMask(0x2B, 0x2C).
 	ClientCommands::OpcodeMask opcodes;
+	/// The function that receives each matching server command event. It cannot be null.
 	ServerCommandObserver      callback;
+	/// A plugin pointer to pass to the server command observer unchanged. It may be null.
 	void*                      userData;
 };
 
@@ -485,6 +658,10 @@ struct ServerCommandObserverRegistration {
 // handler of D2RLoader. It drops a path correction with more than 50 points when the
 // chain reaches it. A wrapper sees such a command first.
 
+/// Identifies a client-side wrapper of a server command. Pass this handle to unwrapServerCommand to remove it.
+/// InvalidServerCommandWrapperHandle identifies no wrapper.
+/// @origin d2rloader
+/// @since 0.4.0
 using ServerCommandWrapperHandle = uint64_t;
 
 inline constexpr ServerCommandWrapperHandle InvalidServerCommandWrapperHandle = 0;
@@ -504,75 +681,92 @@ inline constexpr uint32_t MaxServerCommandWrappers          = 64;
 // `callNext` twice. The second call returns ServerCommandCallNextError.
 inline constexpr int64_t ServerCommandCallNextError = INT64_MIN;
 
-// How a wrapper ends its layer. A server command has no result, because the handlers
-// of the client return nothing. D2RLoader gives the layer above you a small number
-// as the return value of its `callNext`, so that it can tell what happened.
+/// Selects the result of a server command wrapper layer. The client handler returns no result of its own.
+/// D2RLoader gives the preceding layer a number from callNext so that it can tell what happened.
+/// @origin d2rloader
+/// @since 0.4.0
 enum class ServerCommandOutcome : uint32_t {
-	// The layer handled the command. The layer above you sees 0. Return this when your
-	// plugin handled the command itself, or when you do not want to say more.
+	/// The layer reports 0. Use it if the plugin handled the command or does not need to report a more specific outcome.
 	Done        = 1,
-	// The layer refused the command. The layer above you sees 1. If you did not call
-	// `callNext`, the layers below did not run, and the observers get the flag
-	// Dropped. Read the WARNING above before you use this.
+	/// The layer reports 1. Without callNext, lower layers did not run and observers get Dropped.
+	/// Stopping the client handler can leave the client out of sync with the host.
 	Rejected    = 2,
-	// The same as Done for a layer that did not call `callNext`. If you called
-	// `callNext`, the layer above you sees the number that your `callNext` returned.
-	// D2RLoader treats a value that it does not know like PassThrough.
+	/// The layer reports the callNext result, or 0 like Done if it did not call callNext.
+	/// D2RLoader treats an unknown server wrapper outcome as PassThrough.
 	PassThrough = 3,
 };
 
 struct ServerCommandRequest;
 
-// Runs the layer below the caller, and returns its result: 0 when the layer below did
-// not refuse the command (the base always returns 0), and 1 when the layer below
-// returned Rejected. Pass the request that the wrapper callback got. D2RLoader runs
-// the layer below at most once for each layer and each command. A second call returns
-// ServerCommandCallNextError. After the callback returns, `callNext` does nothing and
-// returns the same value. Call it only on the thread that runs the callback.
+/// Runs the next server command wrapper layer or the client handler. Each wrapper can do this once per command.
+///
+/// Call it during the wrapper callback on that callback's thread.
+/// @param request The request received by the current server command wrapper. Do not keep it after the callback returns.
+/// @return 0 for the client handler or a lower layer that reports Done, and 1 for Rejected. A lower layer can also
+/// pass through its own result from callNext. ServerCommandCallNextError means this call did not run the next layer.
+/// This includes a second call, a request for a different layer, or a call outside the active callback.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ServerCommandCallNext = int64_t(__cdecl*)(const ServerCommandRequest* request) noexcept;
 
-// One server command that reaches your layer. D2RLoader builds the request on the
-// stack for each call. The pointer, and `bytes`, are valid only during the call. Copy
-// what you need.
-//
-// There is no client ID, because the host is always the sender. For opcode 0x8F, the
-// bytes 13 to 16 already hold the tick count of the client (see the note above).
-//
-// Check structSize before you read a field that a later version may add. The first
-// version has the fields up to and including `callNextToken`.
+/// Describes a server command before the next client-side layer runs. D2RLoader builds the request on the stack.
+///
+/// The request and its bytes are valid only during the wrapper call. Copy what you need.
+/// There is no sender client ID because the host always sends these commands.
+/// The first version includes fields through callNextToken. Check structSize before reading a newer field.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ServerCommandRequest {
+	/// The size in bytes of the incoming server command request. D2RLoader sets it to ServerCommandRequestSize.
 	uint32_t              structSize;
-	uint32_t              opcode;        // 0x00 to 0xAE. The same as bytes[0].
-	uint32_t              size;          // The size of the command in bytes, with the opcode byte.
-	PlayerHandle          player;        // The local player, or InvalidPlayerHandle. See below.
-	const uint8_t*        bytes;         // Read-only. size bytes. Never write to them.
-	ServerCommandCallNext callNext;      // Runs the layer below. See ServerCommandCallNext.
-	uint64_t              callNextToken; // D2RLoader uses this value to find your layer. Do not change it.
+	/// The incoming server opcode, from 0x00 to 0xAE. It equals bytes[0].
+	uint32_t              opcode;
+	/// The length of this server command in bytes, including its opcode.
+	uint32_t              size;
+	/// The local client's player handle, owned by the plugin. Use it like the result of InventoryService getLocalPlayer
+	/// on the game thread. Do not keep it after the command. Check for InvalidPlayerHandle when no local player exists
+	/// or D2RLoader cannot create a handle, for example because the handle limit was reached.
+	/// To identify a different unit that the command refers to, read its ID with a layout from server_commands.h.
+	PlayerHandle          player;
+	/// A read-only view of size bytes. Never write to it. For a heartbeat (0x8F), bytes 13 to 16 already contain
+	/// the client's tick count.
+	const uint8_t*        bytes;
+	/// Runs the next server command layer with this request. See ServerCommandCallNext for the call rules.
+	ServerCommandCallNext callNext;
+	/// The value D2RLoader uses to identify this active server command layer. Do not change it.
+	uint64_t              callNextToken;
 };
 
-// The callback of a wrapper. The game thread of the client calls it before the layers
-// below run. See ServerCommandOutcome for what to return. A callback may call
-// unwrapServerCommand for its own handle. Do not keep the request: `callNext` works
-// only until the callback returns.
-//
-// `request->player` is a handle for the local player of the client. It belongs to
-// your plugin and works like the handle from InventoryService getLocalPlayer: use
-// it only on the game thread, and do not keep it after the command. D2RLoader gives
-// InvalidPlayerHandle when the client has no local player yet, or when it cannot
-// make a handle (for example, when too many handles exist), so check it. Many
-// server commands are about other units (monsters, other players). Read the ID of
-// such a unit from the bytes with a layout from server_commands.h.
+/// Wraps a server command before the next client-side layer runs. It can stop the handler but not the dispatcher's prepass.
+///
+/// The callback may call unwrapServerCommand for its own handle. Do not keep the request or use callNext after this call.
+/// @param context The context of the plugin that registered the server command wrapper.
+/// @param request The server command at this layer. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at wrapper registration. It may be null.
+/// @retval Done D2RLoader reports 0 for this layer, even if it called callNext.
+/// @retval Rejected D2RLoader reports 1. It marks the command as dropped if this layer did not call callNext.
+/// @retval PassThrough D2RLoader reports the callNext result, or 0 if this layer did not call it.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.4.0
 using ServerCommandWrapper = ServerCommandOutcome(__cdecl*)(const PluginContext* context, const ServerCommandRequest* request, void* userData) noexcept;
 
-// opcode must be a game opcode: 0x00 to 0xAE. The opcodes 0xAF and above (the system
-// messages of the game, and the private messages of D2RLoader) are not server
-// commands in this sense, so wrapServerCommand returns InvalidArgument for them.
-// callback must not be null. Example: to wrap the path corrections, set opcode to
-// ServerCommands::CorrectPathOpcode (0x2B).
+/// Describes a client-side wrapper for one server opcode. The plugin fills it before calling wrapServerCommand.
+/// @origin d2rloader
+/// @since 0.4.0
 struct ServerCommandWrapperRegistration {
+	/// The registration size in bytes. Set it to ServerCommandWrapperRegistrationSize.
 	uint32_t             structSize;
+	/// A server opcode with a client handler, from 0x00 to 0xAE. wrapServerCommand returns InvalidArgument for opcodes
+	/// without a handler and for 0xAF and above, including game system messages and private D2RLoader messages.
+	/// For example, set ServerCommands::CorrectPathOpcode (0x2B) to wrap path corrections.
 	uint32_t             opcode;
+	/// The function that wraps this server command on the client. It cannot be null.
 	ServerCommandWrapper callback;
+	/// A plugin pointer to pass to the server command wrapper unchanged. It may be null.
 	void*                userData;
 };
 
@@ -637,6 +831,10 @@ struct ServerCommandWrapperRegistration {
 //
 // A wrapper cannot change the bytes of a command.
 
+/// Identifies a wrapper for an outgoing client command. Pass this handle to unwrapOutgoingClientCommand to remove it.
+/// InvalidOutgoingClientCommandWrapperHandle identifies no outgoing wrapper.
+/// @origin d2rloader
+/// @since 0.5.0
 using OutgoingClientCommandWrapperHandle = uint64_t;
 
 inline constexpr OutgoingClientCommandWrapperHandle InvalidOutgoingClientCommandWrapperHandle = 0;
@@ -655,100 +853,144 @@ inline constexpr uint32_t MaxOutgoingClientCommandWrappers          = 64;
 // result is 0 or 1, so it does not look like this value.
 inline constexpr int64_t OutgoingClientCommandCallNextError = INT64_MIN;
 
-// How a wrapper ends its layer. Sending a command has no result. D2RLoader gives the
-// layer above you a small number as the return value of its `callNext`, so that it
-// can tell what happened.
+/// Selects the result of an outgoing client command wrapper layer. The sender returns no result of its own.
+/// D2RLoader gives the preceding layer a number from callNext so that it can tell what happened.
+/// @origin d2rloader
+/// @since 0.5.0
 enum class OutgoingClientCommandOutcome : uint32_t {
-	// The layer handled the command. The layer above you sees 0. If you did not call
-	// `callNext`, the command is not sent.
+	/// The layer reports 0. If it did not call callNext, the command is not sent.
 	Done        = 1,
-	// The layer refused the command. The layer above you sees 1. If you did not call
-	// `callNext`, the command is not sent. Read the WARNING above before you use this.
+	/// The layer reports 1. Without callNext, the command is not sent. The game can still wait for a reply from the host.
 	Rejected    = 2,
-	// The same as Done for a layer that did not call `callNext`. If you called
-	// `callNext`, the layer above you sees the number that your `callNext` returned.
-	// D2RLoader treats a value that it does not know like PassThrough.
+	/// The layer reports the callNext result, or 0 like Done if it did not call callNext.
+	/// D2RLoader treats an unknown outgoing wrapper outcome as PassThrough.
 	PassThrough = 3,
 };
 
 struct OutgoingClientCommandRequest;
 
-// Runs the layer below the caller, and returns its result: 0 when the layer below did
-// not refuse the command (the base always returns 0, after it gave the command to the
-// connection), and 1 when the layer below returned Rejected. Pass the request that the
-// wrapper callback got. D2RLoader runs the layer below at most once for each layer and
-// each command. A second call returns OutgoingClientCommandCallNextError. After the
-// callback returns, `callNext` does nothing and returns the same value. Call it only
-// on the thread that runs the callback.
+/// Runs the next outgoing wrapper layer or the base sender. Each wrapper can do this once per command.
+///
+/// Call it during the wrapper callback on that callback's thread.
+/// @param request The request received by the current outgoing wrapper. Do not keep it after the callback returns.
+/// @return 0 for the base sender or a lower layer that reports Done, and 1 for Rejected. The base attempts the send
+/// but its result does not confirm delivery. A lower layer can also pass through its result from callNext.
+/// OutgoingClientCommandCallNextError means this call did not run the next layer. This includes a second call,
+/// a request for a different layer, or a call outside the active callback.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.5.0
 using OutgoingClientCommandCallNext = int64_t(__cdecl*)(const OutgoingClientCommandRequest* request) noexcept;
 
-// One client command that reaches your layer before it is sent. D2RLoader builds the
-// request on the stack for each call. The pointer, and `bytes`, are valid only during
-// the call. Copy what you need. Read the bytes with a layout from client_commands.h.
-//
-// Check structSize before you read a field that a later version may add. The first
-// version has the fields up to and including `callNextToken`.
+/// Describes an outgoing client command before the sender runs. D2RLoader builds the request on the stack for each wrapper.
+///
+/// The request and its bytes are valid only during the wrapper call. Copy what you need.
+/// The first version includes fields through callNextToken. Check structSize before reading a newer field.
+/// @origin d2rloader
+/// @since 0.5.0
 struct OutgoingClientCommandRequest {
+	/// The size in bytes of this outgoing request. D2RLoader sets it to OutgoingClientCommandRequestSize.
 	uint32_t                      structSize;
-	uint32_t                      opcode;        // The same as bytes[0].
-	uint32_t                      size;          // The size of the command in bytes, with the opcode byte.
-	PlayerHandle                  player;        // The local player, or InvalidPlayerHandle. See below.
-	const uint8_t*                bytes;         // Read-only. size bytes. Never write to them.
-	OutgoingClientCommandCallNext callNext;      // Runs the layer below. See OutgoingClientCommandCallNext.
-	uint64_t                      callNextToken; // D2RLoader uses this value to find your layer. Do not change it.
+	/// The opcode the client is about to send. It equals bytes[0].
+	uint32_t                      opcode;
+	/// The length of the whole outgoing command in bytes, including its opcode.
+	uint32_t                      size;
+	/// The sending client's local player handle, owned by the plugin. Use it like the result of InventoryService
+	/// getLocalPlayer on the game thread. Do not keep it after the command. Check for InvalidPlayerHandle when
+	/// no local player exists or D2RLoader cannot create a handle, for example because the handle limit was reached.
+	PlayerHandle                  player;
+	/// A read-only view of size bytes before the sender packs the command. Read it with a layout from client_commands.h.
+	/// Never write to it.
+	const uint8_t*                bytes;
+	/// Runs the next outgoing layer with this request. See OutgoingClientCommandCallNext for the call rules.
+	OutgoingClientCommandCallNext callNext;
+	/// The value D2RLoader uses to identify this active outgoing wrapper layer. Do not change it.
+	uint64_t                      callNextToken;
 };
 
-// The callback of a wrapper. The thread that sends the command calls it before the
-// layers below run. This is the game thread of the client. See
-// OutgoingClientCommandOutcome for what to return. A callback may call
-// unwrapOutgoingClientCommand for its own handle. Do not keep the request: `callNext`
-// works only until the callback returns.
-//
-// `request->player` is a handle for the local player of the client. It belongs to
-// your plugin and works like the handle from InventoryService getLocalPlayer: use
-// it only on the game thread, and do not keep it after the command. D2RLoader gives
-// InvalidPlayerHandle when the client has no local player yet, or when it cannot
-// make a handle (for example, when too many handles exist), so check it.
+/// Wraps a client command on the sending thread before the next layer can send it to the host.
+///
+/// The callback may call unwrapOutgoingClientCommand for its own handle. Do not keep the request or use callNext
+/// after this call.
+/// @param context The context of the plugin that registered the outgoing wrapper.
+/// @param request The outgoing command at this layer. It cannot be null and is valid only during the call.
+/// @param userData The pointer supplied at wrapper registration. It may be null.
+/// @retval Done D2RLoader reports 0 for this layer. If it did not call callNext, D2RLoader does not send the command.
+/// @retval Rejected D2RLoader reports 1 for this layer. If it did not call callNext, D2RLoader does not send the command.
+/// @retval PassThrough D2RLoader reports the callNext result. Without callNext, it reports 0 and does not send the command.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.5.0
 using OutgoingClientCommandWrapper = OutgoingClientCommandOutcome(__cdecl*)(const PluginContext* context, const OutgoingClientCommandRequest* request, void* userData) noexcept;
 
-// opcode must be the opcode of a client command with a handler on the host. Other
-// opcodes (for example 0x00, 0x64, 0x66, and 0x67 and above) are not client commands
-// in this sense, so wrapOutgoingClientCommand returns InvalidArgument for them.
-// callback must not be null. Example: to wrap the Advanced Stash commands, set opcode
-// to ClientCommands::AdvancedStashItemOpcode (0x63).
+/// Describes a wrapper for one outgoing client opcode. The plugin fills it before calling wrapOutgoingClientCommand.
+/// @origin d2rloader
+/// @since 0.5.0
 struct OutgoingClientCommandWrapperRegistration {
+	/// The registration size in bytes. Set it to OutgoingClientCommandWrapperRegistrationSize.
 	uint32_t                     structSize;
+	/// The outgoing opcode must have a host handler. wrapOutgoingClientCommand returns InvalidArgument for other
+	/// opcodes, including 0x00, 0x64, 0x66, and 0x67 and above.
+	/// For example, set ClientCommands::AdvancedStashItemOpcode (0x63) to wrap Advanced Stash commands.
 	uint32_t                     opcode;
+	/// The function that runs before the next outgoing layer. It cannot be null.
 	OutgoingClientCommandWrapper callback;
+	/// A plugin pointer to pass to the outgoing wrapper unchanged. It may be null.
 	void*                        userData;
 };
 
-// localChannelId is private to this plugin. D2RLoader also adds the PluginContext
-// id and load scope, so two plugins may use the same number.
-// compatibilityToken must match exactly between client and host.
+/// Describes a private plugin channel. The plugin fills this structure before calling registerChannel.
+///
+/// Set reserved and reserved2 to zero. Supply at least one of hostMessage and clientMessage.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ChannelRegistration {
+	/// The registration size in bytes. Set it to ChannelRegistrationSize.
 	uint32_t                structSize;
+	/// Channel registration flags. Set this field to zero.
 	uint32_t                flags;
+	/// A nonzero channel ID within the plugin's load scope. D2RLoader combines it with the plugin ID and load scope,
+	/// so two plugins can use the same local ID.
 	uint16_t                localChannelId;
 	uint16_t                reserved;
 	uint32_t                reserved2;
+	/// A plugin-defined compatibility value. The client and host must supply exactly the same value for the channel.
 	uint64_t                compatibilityToken;
+	/// Receives messages from clients on the host. Set it to null if the channel has no host message handler.
 	HostMessageCallback     hostMessage;
+	/// Receives messages from the host on the local client. Set it to null if the channel has no client message handler.
 	ClientMessageCallback   clientMessage;
+	/// Receives changes to the local client's connection. Set it to null to skip these notifications.
 	ConnectionStateCallback connectionState;
+	/// A plugin pointer to pass unchanged to each channel callback. It may be null.
 	void*                   userData;
 };
 
+/// Holds a channel snapshot. The plugin supplies the buffer size and D2RLoader fills the buffer in getChannelInfo.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ChannelInfo {
+	/// On input, the buffer size in bytes, at least ChannelInfoRequiredSize. On output, this field contains ChannelInfoSize.
+	/// D2RLoader writes up to the smaller of the supplied size and ChannelInfoSize.
 	uint32_t        structSize;
+	/// Channel information flags. D2RLoader sets this field to zero.
 	uint32_t        flags;
+	/// The handle assigned to the registration by registerChannel.
 	ChannelHandle   handle;
+	/// The owner generation of the plugin instance that registered this channel.
 	uint64_t        ownerGeneration;
+	/// The compatibility token that the plugin supplied when it registered the channel.
 	uint64_t        compatibilityToken;
+	/// The channel ID that the plugin supplied within its own load scope.
 	uint16_t        localChannelId;
 	uint16_t        reserved;
+	/// The current state of the channel registration, separate from the local connection state.
 	ChannelState    state;
+	/// The state of the local client's connection to the host on this channel.
 	ConnectionState connectionState;
+	/// The reason the local connection failed or closed, or None if the state has no such reason.
 	RejectionReason rejectionReason;
 	uint32_t        reserved2;
 };

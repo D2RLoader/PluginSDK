@@ -17,8 +17,33 @@ using LogFn           = void(__cdecl*)(const PluginContext* ctx, const char* mes
 using EnsureConfigFn  = bool(__cdecl*)(const PluginContext* ctx, const char* defaultToml) noexcept;
 using ReadConfigFn    = bool(__cdecl*)(const PluginContext* ctx, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
 using WriteConfigFn   = bool(__cdecl*)(const PluginContext* ctx, const char* tomlText) noexcept;
+/// Supplies the plugin information before D2RLoader decides whether to load the plugin.
+///
+/// D2RLoader calls the D2RLoaderGetPluginInfo export on the startup thread, before game initialization.
+/// @return Plugin information, or null to decline loading. Keep the structure and its strings valid through load.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.2.0
 using GetPluginInfoFn = const PluginInfo*(__cdecl*)() noexcept;
+/// Initializes a plugin after D2RLoader accepts its information and prepares its context.
+///
+/// D2RLoader calls the D2RLoaderLoadPlugin export on the startup thread, before game initialization.
+/// @param ctx The non-null context for this plugin. Use the same pointer when calling the SDK.
+/// @return True if initialization succeeded and D2RLoader can finish loading the plugin. False aborts the load.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.2.0
 using LoadPluginFn    = bool(__cdecl*)(const PluginContext* ctx) noexcept;
+/// Lets the plugin release its resources when D2RLoader unloads it. The D2RLoaderUnloadPlugin export is optional.
+///
+/// D2RLoader calls it on the startup thread if it cannot finish a load after D2RLoaderLoadPlugin succeeded.
+/// During explicit D2RCore unload, it runs on the thread that detaches D2RCore. Process termination skips this call.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.2.0
 using UnloadPluginFn  = void(__cdecl*)() noexcept;
 
 // apiSize lets plugins check which API fields are available.
@@ -328,29 +353,52 @@ inline auto ApiQueryService(const PluginApi* api) noexcept -> QueryServiceFn {
 	return HasPluginApiField(api, PluginApiQueryServiceSize) ? api->queryService : nullptr;
 }
 
-// D2RLoader passes this to the plugin during load. abiVersion has already been
-// accepted; use contextSize to check which fields are present.
+/// Holds the data and API table for one plugin. D2RLoader fills it and passes it to the plugin during load.
+///
+/// D2RLoader has already accepted abiVersion. Use contextSize to check which fields are present.
+/// Keep the original context pointer for SDK calls. The context and its per-plugin strings belong to D2RLoader.
+/// @origin d2rloader
+/// @since 0.2.0
 struct PluginContext {
+	/// The number of bytes available in this structure.
 	uint32_t         contextSize;
+	/// The SDK ABI version that the plugin reported in PluginInfo and D2RLoader accepted.
 	uint32_t         abiVersion;
+	/// The loader's function table for SDK calls.
 	const PluginApi* api;
+	/// The global or mod scope from which D2RLoader loaded the plugin.
 	LoadScope        loadScope;
 	uint32_t         reserved0;
+	/// The base address of the loaded D2R.exe image.
 	uintptr_t        exeBase;
+	/// The null-terminated ID from PluginInfo.
 	const char*      pluginId;
+	/// The null-terminated name of the active mod, or null when none is active.
 	const char*      activeMod;
+	/// The active mod's directory as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   modDirectory;
+	/// The plugin's TOML config path as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   pluginConfigPath;
+	/// The plugin's log path as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   pluginLogPath;
 	uintptr_t        reserved[4];
+	/// The root directory for this load scope as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   scopeRootDirectory;
+	/// The directory containing the plugin DLL as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   pluginDirectory;
+	/// The plugin DLL path as a null-terminated wide string.
 	const wchar_t*   pluginPath;
+	/// The active mod's D2RLoader support directory as a null-terminated wide string, or null when unavailable.
 	const wchar_t*   modSupportDirectory;
+	/// The game build version as a null-terminated string, or null when unavailable.
 	const char*      buildVersion;
+	/// The game build name as a null-terminated string, or null when unavailable.
 	const char*      buildName;
+	/// The flags that the launcher recorded for this game process.
 	uint32_t         runtimeFlags;
+	/// The launch platform value that the launcher recorded for this game process.
 	uint32_t         launchPlatform;
+	/// The mod data version's build number that the launcher recorded for this game process.
 	uint32_t         modDataVersionBuild;
 	/// The version of the running D2RLoader as one number that a plugin can compare:
 	/// major * 65536 + minor * 256 + patch. MakeLoaderVersionNumber builds the same number.

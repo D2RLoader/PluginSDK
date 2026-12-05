@@ -11,166 +11,321 @@ struct PluginContext;
 
 namespace Overlay {
 
+/// Identifies a frame callback registration. D2RLoader returns this handle for use with unregisterFrameCallback.
+/// InvalidCallbackHandle does not identify a registration.
+/// @origin d2rloader
+/// @since 0.3.0
 using CallbackHandle = uint64_t;
+/// Identifies the canvas that D2RLoader supplies to one frame callback invocation.
+/// Use it only during that invocation and only on its thread. InvalidCanvasHandle does not identify a canvas.
+/// @origin d2rloader
+/// @since 0.3.0
 using CanvasHandle   = uint64_t;
 
 inline constexpr CallbackHandle InvalidCallbackHandle = 0;
 inline constexpr CanvasHandle   InvalidCanvasHandle   = 0;
 inline constexpr uint32_t       MaxTextBytes          = 4'096;
 
+/// Reports the result of an overlay service call.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class Result : uint32_t {
+	/// The operation completed successfully.
 	Success         = 0,
+	/// A required argument is missing, a value is invalid, or popClip has no clip to remove.
 	InvalidArgument = 1,
+	/// The call requested unsupported flags or an unsupported callback phase.
 	Unsupported     = 2,
+	/// D2RLoader could not obtain access for the plugin in its current state.
 	OwnerInactive   = 3,
+	/// The plugin tried to register a frame callback when it was not loading.
 	Busy            = 4,
+	/// The callback handle does not identify a current registration.
 	NotFound        = 5,
+	/// The callback registration or canvas belongs to a different plugin.
 	OwnerMismatch   = 6,
+	/// D2RLoader has not sampled overlay metrics yet.
 	NotReady        = 7,
+	/// The call came from a different thread than the frame callback that owns the canvas.
 	WrongThread     = 8,
+	/// The handle does not match a canvas in a running frame callback.
 	StaleCanvas     = 9,
+	/// The text is longer than MaxTextBytes or the canvas already has 64 pushed clips.
 	LimitExceeded   = 10,
+	/// D2RLoader caught a fault during the service call, for example while reading input or writing output.
 	CallbackFault   = 11,
+	/// D2RLoader could not complete the operation, for example because the drawing buffer or font was not ready.
 	Unavailable     = 12,
 };
 
+/// Selects when D2RLoader runs a frame callback.
+/// @origin d2rloader
+/// @since 0.3.0
 enum class Phase : uint32_t {
+	/// Runs after the normal game UI. This is the only supported phase in version 1.
 	AfterGameUi = 0,
 };
 
+/// Describes a position in the overlay. Its origin is the top-left corner of the game window's client area.
+/// Both coordinates must be finite.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Point {
+	/// Horizontal distance in pixels from the left edge of the client area.
 	float x;
+	/// Vertical distance in pixels from the top edge of the client area.
 	float y;
 };
 
+/// Describes an axis-aligned rectangle in overlay coordinates. All four edges must be finite.
+/// The left edge cannot exceed the right edge, and the top edge cannot exceed the bottom edge.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Rect {
+	/// Position of the left edge in pixels from the overlay origin.
 	float left;
+	/// Position of the top edge in pixels from the overlay origin.
 	float top;
+	/// Position of the right edge in pixels from the overlay origin.
 	float right;
+	/// Position of the bottom edge in pixels from the overlay origin.
 	float bottom;
 };
 
-// Each color channel uses a value from 0.0 to 1.0.
+/// Describes an overlay color. Each channel must be finite and between 0.0 and 1.0, inclusive.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Color {
+	/// Red intensity, from no red at 0.0 to full red at 1.0.
 	float red;
+	/// Green intensity, from no green at 0.0 to full green at 1.0.
 	float green;
+	/// Blue intensity, from no blue at 0.0 to full blue at 1.0.
 	float blue;
+	/// Opacity, from fully transparent at 0.0 to fully opaque at 1.0.
 	float alpha;
 };
 
-// Coordinates use the top-left corner as (0, 0). The canvas is valid only
-// while the callback is running and only on the callback thread.
+/// Holds the canvas and metrics that D2RLoader supplies to a frame callback.
+/// Overlay coordinates use the top-left corner of the client area as (0, 0).
+/// The frame pointer is valid only during the callback.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Frame {
+	/// The size in bytes. D2RLoader sets this to FrameSize.
 	uint32_t     structSize;
+	/// Frame flags. D2RLoader sets this field to zero.
 	uint32_t     flags;
+	/// The handle for drawing, measuring text, or clipping during this callback on its thread.
 	CanvasHandle canvas;
+	/// The overlay frame number. All callbacks in the same overlay frame receive the same number.
 	uint64_t     frameNumber;
+	/// Width of the game window's client area in pixels.
 	float        screenWidth;
+	/// Height of the game window's client area in pixels.
 	float        screenHeight;
+	/// Seconds since the previous overlay timing sample.
 	float        deltaTimeSeconds;
+	/// Text size in pixels used when a draw or measure request sets textSize to zero.
 	float        defaultTextSize;
 };
 
+/// Lets a plugin draw an overlay during the local client's render pass.
+/// @param context The context of the plugin that registered the callback.
+/// @param frame The current overlay frame. This pointer is valid only until the callback returns.
+/// @param userData The pointer supplied in CallbackRegistration. It can be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.3.0
 using FrameCallback = void(__cdecl*)(const PluginContext* context, const Frame* frame, void* userData) noexcept;
 
-// Higher priority callbacks run first. Callbacks with the same priority run in
-// registration order. V1 supports only AfterGameUi and flags must be zero.
+/// Describes a frame callback. The plugin fills this structure and registers it during plugin load.
+/// @origin d2rloader
+/// @since 0.3.0
 struct CallbackRegistration {
+	/// The size of the registration in bytes. Set this to CallbackRegistrationSize.
 	uint32_t      structSize;
+	/// Registration flags. Set this to zero in version 1.
 	uint32_t      flags;
+	/// The phase for the callback. Set this to AfterGameUi in version 1.
 	Phase         phase;
+	/// Higher priorities run first. Callbacks with the same priority run in registration order.
 	int32_t       priority;
+	/// The function to call during the overlay pass. It cannot be null.
 	FrameCallback callback;
+	/// Optional plugin pointer. D2RLoader passes it unchanged to the callback and does not read through it.
 	void*         userData;
 };
 
-// getMetrics returns the values from the latest overlay frame. Set structSize
-// before the call and set flags to zero.
+/// Holds the latest overlay metrics. The plugin sets structSize and flags before calling getMetrics.
+/// D2RLoader samples metrics even if the plugin has no frame callback.
+/// @origin d2rloader
+/// @since 0.3.0
 struct Metrics {
+	/// Set this byte count to MetricsSize before the call. D2RLoader writes MetricsSize on success.
 	uint32_t structSize;
+	/// Metrics flags. Set this to zero. D2RLoader writes zero on success.
 	uint32_t flags;
+	/// Number of the most recent overlay frame. It starts at 1 and skips zero when the counter wraps.
 	uint64_t frameNumber;
+	/// Latest sampled width of the game window's client area in pixels.
 	float    screenWidth;
+	/// Latest sampled height of the game window's client area in pixels.
 	float    screenHeight;
+	/// Seconds that elapsed between the last two overlay timing samples.
 	float    deltaTimeSeconds;
+	/// Default text size in pixels for the sampled frame, with a minimum of one pixel.
 	float    defaultTextSize;
 };
 
 // Set flags and reserved fields to zero in V1. Rectangle edges must be in
 // order: left <= right and top <= bottom. Thickness must be greater than zero.
 // Rounding can be zero but cannot be negative.
+/// Describes the line segment that the plugin passes to drawLine.
+/// @origin d2rloader
+/// @since 0.3.0
 struct LineRequest {
+	/// The request size in bytes. Set this to LineRequestSize.
 	uint32_t     structSize;
+	/// Line drawing flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that draws the line.
 	CanvasHandle canvas;
+	/// Starting point of the line in overlay coordinates.
 	Point        start;
+	/// Ending point of the line in overlay coordinates.
 	Point        end;
+	/// Color and opacity of the line.
 	Color        color;
+	/// Line width in pixels. It must be finite and greater than zero. Values up to one use the same one-pixel line.
 	float        thickness;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved;
 };
 
+/// Describes the rectangle outline that the plugin passes to drawRectangle.
+/// @origin d2rloader
+/// @since 0.3.0
 struct RectangleRequest {
+	/// The request size in bytes. Set this to RectangleRequestSize.
 	uint32_t     structSize;
+	/// Rectangle outline flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that draws the outline.
 	CanvasHandle canvas;
+	/// Edges of the outlined rectangle in overlay coordinates.
 	Rect         rect;
+	/// Color and opacity of the outline.
 	Color        color;
+	/// Requested corner radius in pixels. It must be finite and nonnegative.
+	/// The outline has sharp corners even when this value is positive.
 	float        rounding;
+	/// Outline width in pixels. It must be finite and positive. Values up to one use a one-pixel outline.
 	float        thickness;
 };
 
+/// Describes the filled rectangle that the plugin passes to drawFilledRectangle.
+/// @origin d2rloader
+/// @since 0.3.0
 struct FilledRectangleRequest {
+	/// The request size in bytes. Set this to FilledRectangleRequestSize.
 	uint32_t     structSize;
+	/// Rectangle fill flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that draws the fill.
 	CanvasHandle canvas;
+	/// Bounds of the fill in overlay coordinates.
 	Rect         rect;
+	/// Color and opacity of the fill.
 	Color        color;
+	/// Requested corner radius in pixels. It must be finite and nonnegative.
+	/// The fill has sharp corners. A positive value smooths the edges, and zero gives a plain fill.
 	float        rounding;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved;
 };
 
 // Text is UTF-8 and does not need a trailing null byte. textLength cannot
 // exceed MaxTextBytes. For example, 4,096 bytes is accepted, but 4,097 is not.
 // Set textSize to zero to use Frame::defaultTextSize.
+/// Describes the text that the plugin passes to drawText.
+/// @origin d2rloader
+/// @since 0.3.0
 struct TextRequest {
+	/// The request size in bytes. Set this to TextRequestSize.
 	uint32_t     structSize;
+	/// Text drawing flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that draws the text.
 	CanvasHandle canvas;
+	/// Starting position of the text in overlay coordinates.
 	Point        position;
+	/// Color and opacity of the text.
 	Color        color;
+	/// Text size in pixels. Use a finite value from 0 to 512. Zero selects Frame::defaultTextSize.
 	float        textSize;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved;
+	/// UTF-8 bytes to draw. A trailing null is not required. This pointer can be null when textLength is zero.
 	const char*  text;
+	/// Number of text bytes to read. The maximum is MaxTextBytes (4,096 bytes).
 	uint32_t     textLength;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved2;
 };
 
+/// Describes the text that the plugin passes to measureText.
+/// @origin d2rloader
+/// @since 0.3.0
 struct MeasureTextRequest {
+	/// The request size in bytes. Set this to MeasureTextRequestSize.
 	uint32_t     structSize;
+	/// Text measurement flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that measures the text.
 	CanvasHandle canvas;
+	/// Size to measure in pixels. It must be finite and between 0 and 512, inclusive.
+	/// Zero uses the default text size of the current frame.
 	float        textSize;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved;
+	/// UTF-8 bytes to measure. The buffer needs no trailing null. It can be null when textLength is zero.
 	const char*  text;
+	/// Length of the text to measure in bytes. Do not exceed MaxTextBytes (4,096 bytes).
 	uint32_t     textLength;
+	/// Reserved for future use. Set this to zero.
 	uint32_t     reserved2;
 };
 
-// Set structSize before measureText and set flags to zero.
+/// Holds the dimensions that D2RLoader returns from measureText. The plugin sets structSize and flags before the call.
+/// @origin d2rloader
+/// @since 0.3.0
 struct TextMetrics {
+	/// Set this byte count to TextMetricsSize before the call. D2RLoader writes TextMetricsSize on success.
 	uint32_t structSize;
+	/// Text metrics flags. Set this to zero. D2RLoader writes zero on success.
 	uint32_t flags;
+	/// Measured width in pixels. Empty text has zero width.
 	float    width;
+	/// Measured height in pixels. Empty text has the height of one line at the selected size.
 	float    height;
 };
 
-// A clip rectangle limits later commands from the same callback. Each push
-// should have a matching pop. The loader restores any clips left by a callback.
+/// Describes the clip rectangle that the plugin passes to pushClip.
+///
+/// A clip limits later drawing in the same callback. Match each push with a pop to restore the previous clip.
+/// D2RLoader restores any clips still on the stack when the callback ends.
+/// @origin d2rloader
+/// @since 0.3.0
 struct ClipRequest {
+	/// The request size in bytes. Set this to ClipRequestSize.
 	uint32_t     structSize;
+	/// Clip flags. Set this to zero in version 1.
 	uint32_t     flags;
+	/// The canvas from the frame callback that sets the clip.
 	CanvasHandle canvas;
+	/// Bounds to intersect with the current clip, in overlay coordinates.
 	Rect         rect;
 };
 

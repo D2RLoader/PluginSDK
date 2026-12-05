@@ -11,111 +11,180 @@ struct PluginContext;
 
 namespace CustomTables {
 
+/// Identifies a table that D2RLoader registered for a plugin. InvalidHandle identifies no table.
+/// @origin d2rloader
+/// @since 0.2.0
 using TableHandle = uint64_t;
 
 inline constexpr TableHandle InvalidHandle = 0;
 
+/// Reports the outcome of a CustomTableService call.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader completed the requested operation.
 	Success         = 0,
+	/// An argument is missing or fails validation.
 	InvalidArgument = 1,
+	/// The registration requests a bank mask, flags, or a column format that D2RLoader does not support.
 	Unsupported     = 2,
+	/// The bank failed to load, or D2RLoader encountered an internal error.
 	Unavailable     = 3,
+	/// A table or column name is already in use, or column fields overlap in a row.
 	Conflict        = 4,
+	/// No registration matches the handle, or the registration does not include the requested bank.
 	NotFound        = 5,
+	/// The plugin is no longer in its load phase, or the bank is not ready to copy.
 	Busy            = 6,
+	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive   = 7,
+	/// The table belongs to a different plugin context or load generation.
 	OwnerMismatch   = 8,
+	/// Represents an expired table handle. Current service calls return NotFound for a removed registration.
 	StaleHandle     = 9,
+	/// D2RLoader caught a fault during the call, for example while accessing plugin memory.
 	CallbackFault   = 10,
+	/// The registration exceeds a table, row, column, or stride limit, or the row size is zero.
 	TooLarge        = 11,
+	/// The ready bank has a different revision from the requested one. D2RLoader did not write any rows.
 	StaleRevision   = 12,
+	/// The output buffer cannot hold all the rows in the requested snapshot.
 	BufferTooSmall  = 13,
 };
 
-// Use All only as a registration mask. getTableInfo and copyRows need one exact
-// bank: Base or Rotw.
+/// Selects the data banks of a custom table. getTableInfo and copyRows take exactly one bank: Base or Rotw.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class TableBank : uint32_t {
+	/// Selects no bank. Do not use this value to register or query a table.
 	None = 0,
+	/// Selects the bank used by Classic and Lord of Destruction.
 	Base = 1,
+	/// Selects the bank used by Reign of the Warlock.
 	Rotw = 2,
+	/// Selects both banks. Use this value only as a registration mask.
 	All  = 3,
 };
 
+/// Selects the data type that D2RLoader stores for a column in each compiled row.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class ColumnType : uint32_t {
+	/// A null-terminated ASCII string in a field of fixed byte capacity.
 	Ascii = 1,
+	/// An unsigned 8-bit integer.
 	Byte  = 2,
+	/// An unsigned 16-bit integer.
 	Word  = 3,
+	/// An unsigned 32-bit integer.
 	Dword = 4,
 };
 
+/// Reports the registration or load state of one bank in TableInfo.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class TableState : uint32_t {
+	/// The initial state of a bank that the registration did not select.
 	Unknown = 0,
+	/// The plugin registered the bank, but D2RLoader has not committed the registration.
 	Staged  = 1,
+	/// D2RLoader committed the registration, but has not started loading the bank.
 	Active  = 2,
+	/// A load or reload is in progress. The rows are not available to copy.
 	Loading = 3,
+	/// D2RLoader published a snapshot. Its rows can be copied with the matching revision.
 	Ready   = 4,
+	/// The latest load failed. D2RLoader discarded any previous rows in this bank.
 	Failed  = 5,
+	/// The owning plugin is closing. The rows are no longer available to copy.
 	Closing = 6,
 };
 
-// Set structSize to ColumnDefinitionSize. D2RLoader copies the column and its
-// name before registerTable returns. For Ascii, length is the full destination
-// capacity, including the trailing NUL. Leave it zero for Byte, Word, and
-// Dword. flags and reserved are also zero in v1. Names use 1-64 printable ASCII
-// characters and are matched without case; changing capitalization does not
-// make a duplicate name unique.
+/// Describes one column in the table layout that the plugin supplies to registerTable.
+///
+/// D2RLoader copies the definition and its name before registerTable returns.
+/// @origin d2rloader
+/// @since 0.2.0
 struct ColumnDefinition {
+	/// The size of this structure in bytes. Set it to ColumnDefinitionSize. It must not exceed columnStride.
 	uint32_t    structSize;
+	/// Column flags. Set this field to zero in version 1.
 	uint32_t    flags;
+	/// The null-terminated column name, with 1 to 64 printable ASCII characters before the terminator.
+	/// D2RLoader matches names without regard to case. Capitalization alone cannot make a name unique.
 	const char* name;
+	/// The format and storage width of the field. For Ascii, length gives the width.
 	ColumnType  type;
+	/// The byte offset from the start of each row. The field must fit in the row and not overlap another field.
 	uint32_t    offset;
+	/// For Ascii, the full destination capacity in bytes, including the null terminator. Use at least 2 bytes.
+	/// Set this field to zero for Byte, Word, and Dword.
 	uint32_t    length;
+	/// Reserved. Set this field to zero in version 1.
 	uint32_t    reserved;
 };
 
-// Set structSize to TableRegistrationSize and columnStride to
-// ColumnDefinitionSize for a v1 array. name is one file-name segment such as
-// "charminv", not a path or extension. It uses 1-64 lowercase ASCII characters,
-// starts with a letter or digit, and may also contain '.', '_', or '-'. D2RCore
-// expands it to "d2rloader/<plugin-id>/<name>". Put Rotw resources below
-// data/global/excel/ and Base resources below data/global/excel/base/.
-//
-// TXT input is strict tab-separated text. The printable-ASCII header must be
-// unique and contain every registered column once. Every nonblank data row
-// needs the same cell count, printable-ASCII values, and a final line feed.
-// Numeric cells are empty (zero) or unsigned decimal values that fit the field.
-// A header by itself is a valid empty table.
-//
-// D2RCore copies the name, columns, and every column name. columnStride lets a
-// later SDK append fields without changing how a v1 array is read. flags is zero
-// in v1. The v1 limits are 349 non-overlapping columns, a 1 MiB row, and a
-// 4096-byte column stride.
+/// Describes a custom table and its row layout. The plugin fills this structure before calling registerTable.
+///
+/// D2RLoader copies the name, columns, and each column name before registerTable returns.
+/// Put Rotw resources under data/global/excel/ and Base resources under data/global/excel/base/.
+///
+/// TXT input uses tabs to separate cells and a line feed to end each line. The first line contains column names.
+/// Use printable ASCII names, list each registered column once, and do not repeat a name, even in a different case.
+/// Each data row must have the same number of cells as the header, with only printable ASCII in each cell.
+/// Do not include blank rows or rows with all cells empty. A header by itself is a valid empty table.
+/// For a registered numeric column, use an empty cell for zero or an unsigned decimal value that fits the field.
+/// @origin d2rloader
+/// @since 0.2.0
 struct TableRegistration {
+	/// The size of this structure in bytes. Set it to TableRegistrationSize.
 	uint32_t                structSize;
+	/// Registration flags. Set this field to zero in version 1.
 	uint32_t                flags;
+	/// The null-terminated file name stem, such as charminv, without a path or extension.
+	/// Use 1 to 64 ASCII characters. Start with a lowercase letter or digit. The rest can also contain '.', '_', or '-'.
+	/// D2RLoader builds the resource name as d2rloader/<plugin-id>/<name> before adding the extension.
 	const char*             name;
+	/// The banks to register. Set this to Base, Rotw, or All.
 	TableBank               banks;
+	/// The size in bytes of each compiled row. Use 1 byte to 1 MiB.
 	uint32_t                rowSize;
+	/// The array of non-overlapping column definitions. This pointer cannot be null.
 	const ColumnDefinition* columns;
+	/// The number of definitions in columns. Use 1 to 349 columns.
 	uint32_t                columnCount;
+	/// The distance in bytes between consecutive definitions. Set this to ColumnDefinitionSize for a version 1 array.
+	/// The limit is 4,096 bytes. This stride lets later SDK versions append fields without changing how version 1 arrays are read.
 	uint32_t                columnStride;
 };
 
-// Set structSize to TableInfoSize before calling getTableInfo. It reports one
-// exact bank. revision changes when that bank publishes a new snapshot or a
-// load fails. D2RCore owns the rows; copyRows is the only way to receive them.
+/// Describes one exact table bank. D2RLoader fills this structure when getTableInfo succeeds.
+///
+/// D2RLoader owns the rows. Use copyRows to receive a copy when the bank is Ready.
+/// @origin d2rloader
+/// @since 0.2.0
 struct TableInfo {
+	/// Set this to TableInfoSize in bytes before getTableInfo. D2RLoader replaces it with the number of bytes written.
 	uint32_t    structSize;
+	/// The flags from the registration. D2RLoader reports zero in version 1.
 	uint32_t    flags;
+	/// The handle that D2RLoader assigned to the registered table.
 	TableHandle handle;
+	/// The load generation of the plugin that registered the table.
 	uint64_t    ownerGeneration;
+	/// The bank revision. Zero means no load result yet. It changes when D2RLoader publishes a snapshot or a load fails.
 	uint64_t    revision;
+	/// The bank that D2RLoader queried. It is Base or Rotw, not All.
 	TableBank   bank;
+	/// The registration or load state of the bank. Only Ready permits a row copy.
 	TableState  state;
+	/// The number of bytes in one compiled row, as specified at registration.
 	uint32_t    rowSize;
+	/// The number of rows in the published snapshot. A failed load resets this count to zero.
 	uint32_t    rowCount;
+	/// The total size of the published rows in bytes. It is zero with no snapshot or with an empty snapshot.
 	uint64_t    byteCount;
+	/// Reserved. D2RLoader writes zero if the supplied size includes this field.
 	uint64_t    reserved;
 };
 

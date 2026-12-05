@@ -11,15 +11,36 @@ struct PluginContext;
 
 namespace Threads {
 
+/// Reports whether D2RLoader queued a callback for a later update.
+/// @origin d2rloader
+/// @since 0.2.0
 enum class Result : uint32_t {
+	/// D2RLoader queued the callback. This result does not mean the callback ran.
 	Success         = 0,
+	/// The context or callback pointer is null.
 	InvalidArgument = 1,
+	/// D2RLoader could not queue the callback, or no local authoritative game is available for game work.
 	Unavailable     = 2,
+	/// The selected queue already holds 1,024 callbacks.
 	Busy            = 3,
+	/// D2RLoader could not obtain access for an active plugin.
 	OwnerInactive   = 4,
+	/// D2RLoader caught a structured exception while processing the request, before any callback could run.
 	CallbackFault   = 5,
 };
 
+/// Runs work that a plugin queued for a later UI or game update.
+///
+/// A callback queued by runOnUiThread runs on the local client's UI thread during a root widget update.
+/// A callback queued by runOnGameThread runs on the host's authoritative game thread during a game update.
+/// D2RLoader calls each queued entry at most once and discards it if the plugin unloads first.
+/// For game work, D2RLoader also discards an entry when its saved game runtime does not match the current runtime.
+/// @param context The context of the plugin that queued the work.
+/// @param userData The pointer the plugin supplied when it queued the work. It can be null.
+/// @side shared
+/// @thread ui-or-game
+/// @origin d2rloader
+/// @since 0.2.0
 using Callback = void(__cdecl*)(const PluginContext* context, void* userData) noexcept;
 using RunFn    = Result(__cdecl*)(const PluginContext* context, Callback callback, void* userData) noexcept;
 
