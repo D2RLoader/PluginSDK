@@ -260,7 +260,7 @@ struct AuraDecision {
 /// The host also calls it for HeraldReplacement tests.
 ///
 /// To decline, keep flags zero. In that case a natural spawn uses the original choice and a forced spawn fails.
-/// Keep flags zero on failure too. D2RLoader can still read decision flags after a failed callback.
+/// A result that is not Success also declines. D2RLoader then ignores the contents of the decision.
 /// D2RLoader does not check the calling thread on the queued spawn path.
 /// @param context The context of the plugin that registered the provider.
 /// @param request The spawn details. This pointer is valid only during the callback.

@@ -58,7 +58,7 @@ enum class RegistrationState : uint32_t {
 	/// No registration state is specified. A successful getRegistrationInfo does not report this value.
 	Unknown = 0,
 	/// The resource is registered but is not available for file lookup until D2RLoader activates its owner's resources.
-	/// If the plugin finishes loading without a resource record, later registrations stay staged.
+	/// A registration during the plugin load is staged until the load succeeds. A later registration is active at once.
 	Staged  = 1,
 	/// D2RLoader activated the registration. File lookups can now use it.
 	Active  = 2,

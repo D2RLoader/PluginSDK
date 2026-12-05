@@ -154,7 +154,7 @@ enum class TableId : uint32_t {
 	MonType              = 46,
 	/// Unique monster modifier definitions from MonUMod.
 	MonUMod              = 47,
-	/// Compiled level records from Levels. findRowById compares only the low byte of each row's level ID.
+	/// Compiled level records from Levels. findRowById compares the level ID of each row.
 	Levels               = 48,
 	/// Level group definitions, including parent groups.
 	LevelGroups          = 49,
