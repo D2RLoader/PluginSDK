@@ -1516,7 +1516,19 @@ static void TestClientCommandLayouts() {
 		"ClientShareCommandHeader decodes the documented size rule");
 }
 
+// The version of the running D2RLoader. A loader before 1.4.1 leaves both fields zero.
+static void TestLoaderVersion() {
+	D2RL::PluginContext context { .contextSize = D2RL::PluginContextSize };
+	Check(D2RL::GetLoaderVersionNumber(&context) == 0 && D2RL::GetLoaderVersion(&context) == nullptr, "A loader before 1.4.1 gives 0 and null");
+
+	context.loaderVersionNumber = D2RL::MakeLoaderVersionNumber(1, 4, 1);
+	context.loaderVersion       = "1.4.1";
+	Check(D2RL::GetLoaderVersionNumber(&context) == 0x010401 && std::strcmp(D2RL::GetLoaderVersion(&context), "1.4.1") == 0, "The helpers read the number and the text");
+	Check(D2RL::GetLoaderVersionNumber(nullptr) == 0 && D2RL::GetLoaderVersion(nullptr) == nullptr, "A null context gives 0 and null");
+}
+
 auto main() -> int {
+	TestLoaderVersion();
 	TestNetworkServiceGrowth();
 	TestWrapperTypes();
 	TestServerWrapperTypes();

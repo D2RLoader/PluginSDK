@@ -352,8 +352,18 @@ struct PluginContext {
 	uint32_t         runtimeFlags;
 	uint32_t         launchPlatform;
 	uint32_t         modDataVersionBuild;
-	uint32_t         reserved1;
-	uintptr_t        reserved2[4];
+	/// The version of the running D2RLoader as one number that a plugin can compare:
+	/// major * 65536 + minor * 256 + patch. MakeLoaderVersionNumber builds the same number.
+	/// The value is 0 in a D2RLoader before 1.4.1. Those versions do not report their version.
+	/// Example: D2RLoader 1.4.1 gives 0x010401.
+	/// @since 0.5.0
+	uint32_t         loaderVersionNumber;
+	/// The version text of the running D2RLoader, for example "1.4.1" or "1.4.1-preview.4".
+	/// Use it for a log line or a message. Compare versions with loaderVersionNumber.
+	/// The pointer is null in a D2RLoader before 1.4.1. The text stays valid until the process ends.
+	/// @since 0.5.0
+	const char*      loaderVersion;
+	uintptr_t        reserved2[3];
 
 	[[nodiscard]]
 	auto GetApi() const noexcept -> const PluginApi* {
@@ -726,6 +736,33 @@ inline auto GetLaunchPlatform(const PluginContext* ctx) noexcept -> uint32_t {
 
 inline auto GetModDataVersionBuild(const PluginContext* ctx) noexcept -> uint32_t {
 	return HasContext(ctx) ? ctx->modDataVersionBuild : 0;
+}
+
+/// Builds the number that PluginContext::loaderVersionNumber holds for a D2RLoader version.
+/// Example: `GetLoaderVersionNumber(ctx) >= MakeLoaderVersionNumber(1, 4, 1)` is true in D2RLoader 1.4.1 and later.
+/// @param major The first part of the version.
+/// @param minor The second part of the version, 0 to 255.
+/// @param patch The third part of the version, 0 to 255.
+/// @return major * 65536 + minor * 256 + patch.
+/// @since 0.5.0
+constexpr auto MakeLoaderVersionNumber(uint32_t major, uint32_t minor, uint32_t patch) noexcept -> uint32_t {
+	return (major << 16U) | (minor << 8U) | patch;
+}
+
+/// Reads the version number of the running D2RLoader.
+/// @param ctx The plugin context. It can be null.
+/// @return The number, or 0 when ctx is null or D2RLoader is older than 1.4.1.
+/// @since 0.5.0
+inline auto GetLoaderVersionNumber(const PluginContext* ctx) noexcept -> uint32_t {
+	return HasContext(ctx) ? ctx->loaderVersionNumber : 0;
+}
+
+/// Reads the version text of the running D2RLoader.
+/// @param ctx The plugin context. It can be null.
+/// @return The text, or null when ctx is null or D2RLoader is older than 1.4.1.
+/// @since 0.5.0
+inline auto GetLoaderVersion(const PluginContext* ctx) noexcept -> const char* {
+	return HasContext(ctx) ? ctx->loaderVersion : nullptr;
 }
 
 }

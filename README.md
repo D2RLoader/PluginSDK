@@ -377,6 +377,7 @@ These versions describe different parts of a plugin build:
 | Minimum supported plugin ABI, currently `2` | `D2RL_PLUGIN_MIN_ABI_VERSION` in the same header | The oldest plugin ABI the loader accepts. |
 | Service ABI version, such as `EncounterService::AbiVersion = 1` | Each service header | Identifies the data layout and function calls for one service, requested through `QueryService`. |
 | Plugin release version, such as `1.2.0` | That plugin's `PluginInfo::version` | Plugin release identity, logs, and multiplayer matching. |
+| D2RLoader version, such as `1.4.1` | `PluginContext::loaderVersion` and `PluginContext::loaderVersionNumber`, at run time | Identifies the D2RLoader that runs the plugin. |
 
 `D2RL_SDK_VERSION` is a string that plugin code can use to log which SDK it was
 built with. CMake uses the same value for the project and installed package
@@ -401,6 +402,34 @@ the running loader provides.
 Plugin ABI 3 introduced roles. D2RLoader treats ABI 2 plugins as
 `PluginFlags::Shared`. They must match in TCP/IP and are recorded in the
 character's plugin history.
+
+### D2RLoader version
+
+A plugin can read the version of the D2RLoader that runs it. The plugin context
+has two fields for it:
+
+- `loaderVersion` is the version text, for example `1.4.1` or `1.4.1-preview.4`.
+  Use it for a log line or a message.
+- `loaderVersionNumber` is one number that you can compare. It is
+  `major * 65536 + minor * 256 + patch`, so D2RLoader 1.4.1 gives `0x010401`.
+  `MakeLoaderVersionNumber(1, 4, 1)` builds the same number.
+
+D2RLoader 1.4.1 is the first version that fills these fields. An older D2RLoader
+gives `0` for the number and a null pointer for the text. Test for these values
+before you use the fields. `GetLoaderVersionNumber(ctx)` and
+`GetLoaderVersion(ctx)` read the fields, and they also accept a null context.
+
+```cpp
+const uint32_t loader = D2RL::GetLoaderVersionNumber(ctx);
+if (loader == 0) {
+	ctx->LogInfo("This D2RLoader is older than 1.4.1.");
+} else if (loader < D2RL::MakeLoaderVersionNumber(1, 5, 0)) {
+	ctx->LogInfo(D2RL::GetLoaderVersion(ctx));
+}
+```
+
+The version does not tell you which services are present. Query each service and
+check its size, as described above.
 
 ### SDK 0.3.0 additions
 
