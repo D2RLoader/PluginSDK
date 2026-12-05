@@ -52,10 +52,13 @@ enum class Result : uint32_t {
 	// the plugin already has MaxServerCommandObserversPerPlugin observers, or all
 	// plugins together have MaxServerCommandObservers. wrapServerCommand returns it
 	// when the opcode already has MaxServerCommandWrappersPerOpcode wrappers, or all
-	// plugins together have MaxServerCommandWrappers.
+	// plugins together have MaxServerCommandWrappers. wrapOutgoingClientCommand
+	// returns it when the opcode already has MaxOutgoingClientCommandWrappersPerOpcode
+	// wrappers, or all plugins together have MaxOutgoingClientCommandWrappers.
 	LimitReached      = 16,
-	// wrapClientCommand and wrapServerCommand return this when the plugin already has
-	// a wrapper for the same opcode. Remove the old wrapper first.
+	// wrapClientCommand, wrapServerCommand, and wrapOutgoingClientCommand return this
+	// when the plugin already has a wrapper of that kind for the same opcode. Remove
+	// the old wrapper first.
 	AlreadyRegistered = 17,
 };
 
@@ -573,6 +576,153 @@ struct ServerCommandWrapperRegistration {
 	void*                userData;
 };
 
+// ---- Outgoing client command wrappers ----
+//
+// A wrapper is a callback that runs on the client BEFORE a client command leaves
+// that client. It can log the command, stop it, or let it go on to the host. It is
+// the client side of the client command wrappers above: wrapClientCommand runs on the
+// host, where the command arrives, and wrapOutgoingClientCommand runs on the client
+// that sends it. Use it when the client must refuse an action before the host gets
+// the command. Example: refuse a deposit into the Advanced Stash (opcode 0x63) and
+// show the player a message.
+//
+// WARNING. The game does not know that a wrapper stopped a command. The code of the
+// game that runs before and after the send still runs, and the game may wait for an
+// answer of the host that never comes. Example: for an Advanced Stash deposit of an
+// item from a shared stash page (opcode 0x63, AdvancedStashMove with param2 not 0),
+// the game raises the mark of the stash category tab before it sends the command. If
+// you stop that command, the mark stays on the tab, and no item arrives. For a deposit
+// from the inventory (param2 is 0), D2RLoader raises the mark only when the host
+// answers, so a stopped command leaves no mark. Stop a command only when you fully
+// understand what the game does around it.
+//
+// A wrapper is not a security check. A player without your plugin still sends the
+// command. If the host must refuse it, also wrap the command on the host
+// (wrapClientCommand).
+//
+// The layers. Several plugins may wrap the same opcode. For one opcode, the layers
+// are the wrappers in plugin load order, and then the sender:
+//
+//   wrapper of the plugin that loaded first    <- the outer layer: sees the command first
+//   wrapper of the plugin that loaded second
+//   ...
+//   the sender of D2RLoader                    <- the last layer, called the base
+//
+// A layer runs the layer below it when it calls `callNext` (see
+// OutgoingClientCommandRequest). The base gives the command to the connection. Do not
+// depend on your place in the chain. A plugin cannot choose its place.
+//
+// What a wrapper sees:
+// - The client commands that the game sends (opcodes with a handler on the host, the
+//   same opcodes as for wrapClientCommand), and the commands that D2RLoader sends in
+//   place of the game (for example the Advanced Stash deposit and the gold pickup).
+// - Only a command that is really sent. The game does not send a command again when
+//   its bytes are the same as the bytes of the last sent command. Such a repeat never
+//   reaches a wrapper. A command that a wrapper stopped does not count as sent, so the
+//   same command reaches the wrappers again when the game sends it again.
+// - A large command (more than 512 bytes, for example a transmute with many items)
+//   whole, before D2RLoader packs it for the connection.
+// - Not the private messages of D2RLoader (for example the plugin channels and the
+//   requests of D2RLoader's own panels), and not the system messages of the game
+//   (opcodes 0x67 and above, for example the join).
+//
+// Rules that keep plugins compatible with each other:
+// - Call `callNext` unless you mean to stop the command. A command that you stop
+//   (you return without `callNext`) never reaches the layers below you, and it is not
+//   sent.
+// - Return an outcome that matches what you did (see OutgoingClientCommandOutcome).
+//   Return Rejected when you stop a command, so that the layer above you can tell.
+// - Return quickly. Do not wait for another thread, a lock, a file, or the network.
+// - One layer, one command: `callNext` runs at most once for each command.
+//
+// A wrapper cannot change the bytes of a command.
+
+using OutgoingClientCommandWrapperHandle = uint64_t;
+
+inline constexpr OutgoingClientCommandWrapperHandle InvalidOutgoingClientCommandWrapperHandle = 0;
+
+// One opcode can have at most 8 wrappers. All plugins together may register at most
+// 64 wrappers. A call over a limit returns Result::LimitReached. These limits are
+// separate from the limits of the other wrapper kinds. One plugin may have only one
+// wrapper for each opcode. A second call for the same opcode returns
+// Result::AlreadyRegistered.
+inline constexpr uint32_t MaxOutgoingClientCommandWrappersPerOpcode = 8;
+inline constexpr uint32_t MaxOutgoingClientCommandWrappers          = 64;
+
+// `callNext` returns this value when D2RLoader did not run the layer below. That
+// happens for a second call in the same layer, for a call after the callback has
+// returned, and for a call from another thread. It is the smallest int64_t. A real
+// result is 0 or 1, so it does not look like this value.
+inline constexpr int64_t OutgoingClientCommandCallNextError = INT64_MIN;
+
+// How a wrapper ends its layer. Sending a command has no result. D2RLoader gives the
+// layer above you a small number as the return value of its `callNext`, so that it
+// can tell what happened.
+enum class OutgoingClientCommandOutcome : uint32_t {
+	// The layer handled the command. The layer above you sees 0. If you did not call
+	// `callNext`, the command is not sent.
+	Done        = 1,
+	// The layer refused the command. The layer above you sees 1. If you did not call
+	// `callNext`, the command is not sent. Read the WARNING above before you use this.
+	Rejected    = 2,
+	// The same as Done for a layer that did not call `callNext`. If you called
+	// `callNext`, the layer above you sees the number that your `callNext` returned.
+	// D2RLoader treats a value that it does not know like PassThrough.
+	PassThrough = 3,
+};
+
+struct OutgoingClientCommandRequest;
+
+// Runs the layer below the caller, and returns its result: 0 when the layer below did
+// not refuse the command (the base always returns 0, after it gave the command to the
+// connection), and 1 when the layer below returned Rejected. Pass the request that the
+// wrapper callback got. D2RLoader runs the layer below at most once for each layer and
+// each command. A second call returns OutgoingClientCommandCallNextError. After the
+// callback returns, `callNext` does nothing and returns the same value. Call it only
+// on the thread that runs the callback.
+using OutgoingClientCommandCallNext = int64_t(__cdecl*)(const OutgoingClientCommandRequest* request) noexcept;
+
+// One client command that reaches your layer before it is sent. D2RLoader builds the
+// request on the stack for each call. The pointer, and `bytes`, are valid only during
+// the call. Copy what you need. Read the bytes with a layout from client_commands.h.
+//
+// Check structSize before you read a field that a later version may add. The first
+// version has the fields up to and including `callNextToken`.
+struct OutgoingClientCommandRequest {
+	uint32_t                      structSize;
+	uint32_t                      opcode;        // The same as bytes[0].
+	uint32_t                      size;          // The size of the command in bytes, with the opcode byte.
+	PlayerHandle                  player;        // The local player, or InvalidPlayerHandle. See below.
+	const uint8_t*                bytes;         // Read-only. size bytes. Never write to them.
+	OutgoingClientCommandCallNext callNext;      // Runs the layer below. See OutgoingClientCommandCallNext.
+	uint64_t                      callNextToken; // D2RLoader uses this value to find your layer. Do not change it.
+};
+
+// The callback of a wrapper. The thread that sends the command calls it before the
+// layers below run. This is the game thread of the client. See
+// OutgoingClientCommandOutcome for what to return. A callback may call
+// unwrapOutgoingClientCommand for its own handle. Do not keep the request: `callNext`
+// works only until the callback returns.
+//
+// `request->player` is a handle for the local player of the client. It belongs to
+// your plugin and works like the handle from InventoryService getLocalPlayer: use
+// it only on the game thread, and do not keep it after the command. D2RLoader gives
+// InvalidPlayerHandle when the client has no local player yet, or when it cannot
+// make a handle (for example, when too many handles exist), so check it.
+using OutgoingClientCommandWrapper = OutgoingClientCommandOutcome(__cdecl*)(const PluginContext* context, const OutgoingClientCommandRequest* request, void* userData) noexcept;
+
+// opcode must be the opcode of a client command with a handler on the host. Other
+// opcodes (for example 0x00, 0x64, 0x66, and 0x67 and above) are not client commands
+// in this sense, so wrapOutgoingClientCommand returns InvalidArgument for them.
+// callback must not be null. Example: to wrap the Advanced Stash commands, set opcode
+// to ClientCommands::AdvancedStashItemOpcode (0x63).
+struct OutgoingClientCommandWrapperRegistration {
+	uint32_t                     structSize;
+	uint32_t                     opcode;
+	OutgoingClientCommandWrapper callback;
+	void*                        userData;
+};
+
 // localChannelId is private to this plugin. D2RLoader also adds the PluginContext
 // id and load scope, so two plugins may use the same number.
 // compatibilityToken must match exactly between client and host.
@@ -626,6 +776,15 @@ inline constexpr uint32_t ServerCommandRequestSize                      = static
 inline constexpr uint32_t ServerCommandRequestRequiredSize              = static_cast<uint32_t>(offsetof(ServerCommandRequest, callNextToken) + sizeof(uint64_t));
 inline constexpr uint32_t ServerCommandWrapperRegistrationSize          = static_cast<uint32_t>(sizeof(ServerCommandWrapperRegistration));
 inline constexpr uint32_t ServerCommandWrapperRegistrationRequiredSize  = static_cast<uint32_t>(offsetof(ServerCommandWrapperRegistration, userData) + sizeof(void*));
+
+inline constexpr uint32_t OutgoingClientCommandRequestSize                     = static_cast<uint32_t>(sizeof(OutgoingClientCommandRequest));
+inline constexpr uint32_t OutgoingClientCommandRequestRequiredSize             = static_cast<uint32_t>(offsetof(OutgoingClientCommandRequest, callNextToken) + sizeof(uint64_t));
+inline constexpr uint32_t OutgoingClientCommandWrapperRegistrationSize         = static_cast<uint32_t>(sizeof(OutgoingClientCommandWrapperRegistration));
+inline constexpr uint32_t OutgoingClientCommandWrapperRegistrationRequiredSize = static_cast<uint32_t>(offsetof(OutgoingClientCommandWrapperRegistration, userData) + sizeof(void*));
+
+inline auto HasOutgoingClientCommandRequestField(const OutgoingClientCommandRequest* request, uint32_t fieldEndOffset) noexcept -> bool {
+	return request != nullptr && request->structSize >= fieldEndOffset;
+}
 
 inline auto HasServerCommandRequestField(const ServerCommandRequest* request, uint32_t fieldEndOffset) noexcept -> bool {
 	return request != nullptr && request->structSize >= fieldEndOffset;
@@ -786,6 +945,39 @@ using WrapServerCommandFn   = Result(__cdecl*)(const PluginContext* context, con
 // removed layer again. Returns NotFound for a handle that is not registered (for
 // example, after a second call) and OwnerMismatch for a handle of another plugin.
 using UnwrapServerCommandFn = Result(__cdecl*)(const PluginContext* context, ServerCommandWrapperHandle handle) noexcept;
+
+// Adds your wrapper to the chain of one opcode of the outgoing client commands. The
+// thread that sends a command calls the callback before the layers below run (see
+// OutgoingClientCommandWrapper). Any thread may call this function. A plugin may call
+// it while it loads or later. The wrapper takes its place in the chain by the load
+// order of your plugin, not by the time of the call. D2RLoader removes the wrappers of
+// a plugin when the plugin unloads.
+//
+// When you add or remove a wrapper, D2RLoader writes one Info line to its log that
+// shows the chain of that opcode. Example:
+//   Outgoing client command 0x63: wrappers plugin-a -> plugin-b -> sender
+//
+// Only a client sends client commands. In a game that you host without a local player
+// (a dedicated host), the callback gets no call. A local game has a client in the same
+// process, so the callback gets the commands that the local player sends.
+//
+// Read the WARNING and "What a wrapper sees" above the wrapper types before you stop
+// a command.
+//
+// Returns Success and writes the handle. Returns InvalidArgument for a null pointer,
+// a small structSize, an opcode without a handler on the host, or a null callback.
+// Returns AlreadyRegistered when your plugin already wraps this opcode, LimitReached
+// when a limit is used up, and OwnerInactive when the plugin is unloading.
+using WrapOutgoingClientCommandFn   = Result(__cdecl*)(const PluginContext* context, const OutgoingClientCommandWrapperRegistration* registration, OutgoingClientCommandWrapperHandle* handle) noexcept;
+// Removes a wrapper. When it returns, the callback is not running and is never called
+// again. If another thread is inside the callback, the call waits until that callback
+// returns. So do not call it while you hold a lock that the callback also takes. A
+// callback may remove its own wrapper: the call then returns at once, and the
+// callback finishes normally. A command that is already running keeps the layers that
+// it started with, except for a layer that was removed. D2RLoader does not call a
+// removed layer again. Returns NotFound for a handle that is not registered (for
+// example, after a second call) and OwnerMismatch for a handle of another plugin.
+using UnwrapOutgoingClientCommandFn = Result(__cdecl*)(const PluginContext* context, OutgoingClientCommandWrapperHandle handle) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(ChannelHandle) == sizeof(uint64_t));
@@ -951,6 +1143,33 @@ static_assert(offsetof(ServerCommandWrapperRegistration, callback) == 8);
 static_assert(offsetof(ServerCommandWrapperRegistration, userData) == 16);
 static_assert(ServerCommandWrapperRegistrationRequiredSize == 24);
 static_assert(sizeof(ServerCommandWrapperRegistration) == 24);
+static_assert(sizeof(OutgoingClientCommandWrapperHandle) == sizeof(uint64_t));
+static_assert(sizeof(OutgoingClientCommandOutcome) == sizeof(uint32_t));
+static_assert(static_cast<uint32_t>(OutgoingClientCommandOutcome::Done) == 1);
+static_assert(static_cast<uint32_t>(OutgoingClientCommandOutcome::Rejected) == 2);
+static_assert(static_cast<uint32_t>(OutgoingClientCommandOutcome::PassThrough) == 3);
+static_assert(MaxOutgoingClientCommandWrappersPerOpcode == 8);
+static_assert(MaxOutgoingClientCommandWrappers == 64);
+static_assert(OutgoingClientCommandCallNextError == INT64_MIN);
+static_assert(std::is_standard_layout_v<OutgoingClientCommandRequest>);
+static_assert(std::is_trivially_copyable_v<OutgoingClientCommandRequest>);
+static_assert(std::is_standard_layout_v<OutgoingClientCommandWrapperRegistration>);
+static_assert(std::is_trivially_copyable_v<OutgoingClientCommandWrapperRegistration>);
+static_assert(offsetof(OutgoingClientCommandRequest, structSize) == 0);
+static_assert(offsetof(OutgoingClientCommandRequest, opcode) == 4);
+static_assert(offsetof(OutgoingClientCommandRequest, size) == 8);
+static_assert(offsetof(OutgoingClientCommandRequest, player) == 16);
+static_assert(offsetof(OutgoingClientCommandRequest, bytes) == 24);
+static_assert(offsetof(OutgoingClientCommandRequest, callNext) == 32);
+static_assert(offsetof(OutgoingClientCommandRequest, callNextToken) == 40);
+static_assert(OutgoingClientCommandRequestRequiredSize == 48);
+static_assert(sizeof(OutgoingClientCommandRequest) == 48);
+static_assert(offsetof(OutgoingClientCommandWrapperRegistration, structSize) == 0);
+static_assert(offsetof(OutgoingClientCommandWrapperRegistration, opcode) == 4);
+static_assert(offsetof(OutgoingClientCommandWrapperRegistration, callback) == 8);
+static_assert(offsetof(OutgoingClientCommandWrapperRegistration, userData) == 16);
+static_assert(OutgoingClientCommandWrapperRegistrationRequiredSize == 24);
+static_assert(sizeof(OutgoingClientCommandWrapperRegistration) == 24);
 
 }
 
@@ -1330,6 +1549,55 @@ struct NetworkService {
 	/// @when any
 	/// @since 0.4.0
 	Network::UnwrapServerCommandFn     unwrapServerCommand;
+
+	/// Adds a wrapper to one client command on the client that sends it. The wrapper can run the next layer or stop the command.
+	///
+	/// The thread that sends the command (the client's game thread) runs wrappers in plugin load order,
+	/// before the command leaves the client. A dedicated host gets no calls. A local game has a client.
+	/// A stopped command is not sent. The game does not know this: state that it set for the command stays.
+	/// A wrapper sees only a command that is really sent, and never D2RLoader's private messages.
+	/// The request and its bytes are read-only and valid only during the callback.
+	/// Call callNext at most once and only on that thread.
+	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads.
+	/// D2RLoader removes it when the plugin unloads.
+	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
+	/// Older V1 tables may omit this member. Check NetworkServiceWrapOutgoingClientCommandFieldEnd with HasNetworkServiceField.
+	/// @param context The plugin context.
+	/// @param registration The opcode and callback. Set structSize to OutgoingClientCommandWrapperRegistrationSize.
+	/// @param handle Receives the wrapper handle.
+	/// @retval Success handle has the new wrapper handle.
+	/// @retval AlreadyRegistered This plugin already wraps this opcode. Remove that wrapper first.
+	/// @retval LimitReached This opcode already has 8 wrappers, or all plugins together have 64 outgoing client command wrappers.
+	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, or the opcode has no handler
+	/// on the host.
+	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the registration.
+	/// @retval CallbackFault A structured exception occurred, for example when reading registration or writing handle.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.5.0
+	Network::WrapOutgoingClientCommandFn   wrapOutgoingClientCommand;
+
+	/// Removes an outgoing client command wrapper and waits for its callback to finish if it runs on another thread.
+	///
+	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
+	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapOutgoingClientCommandFieldEnd.
+	/// @param context The plugin context.
+	/// @param handle The wrapper to remove.
+	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
+	/// @retval NotFound No wrapper has this handle.
+	/// @retval OwnerMismatch The wrapper belongs to another plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidOutgoingClientCommandWrapperHandle.
+	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval CallbackFault D2RLoader caught a structured exception during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.5.0
+	Network::UnwrapOutgoingClientCommandFn unwrapOutgoingClientCommand;
 };
 
 inline constexpr uint32_t NetworkServiceSize                            = static_cast<uint32_t>(sizeof(NetworkService));
@@ -1351,6 +1619,10 @@ inline constexpr uint32_t NetworkServiceObserveServerCommandsFieldEnd   = static
 inline constexpr uint32_t NetworkServiceUnobserveServerCommandsFieldEnd = static_cast<uint32_t>(offsetof(NetworkService, unobserveServerCommands) + sizeof(Network::UnobserveServerCommandsFn));
 inline constexpr uint32_t NetworkServiceWrapServerCommandFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, wrapServerCommand) + sizeof(Network::WrapServerCommandFn));
 inline constexpr uint32_t NetworkServiceUnwrapServerCommandFieldEnd     = static_cast<uint32_t>(offsetof(NetworkService, unwrapServerCommand) + sizeof(Network::UnwrapServerCommandFn));
+inline constexpr uint32_t NetworkServiceWrapOutgoingClientCommandFieldEnd =
+	static_cast<uint32_t>(offsetof(NetworkService, wrapOutgoingClientCommand) + sizeof(Network::WrapOutgoingClientCommandFn));
+inline constexpr uint32_t NetworkServiceUnwrapOutgoingClientCommandFieldEnd =
+	static_cast<uint32_t>(offsetof(NetworkService, unwrapOutgoingClientCommand) + sizeof(Network::UnwrapOutgoingClientCommandFn));
 
 inline auto HasNetworkServiceField(const NetworkService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == NetworkService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1388,7 +1660,11 @@ static_assert(offsetof(NetworkService, wrapServerCommand) == 112);
 static_assert(offsetof(NetworkService, unwrapServerCommand) == 120);
 static_assert(NetworkServiceWrapServerCommandFieldEnd == 120);
 static_assert(NetworkServiceUnwrapServerCommandFieldEnd == 128);
+static_assert(offsetof(NetworkService, wrapOutgoingClientCommand) == 128);
+static_assert(offsetof(NetworkService, unwrapOutgoingClientCommand) == 136);
+static_assert(NetworkServiceWrapOutgoingClientCommandFieldEnd == 136);
+static_assert(NetworkServiceUnwrapOutgoingClientCommandFieldEnd == 144);
 static_assert(NetworkServiceRequiredSize == 64);
-static_assert(sizeof(NetworkService) == 128);
+static_assert(sizeof(NetworkService) == 144);
 
 }

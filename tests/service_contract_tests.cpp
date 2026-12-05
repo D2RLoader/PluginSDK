@@ -314,7 +314,7 @@ static_assert(offsetof(D2RL::LocalizationService, getStringById) == 8);
 static_assert(offsetof(D2RL::LocalizationService, getStringByKey) == 16);
 static_assert(D2RL::LocalizationServiceRequiredSize == 24);
 
-static_assert(sizeof(D2RL::NetworkService) == 128);
+static_assert(sizeof(D2RL::NetworkService) == 144);
 static_assert(alignof(D2RL::NetworkService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::NetworkService::Id) == 6);
 static_assert(D2RL::NetworkService::AbiVersion == 1);
@@ -335,6 +335,8 @@ static_assert(offsetof(D2RL::NetworkService, observeServerCommands) == 96);
 static_assert(offsetof(D2RL::NetworkService, unobserveServerCommands) == 104);
 static_assert(offsetof(D2RL::NetworkService, wrapServerCommand) == 112);
 static_assert(offsetof(D2RL::NetworkService, unwrapServerCommand) == 120);
+static_assert(offsetof(D2RL::NetworkService, wrapOutgoingClientCommand) == 128);
+static_assert(offsetof(D2RL::NetworkService, unwrapOutgoingClientCommand) == 136);
 // The V1 table of SDK 0.3.0 had 64 bytes. Its end must not move, so a plugin that
 // checks it still loads.
 static_assert(D2RL::NetworkServiceRequiredSize == 64);
@@ -347,6 +349,8 @@ static_assert(D2RL::NetworkServiceObserveServerCommandsFieldEnd == 104);
 static_assert(D2RL::NetworkServiceUnobserveServerCommandsFieldEnd == 112);
 static_assert(D2RL::NetworkServiceWrapServerCommandFieldEnd == 120);
 static_assert(D2RL::NetworkServiceUnwrapServerCommandFieldEnd == 128);
+static_assert(D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd == 136);
+static_assert(D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd == 144);
 static_assert(D2RL::Network::MaxPayloadSize == 4096);
 
 // Client command observers: the types and the limits.
@@ -416,6 +420,36 @@ static_assert(offsetof(D2RL::Network::ClientCommandWrapperRegistration, callback
 static_assert(offsetof(D2RL::Network::ClientCommandWrapperRegistration, userData) == 16);
 static_assert(D2RL::Network::ClientCommandWrapperRegistrationSize == 24);
 static_assert(D2RL::Network::ClientCommandWrapperRegistrationRequiredSize == 24);
+
+// Outgoing client command wrappers: the types, the limits, and the layouts.
+static_assert(D2RL::Network::MaxOutgoingClientCommandWrappersPerOpcode == 8);
+static_assert(D2RL::Network::MaxOutgoingClientCommandWrappers == 64);
+static_assert(D2RL::Network::InvalidOutgoingClientCommandWrapperHandle == 0);
+static_assert(D2RL::Network::OutgoingClientCommandCallNextError == INT64_MIN);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandWrapperHandle) == 8);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandOutcome) == 4);
+static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::Done) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::Rejected) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::PassThrough) == 3);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandRequest) == 48);
+static_assert(alignof(D2RL::Network::OutgoingClientCommandRequest) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, structSize) == 0);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, opcode) == 4);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, size) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, player) == 16);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, bytes) == 24);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, callNext) == 32);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, callNextToken) == 40);
+static_assert(D2RL::Network::OutgoingClientCommandRequestSize == 48);
+static_assert(D2RL::Network::OutgoingClientCommandRequestRequiredSize == 48);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandWrapperRegistration) == 24);
+static_assert(alignof(D2RL::Network::OutgoingClientCommandWrapperRegistration) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, opcode) == 4);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, callback) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, userData) == 16);
+static_assert(D2RL::Network::OutgoingClientCommandWrapperRegistrationSize == 24);
+static_assert(D2RL::Network::OutgoingClientCommandWrapperRegistrationRequiredSize == 24);
 
 // The layouts of client_commands.h: size, field offsets, and opcodes. These are
 // contracts. A change here is a breaking change for plugins.
@@ -1026,6 +1060,18 @@ static_assert(sizeof(NetworkServiceV4) == 112);
 static_assert(offsetof(NetworkServiceV4, observeServerCommands) == offsetof(D2RL::NetworkService, observeServerCommands));
 static_assert(offsetof(NetworkServiceV4, unobserveServerCommands) == offsetof(D2RL::NetworkService, unobserveServerCommands));
 
+// The table with the server command wrappers and without the outgoing client command
+// wrappers (128 bytes). A plugin built with SDK 0.4.0 uses this layout.
+struct NetworkServiceV5 {
+	NetworkServiceV4                     base;
+	D2RL::Network::WrapServerCommandFn   wrapServerCommand;
+	D2RL::Network::UnwrapServerCommandFn unwrapServerCommand;
+};
+
+static_assert(sizeof(NetworkServiceV5) == 128);
+static_assert(offsetof(NetworkServiceV5, wrapServerCommand) == offsetof(D2RL::NetworkService, wrapServerCommand));
+static_assert(offsetof(NetworkServiceV5, unwrapServerCommand) == offsetof(D2RL::NetworkService, unwrapServerCommand));
+
 static auto __cdecl FakeObserve(const D2RL::PluginContext*, const D2RL::Network::ClientCommandObserverRegistration*, D2RL::Network::ClientCommandObserverHandle* handle) noexcept
 	-> D2RL::Network::Result {
 	*handle = 7;
@@ -1065,10 +1111,20 @@ static auto __cdecl FakeUnwrapServer(const D2RL::PluginContext*, D2RL::Network::
 	return D2RL::Network::Result::Success;
 }
 
+static auto __cdecl FakeWrapOutgoing(const D2RL::PluginContext*, const D2RL::Network::OutgoingClientCommandWrapperRegistration*, D2RL::Network::OutgoingClientCommandWrapperHandle* handle) noexcept
+	-> D2RL::Network::Result {
+	*handle = 15;
+	return D2RL::Network::Result::Success;
+}
+
+static auto __cdecl FakeUnwrapOutgoing(const D2RL::PluginContext*, D2RL::Network::OutgoingClientCommandWrapperHandle) noexcept -> D2RL::Network::Result {
+	return D2RL::Network::Result::Success;
+}
+
 // A plugin built with the new header must check the field end before it calls an
-// function of a later version. An old D2RLoader publishes a table of 64, 80, 96, or
-// 112 bytes. A new one publishes 128 bytes. The check that every existing plugin does,
-// NetworkServiceRequiredSize, must pass for all of them.
+// function of a later version. An old D2RLoader publishes a table of 64, 80, 96, 112,
+// or 128 bytes. A new one publishes 144 bytes. The check that every existing plugin
+// does, NetworkServiceRequiredSize, must pass for all of them.
 static void TestNetworkServiceGrowth() {
 	D2RL::NetworkService oldLoader {};
 	oldLoader.serviceSize    = sizeof(NetworkServiceV1);
@@ -1122,17 +1178,51 @@ static void TestNetworkServiceGrowth() {
 	Check(!D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceWrapServerCommandFieldEnd), "The 112-byte table has no wrapServerCommand");
 	Check(!D2RL::HasNetworkServiceField(&serverObserverLoader, D2RL::NetworkServiceUnwrapServerCommandFieldEnd), "The 112-byte table has no unwrapServerCommand");
 
+	// The loader of 1.4.0 with the server command wrappers and without the outgoing
+	// client command wrappers (128 bytes). A plugin that wants the outgoing wrappers
+	// must see that they are missing.
+	D2RL::NetworkService serverWrapperLoader {};
+	serverWrapperLoader.serviceSize             = sizeof(NetworkServiceV5);
+	serverWrapperLoader.serviceVersion          = D2RL::NetworkService::AbiVersion;
+	serverWrapperLoader.observeClientCommands   = FakeObserve;
+	serverWrapperLoader.unobserveClientCommands = FakeUnobserve;
+	serverWrapperLoader.wrapClientCommand       = FakeWrap;
+	serverWrapperLoader.unwrapClientCommand     = FakeUnwrap;
+	serverWrapperLoader.observeServerCommands   = FakeObserveServer;
+	serverWrapperLoader.unobserveServerCommands = FakeUnobserveServer;
+	serverWrapperLoader.wrapServerCommand       = FakeWrapServer;
+	serverWrapperLoader.unwrapServerCommand     = FakeUnwrapServer;
+	Check(D2RL::HasNetworkServiceField(&serverWrapperLoader, D2RL::NetworkServiceUnwrapServerCommandFieldEnd), "The 128-byte table has the server command wrapper functions");
+	Check(!D2RL::HasNetworkServiceField(&serverWrapperLoader, D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd), "The 128-byte table has no wrapOutgoingClientCommand");
+	Check(!D2RL::HasNetworkServiceField(&serverWrapperLoader, D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd), "The 128-byte table has no unwrapOutgoingClientCommand");
+
 	D2RL::NetworkService newLoader {};
-	newLoader.serviceSize             = D2RL::NetworkServiceSize;
-	newLoader.serviceVersion          = D2RL::NetworkService::AbiVersion;
-	newLoader.observeClientCommands   = FakeObserve;
-	newLoader.unobserveClientCommands = FakeUnobserve;
-	newLoader.wrapClientCommand       = FakeWrap;
-	newLoader.unwrapClientCommand     = FakeUnwrap;
-	newLoader.observeServerCommands   = FakeObserveServer;
-	newLoader.unobserveServerCommands = FakeUnobserveServer;
-	newLoader.wrapServerCommand       = FakeWrapServer;
-	newLoader.unwrapServerCommand     = FakeUnwrapServer;
+	newLoader.serviceSize                 = D2RL::NetworkServiceSize;
+	newLoader.serviceVersion              = D2RL::NetworkService::AbiVersion;
+	newLoader.observeClientCommands       = FakeObserve;
+	newLoader.unobserveClientCommands     = FakeUnobserve;
+	newLoader.wrapClientCommand           = FakeWrap;
+	newLoader.unwrapClientCommand         = FakeUnwrap;
+	newLoader.observeServerCommands       = FakeObserveServer;
+	newLoader.unobserveServerCommands     = FakeUnobserveServer;
+	newLoader.wrapServerCommand           = FakeWrapServer;
+	newLoader.unwrapServerCommand         = FakeUnwrapServer;
+	newLoader.wrapOutgoingClientCommand   = FakeWrapOutgoing;
+	newLoader.unwrapOutgoingClientCommand = FakeUnwrapOutgoing;
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd), "The new table has wrapOutgoingClientCommand");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd), "The new table has unwrapOutgoingClientCommand");
+
+	// A plugin built with SDK 0.4.0 reads the new table through its own 128-byte layout:
+	// the size check that it does passes, and its last function is in the same place.
+	const auto* oldView = reinterpret_cast<const NetworkServiceV5*>(&newLoader);
+	Check(newLoader.serviceSize >= sizeof(NetworkServiceV5) && oldView->unwrapServerCommand == &FakeUnwrapServer, "A plugin of SDK 0.4.0 still gets the service from the new table");
+
+	// Only the first outgoing wrapper function: a table of 136 bytes has wrap but not unwrap.
+	D2RL::NetworkService outgoingWrapOnlyLoader = newLoader;
+	outgoingWrapOnlyLoader.serviceSize          = D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd;
+	Check(D2RL::HasNetworkServiceField(&outgoingWrapOnlyLoader, D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd), "A table of 136 bytes has wrapOutgoingClientCommand");
+	Check(!D2RL::HasNetworkServiceField(&outgoingWrapOnlyLoader, D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd), "A table of 136 bytes has no unwrapOutgoingClientCommand");
+
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceRequiredSize), "A plugin of SDK 0.3.0 accepts the new table");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceObserveClientCommandsFieldEnd), "The new table has observeClientCommands");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceUnobserveClientCommandsFieldEnd), "The new table has unobserveClientCommands");
@@ -1193,6 +1283,12 @@ static void TestNetworkServiceGrowth() {
 	Check(newLoader.wrapServerCommand(nullptr, &serverWrapperRegistration, &serverWrapperHandle) == D2RL::Network::Result::Success && serverWrapperHandle == 13,
 		"The server wrap function pointer calls through");
 	Check(newLoader.unwrapServerCommand(nullptr, serverWrapperHandle) == D2RL::Network::Result::Success, "The server unwrap function pointer calls through");
+
+	D2RL::Network::OutgoingClientCommandWrapperRegistration outgoingRegistration {};
+	D2RL::Network::OutgoingClientCommandWrapperHandle       outgoingHandle = D2RL::Network::InvalidOutgoingClientCommandWrapperHandle;
+	Check(newLoader.wrapOutgoingClientCommand(nullptr, &outgoingRegistration, &outgoingHandle) == D2RL::Network::Result::Success && outgoingHandle == 15,
+		"The outgoing wrap function pointer calls through");
+	Check(newLoader.unwrapOutgoingClientCommand(nullptr, outgoingHandle) == D2RL::Network::Result::Success, "The outgoing unwrap function pointer calls through");
 }
 
 // A wrapper as a plugin writes it: it calls callNext through the request and
@@ -1308,6 +1404,61 @@ static void TestServerWrapperTypes() {
 	request.structSize = offsetof(ServerCommandRequest, callNext);
 	Check(!HasServerCommandRequestField(&request, ServerCommandRequestRequiredSize), "A short server request has no callNextToken field");
 	Check(HasServerCommandRequestField(&request, offsetof(ServerCommandRequest, callNext)), "A short server request has the fields before callNext");
+}
+
+// An outgoing client command wrapper as a plugin writes it: it refuses a deposit into
+// the Advanced Stash, and lets every other command pass. The fake callNext stands in
+// for D2RLoader.
+static auto __cdecl FakeOutgoingCallNext(const D2RL::Network::OutgoingClientCommandRequest* request) noexcept -> int64_t {
+	return request->callNextToken == 99 ? 0 : D2RL::Network::OutgoingClientCommandCallNextError;
+}
+
+static auto __cdecl RefuseDepositWrapper(const D2RL::PluginContext*, const D2RL::Network::OutgoingClientCommandRequest* request, void* userData) noexcept
+	-> D2RL::Network::OutgoingClientCommandOutcome {
+	using namespace D2RL::ClientCommands;
+
+	if (request->size != AdvancedStashItemCommandSize) return D2RL::Network::OutgoingClientCommandOutcome::Done;
+
+	AdvancedStashItemCommand command {};
+	std::memcpy(&command, request->bytes, sizeof(command));
+	if (command.subcommand == AdvancedStashMove) return D2RL::Network::OutgoingClientCommandOutcome::Rejected;
+
+	auto* seen = static_cast<int64_t*>(userData);
+	*seen      = request->callNext(request);
+	return D2RL::Network::OutgoingClientCommandOutcome::PassThrough;
+}
+
+static void TestOutgoingWrapperTypes() {
+	using namespace D2RL::Network;
+
+	std::array<uint8_t, D2RL::ClientCommands::AdvancedStashItemCommandSize> bytes { D2RL::ClientCommands::AdvancedStashItemOpcode, static_cast<uint8_t>(D2RL::ClientCommands::AdvancedStashTakeOne) };
+	OutgoingClientCommandRequest                                            request {
+		.structSize    = OutgoingClientCommandRequestSize,
+		.opcode        = bytes[0],
+		.size          = static_cast<uint32_t>(bytes.size()),
+		.player        = 11,
+		.bytes         = bytes.data(),
+		.callNext      = FakeOutgoingCallNext,
+		.callNextToken = 99,
+	};
+
+	int64_t                                        seen = -1;
+	const OutgoingClientCommandWrapperRegistration registration {
+		.structSize = OutgoingClientCommandWrapperRegistrationSize,
+		.opcode     = D2RL::ClientCommands::AdvancedStashItemOpcode,
+		.callback   = RefuseDepositWrapper,
+		.userData   = &seen,
+	};
+
+	Check(registration.callback(nullptr, &request, registration.userData) == OutgoingClientCommandOutcome::PassThrough && seen == 0, "An outgoing wrapper lets a command pass with callNext");
+	bytes[1] = static_cast<uint8_t>(D2RL::ClientCommands::AdvancedStashMove);
+	seen     = -1;
+	Check(registration.callback(nullptr, &request, registration.userData) == OutgoingClientCommandOutcome::Rejected && seen == -1, "An outgoing wrapper stops a deposit without callNext");
+
+	Check(HasOutgoingClientCommandRequestField(&request, OutgoingClientCommandRequestRequiredSize), "An outgoing request of the full size has all fields");
+	Check(!HasOutgoingClientCommandRequestField(nullptr, OutgoingClientCommandRequestRequiredSize), "A null outgoing request has no fields");
+	request.structSize = offsetof(OutgoingClientCommandRequest, callNext);
+	Check(!HasOutgoingClientCommandRequestField(&request, OutgoingClientCommandRequestRequiredSize), "A short outgoing request has no callNextToken field");
 }
 
 static void TestOpcodeMask() {
@@ -1547,6 +1698,7 @@ auto main() -> int {
 	TestNetworkServiceGrowth();
 	TestWrapperTypes();
 	TestServerWrapperTypes();
+	TestOutgoingWrapperTypes();
 	TestOpcodeMask();
 	TestClientCommandHelpers();
 	TestClientCommandLayouts();
