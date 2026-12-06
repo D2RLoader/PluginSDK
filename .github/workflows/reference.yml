@@ -1,0 +1,58 @@
+# Checks the comments of the public headers and publishes the API reference to the wiki.
+# docs/generator/README.md describes the generator and this job.
+name: SDK reference
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - include/**
+      - docs/generator/**
+      - docs/examples/**
+      - .github/workflows/reference.yml
+  pull_request:
+    paths:
+      - include/**
+      - docs/generator/**
+      - docs/examples/**
+      - .github/workflows/reference.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two publish runs must not write the wiki at the same time. A newer check of a pull request replaces the older one.
+concurrency:
+  group: sdk-reference-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Only the master branch of this repository publishes. A pull request, a different branch, and a fork only check.
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'D2RLoader/PluginSDK' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install clang and the C++ standard library
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libstdc++-14-dev
+
+      - name: Check the comments
+        if: env.PUBLISH != 'true'
+        run: node docs/generator/build.ts
+
+      - name: Check the comments and publish to the wiki
+        if: env.PUBLISH == 'true'
+        env:
+          D2RL_WIKI_URL: https://wiki.d2rloader.net
+          D2RL_WIKI_SITE: 3f99f871-e640-4d9e-8c45-ed762bbc7f21
+          D2RL_WIKI_TOKEN: ${{ secrets.WIKI_SDK_TOKEN }}
+        run: node docs/generator/build.ts --publish

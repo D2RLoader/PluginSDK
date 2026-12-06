@@ -59,6 +59,26 @@ The last line of the output gives the numbers, for example `0 created, 2 updated
 
 Each generated page has the tag `sdk-generated`. The command replaces and deletes only pages with this tag. If a page without the tag is at a path that the reference needs, the command stops and names the page. Do not remove the tag in the wiki.
 
+## Automatic publish
+
+The GitHub Actions job `.github/workflows/reference.yml` runs the generator, so nobody has to publish by hand. It runs when a change touches `include/`, `docs/generator/`, `docs/examples/`, or the job file.
+
+| Event | What the job does |
+|-|-|
+| Pull request | Checks the comments. A problem fails the job, and the job output names the function or the type. |
+| Push to `master` of `D2RLoader/PluginSDK` | Checks the comments and publishes to `https://wiki.d2rloader.net`. |
+| Manual start (Actions, SDK reference, Run workflow) | The same as a push, if the selected branch is `master`. A different branch only gets the check. |
+
+The job runs on Linux with Node 22 and with `clang` and `libstdc++-14-dev` from `apt`. The pages are equal to the pages of a Windows build.
+
+The address of the wiki and the id of the site are in the job file. The token is the repository secret `WIKI_SDK_TOKEN` (Settings, Secrets and variables, Actions). A pull request and a fork do not get the secret, and they never publish.
+
+If the publish step fails:
+
+- `401`: the token ended or was removed. Sign in to the wiki as the generator account, create a new token with the scopes of the section "Publish", and replace the secret.
+- `403` or an HTML page as the answer: the wiki or its proxy refused the request. Check the page rule of the generator group, and check that the proxy lets requests to `/_api/` pass.
+- A page without the tag `sdk-generated` is at a path of the reference: an administrator of the wiki must move or delete that page.
+
 ## Tables and paths
 
 The reference has one page for each function table and one page for each function of the table.
