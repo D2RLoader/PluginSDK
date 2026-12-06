@@ -40,7 +40,7 @@ The command needs three environment variables:
 |-|-|
 | `D2RL_WIKI_URL` | The address of the wiki, for example `https://wiki.d2rloader.net` |
 | `D2RL_WIKI_SITE` | The id of the site in Wiki.js |
-| `D2RL_WIKI_TOKEN` | A personal access token with the scopes `pages:read`, `pages:write`, and `navigation:write` |
+| `D2RL_WIKI_TOKEN` | A personal access token with the scopes `pages:read`, `pages:write`, and `navigation:write`. The wiki can show only `pages:write` and `navigation:write`, because a write scope includes the read scope. |
 
 The REST API of the wiki must be on (Administration, API). Use a separate wiki account for the token, not an administrator. The account needs one page rule of its group that allows these permissions for paths that start with `sdk/api`:
 
@@ -73,9 +73,11 @@ The job runs on Linux with Node 22 and with `clang` and `libstdc++-14-dev` from 
 
 The address of the wiki and the id of the site are in the job file. The token is the repository secret `WIKI_SDK_TOKEN` (Settings, Secrets and variables, Actions). A pull request and a fork do not get the secret, and they never publish.
 
+The command repeats a request up to three times after a `5xx` answer or a network error, with waits of 2, 4, and 8 seconds. The job output shows each new attempt. Before the command repeats the creation of a page, it checks if the wiki created the page already, so a page never exists two times.
+
 If the publish step fails:
 
-- `401`: the token ended or was removed. Sign in to the wiki as the generator account, create a new token with the scopes of the section "Publish", and replace the secret.
+- `401`: the token ended or was removed. The password of the generator account `sdk-generator@d2rloader.net` is random and not stored. So a wiki administrator first resets that password. Then sign in as the generator account, create a new token with the scopes of the section "Publish", and replace the secret.
 - `403` or an HTML page as the answer: the wiki or its proxy refused the request. Check the page rule of the generator group, and check that the proxy lets requests to `/_api/` pass.
 - A page without the tag `sdk-generated` is at a path of the reference: an administrator of the wiki must move or delete that page.
 
