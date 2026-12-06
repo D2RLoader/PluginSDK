@@ -9,8 +9,10 @@ namespace D2RL {
 
 namespace ChatCommands {
 
+// MaxReplyBytes is the number of bytes that the game shows of one local system chat line. D2RLoader refuses a
+// longer text with InvalidArgument. SDK 0.4.0 had 512.
 inline constexpr uint32_t MaxNameBytes  = 32;
-inline constexpr uint32_t MaxReplyBytes = 512;
+inline constexpr uint32_t MaxReplyBytes = 256;
 
 /// Reports the result of registering or removing a chat command or posting local chat text.
 /// @origin d2rloader

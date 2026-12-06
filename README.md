@@ -602,6 +602,10 @@ command to the game's chat input. Register `"mymod"` without the slash.
 The callback can call `reply` to display text only in the typing player's chat.
 Use `MaxNameBytes` and `MaxReplyBytes` from `D2RL::ChatCommands` for the limits.
 
+From D2RLoader 1.4.1, `MaxReplyBytes` is 256, because the game shows at most
+256 bytes of such a line. It was 512 before. A longer text returns
+`InvalidArgument`, and no line is shown.
+
 The native chat list suggests plugin commands as you type. Press Tab to accept
 the selected suggestion, or the only suggestion if it is a plugin command.
 Native commands keep priority. Plugin commands do not appear in `/help`.
@@ -2490,13 +2494,14 @@ it.) Use it when the client must refuse an action before the host gets the comma
 
 **Warning: the game does not know that a wrapper stopped a command.** The code of the
 game that runs before and after the send still runs, and the game may wait for an
-answer of the host that never comes. Example: for an Advanced Stash deposit of an item
-from a shared stash page (opcode 0x63, `AdvancedStashMove` with `param2` not 0), the
-game raises the mark of the stash category tab before it sends the command. If you
-stop that command, the mark stays on the tab, and no item arrives. For a deposit from
-the inventory (`param2` is 0), D2RLoader raises the mark only when the host answers,
-so a stopped command leaves no mark. Stop a command only when you fully understand
+answer of the host that never comes. Stop a command only when you fully understand
 what the game does around it.
+
+An Advanced Stash deposit (opcode 0x63, `AdvancedStashMove`) leaves nothing behind when
+you stop it. This is true for a deposit from the inventory (`param2` is 0) and for a
+deposit from a shared stash page (`param2` not 0). D2RLoader raises the mark of the
+stash category tab only when the host answers, so a stopped command leaves no mark,
+and the item stays in its place.
 
 A wrapper is not a security check. A player without your plugin still sends the
 command. If the host must refuse it, also wrap the command on the host with

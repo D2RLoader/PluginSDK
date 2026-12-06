@@ -782,13 +782,14 @@ struct ServerCommandWrapperRegistration {
 //
 // WARNING. The game does not know that a wrapper stopped a command. The code of the
 // game that runs before and after the send still runs, and the game may wait for an
-// answer of the host that never comes. Example: for an Advanced Stash deposit of an
-// item from a shared stash page (opcode 0x63, AdvancedStashMove with param2 not 0),
-// the game raises the mark of the stash category tab before it sends the command. If
-// you stop that command, the mark stays on the tab, and no item arrives. For a deposit
-// from the inventory (param2 is 0), D2RLoader raises the mark only when the host
-// answers, so a stopped command leaves no mark. Stop a command only when you fully
-// understand what the game does around it.
+// answer of the host that never comes. Stop a command only when you fully understand
+// what the game does around it.
+//
+// An Advanced Stash deposit (opcode 0x63, AdvancedStashMove) leaves nothing behind
+// when you stop it. This is true for a deposit from the inventory (param2 is 0) and
+// for a deposit from a shared stash page (param2 not 0). D2RLoader raises the mark of
+// the stash category tab only when the host answers, so a stopped command leaves no
+// mark, and the item stays in its place.
 //
 // A wrapper is not a security check. A player without your plugin still sends the
 // command. If the host must refuse it, also wrap the command on the host
