@@ -366,8 +366,8 @@ struct PlayerPageCharmPolicyConfiguration {
 	/// Reserved for future use. Set this field to zero.
 	/// @since 0.5.0
 	uint32_t               reserved;
-	/// An optional base item code from Items::MakeItemCode. D2RLoader 1.4.1 added this field.
-	/// Zero or an omitted field means no item is required. A nonzero code requires a policy that enables charms on the page.
+	/// An optional base item code from Items::MakeItemCode. Zero or an omitted field means no item is required.
+	/// A nonzero code requires a policy that enables charms on the page.
 	/// The player must have a matching item in the main inventory grid. If activation would cause a carry-one conflict,
 	/// the custom page's charms stay inactive until the conflict clears.
 	/// @since 0.5.0
@@ -601,8 +601,8 @@ struct InventoryService {
 	static constexpr ServiceId Id         = ServiceId::Inventory;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                    serviceSize;
-	uint32_t                                    serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers a custom player page and reserves its slot. A page registered during plugin load becomes active on commit.
 	///
@@ -625,7 +625,7 @@ struct InventoryService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Inventory::RegisterPlayerPageFn             registerPlayerPage;
+	Inventory::RegisterPlayerPageFn registerPlayerPage;
 
 	/// Removes a page registration and releases its slot. The plugin can call this during unload.
 	/// @param context The plugin context.
@@ -642,7 +642,7 @@ struct InventoryService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Inventory::UnregisterPlayerPageFn           unregisterPlayerPage;
+	Inventory::UnregisterPlayerPageFn unregisterPlayerPage;
 
 	/// Reads the state and owner generation of a page registration.
 	/// @param context The plugin context.
@@ -659,11 +659,11 @@ struct InventoryService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Inventory::GetPageRegistrationInfoFn        getRegistrationInfo;
+	Inventory::GetPageRegistrationInfoFn getRegistrationInfo;
 
 	/// Sets the dimensions of a custom player page. Each dimension is 1 to 16 cells.
 	///
-	/// Once D2R has used the native grid, changing its size returns Busy. Restart before changing it.
+	/// After D2R uses the native grid, restart the game before you change the size.
 	/// @param context The plugin context.
 	/// @param handle The page registration to configure.
 	/// @param configuration Non-null dimensions. Set structSize to PlayerPageConfigurationSize and flags to zero.
@@ -680,7 +680,7 @@ struct InventoryService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Inventory::ConfigurePlayerPageFn            configurePlayerPage;
+	Inventory::ConfigurePlayerPageFn configurePlayerPage;
 
 	/// Reads a custom page's dimensions, configuration revision, and state.
 	///
@@ -704,10 +704,10 @@ struct InventoryService {
 
 	/// Moves an item between the cursor and a custom page of the local player on the game host.
 	///
-	/// Call synchronously from a game-thread callback in a local or hosted game. D2RLoader does not check the calling thread,
-	/// and its lock does not protect the inventory from other game code. A TCP/IP client must use the panel binding
-	/// to send the move to the host. The loader finds the player on each call and handles native item sizes without exposing
-	/// pointers. CursorToPage can put one overlapping item on the cursor as part of the move.
+	/// Call it synchronously from a game-thread callback in a local or hosted game. D2RLoader does not check the calling
+	/// thread, and its lock does not protect the inventory from other game code. A TCP/IP client must use the panel
+	/// binding to send the move to the host. The loader finds the player on each call and handles native item sizes
+	/// without exposing pointers. CursorToPage can put one overlapping item on the cursor as part of the move.
 	/// @param context The plugin context.
 	/// @param handle The active, configured page registration.
 	/// @param request Non-null move request. Set structSize to LocalPlayerPageMoveRequestSize and flags to zero.
@@ -734,12 +734,12 @@ struct InventoryService {
 	/// @thread game
 	/// @when active
 	/// @since 0.2.0
-	Inventory::ExecuteLocalPlayerMoveFn         executeLocalPlayerMove;
+	Inventory::ExecuteLocalPlayerMoveFn executeLocalPlayerMove;
 
 	/// Tests whether the active RotW ItemTypes table contains an item type code.
 	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The call reads the table
-	/// rows in place, and a table reload can free them while a different thread reads them.
+	/// D2RLoader does not check the calling thread. The call reads the table rows in place, and a table reload can free
+	/// them while a different thread reads them.
 	/// @param context The plugin context.
 	/// @param itemType An item type code of 1 to 4 ASCII bytes, padded with zeros if shorter than 4 bytes.
 	/// @param known Non-null output. The loader first writes false.
@@ -752,14 +752,14 @@ struct InventoryService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Inventory::IsItemTypeCodeKnownFn            isItemTypeCodeKnown;
+	Inventory::IsItemTypeCodeKnownFn isItemTypeCodeKnown;
 
 	/// Sets or clears the callback that decides which items can enter a custom page.
 	///
 	/// The callback can run for the client placement preview and for host placement. It receives a copy of the item's
 	/// exact and matching parent type codes. Use ItemPolicyRequestMatchesType to check a code. The request and array are
-	/// valid only during the callback. Array order is unspecified. Only Allow permits a new placement. Reject and
-	/// RemoveOnly block it. Invalid decisions fail the check.
+	/// valid only during the callback, and the array has no fixed order. Only Allow permits a new placement. Reject,
+	/// RemoveOnly, and an invalid decision block it.
 	/// @param context The plugin context.
 	/// @param policy Non-null policy. Set structSize to PlayerPageItemPolicySize and flags to zero. The loader copies
 	/// callback and userData. A null callback clears the policy and restores the default allow-all behavior.
@@ -776,7 +776,7 @@ struct InventoryService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Inventory::ConfigurePlayerPageItemPolicyFn  configurePlayerPageItemPolicy;
+	Inventory::ConfigurePlayerPageItemPolicyFn configurePlayerPageItemPolicy;
 
 	/// Chooses which carried pages grant charm bonuses. This does not affect which items can enter the custom page.
 	///
@@ -806,7 +806,7 @@ struct InventoryService {
 
 	/// Gets a handle for the local client player. The handle belongs to the plugin and becomes stale in a new session.
 	///
-	/// Capture the handle on the UI thread. Use it for reads on that thread or in a game-thread callback.
+	/// Use the handle for reads on the UI thread or in a game-thread callback.
 	/// @param context The plugin context.
 	/// @param player Non-null output for the player handle. The loader first writes InvalidPlayerHandle.
 	/// @retval Success player has the local player handle.
@@ -819,7 +819,7 @@ struct InventoryService {
 	/// @thread ui
 	/// @when active
 	/// @since 0.2.0
-	Inventory::GetLocalPlayerFn                 getLocalPlayer;
+	Inventory::GetLocalPlayerFn getLocalPlayer;
 
 	/// Gets the handle of the item on a player's cursor.
 	///
@@ -840,7 +840,7 @@ struct InventoryService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Inventory::GetCursorItemFn                  getCursorItem;
+	Inventory::GetCursorItemFn getCursorItem;
 
 	/// Gets the handle of the item equipped at a player's body location.
 	///
@@ -862,7 +862,7 @@ struct InventoryService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Inventory::GetEquippedItemFn                getEquippedItem;
+	Inventory::GetEquippedItemFn getEquippedItem;
 
 	/// Lists items in a player's inventory and available shared stash. The inventory includes the cursor and equipment.
 	///
@@ -887,13 +887,13 @@ struct InventoryService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Inventory::ForEachInventoryItemFn           forEachInventoryItem;
+	Inventory::ForEachInventoryItemFn forEachInventoryItem;
 
 	/// Lists ground items in the rooms near a player. It searches the same rooms as a stock pickup click.
 	///
 	/// The game thread reads server units. The UI thread reads client units. The callback runs on the calling thread.
 	/// Each ItemInfo has container Ground and its x and y give the ground position. A listed item can be too far for
-	/// pickUpGroundItem. This field is optional. Check InventoryServiceGroundItemsFieldEnd before calling it.
+	/// pickUpGroundItem.
 	/// @param context The plugin context.
 	/// @param player The player handle owned by this plugin.
 	/// @param filter Null to include Ground. Otherwise set structSize to ItemFilterSize and flags and reserved to zero.
@@ -914,7 +914,7 @@ struct InventoryService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.5.0
-	Inventory::ForEachGroundItemFn              forEachGroundItem;
+	Inventory::ForEachGroundItemFn forEachGroundItem;
 };
 
 inline constexpr uint32_t InventoryServiceSize                        = static_cast<uint32_t>(sizeof(InventoryService));

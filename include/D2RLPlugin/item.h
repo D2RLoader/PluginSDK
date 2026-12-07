@@ -1228,8 +1228,8 @@ struct ItemService {
 	Items::ExecuteExistingItemTransactionFn executeExistingItemTransaction;
 	/// Moves part of a stored stack to an empty cursor. The source keeps its handle and saved identity.
 	///
-	/// The new stack has its own saved identity. Check ItemServiceSplitStackFieldEnd before calling this optional member.
-	/// If the final checks fail, D2RLoader removes the copy and tries to restore the source quantity.
+	/// The new stack has its own saved identity. If the final checks fail, D2RLoader removes the copy and tries to
+	/// restore the source quantity.
 	/// @param context The plugin context.
 	/// @param request The player, the source item, and a quantity that leaves at least one in the source stack.
 	/// Set structSize to SplitStackRequestSize.
@@ -1257,8 +1257,8 @@ struct ItemService {
 	/// Adds one eligible prefix or suffix to a Magic or Rare item without changing its handle, saved identity, or seeds.
 	/// It can also consume all or part of a separate payment item.
 	///
-	/// Check ItemServiceAffixAugmentFieldEnd and the AffixAugment capability before calling this optional member.
-	/// Both items must be stored in the player's own inventory or on the cursor. Shared stash is not supported.
+	/// Check the AffixAugment capability before the call. Both items must be stored in the player's own inventory
+	/// or on the cursor. Shared stash is not supported.
 	/// Leave the payment handle invalid and the payment quantity zero for a free operation.
 	/// Use zero limits for D2R's limits, or lower limits for a custom rule. RandomEligible requires affixId zero.
 	/// ExplicitId requires a nonzero combined affix ID and the exact side.
@@ -1291,7 +1291,6 @@ struct ItemService {
 	/// Entries can repeat a stat ID and layer. They are not the item's final stat totals.
 	///
 	/// Pass null stats and zero capacity to read statCount first. The item can change before the next call.
-	/// Check ItemServiceDetailsFieldEnd before calling this optional member.
 	/// @param context The plugin context.
 	/// @param item The handle of the item to read.
 	/// @param details Receives the item details and statCount. Set structSize to ItemDetailsSize.
@@ -1314,7 +1313,6 @@ struct ItemService {
 	/// Builds a read-only tooltip snapshot for a live item of the local player or its stash.
 	/// It shows item values regardless of Ctrl or controller input.
 	///
-	/// Check ItemServiceTooltipFieldEnd before calling this optional member.
 	/// @param context The plugin context.
 	/// @param item The handle of the live item.
 	/// @param output Receives null-terminated UTF-8 text. It can be null to query the required size.
@@ -1338,9 +1336,9 @@ struct ItemService {
 	/// Builds a tooltip from a temporary display item. It does not create an item handle or change gameplay items,
 	/// unique-drop flags, or player inventory.
 	///
-	/// Check ItemServicePreviewTooltipFieldEnd before calling this optional member. The preview is destroyed before return.
-	/// Unspecified rolls use example values. Affix IDs are one-based within MagicPrefix or MagicSuffix. Inferior quality
-	/// is not accepted. Stat overrides set exact modifier totals in native units after the native properties are applied.
+	/// D2RLoader destroys the preview before it returns. Unspecified rolls use example values. Affix IDs are
+	/// one-based within MagicPrefix or MagicSuffix. Inferior quality is not accepted. Stat overrides set exact
+	/// modifier totals in native units after the native properties are applied.
 	/// ItemPreviewShowStatRanges requests ranges for an identified preview, where available. Ctrl, controller input,
 	/// and the player's range setting do not select ranges for a preview.
 	/// @param context The plugin context.
@@ -1366,8 +1364,7 @@ struct ItemService {
 	Items::GetItemPreviewTooltipFn          getItemPreviewTooltip;
 	/// Picks up one ground item for a player. D2R moves it and sends the same item packets as for a click.
 	///
-	/// Check ItemServiceGroundPickupFieldEnd before calling this optional member. Get the item handle from
-	/// InventoryService::forEachGroundItem. The cursor must be empty for both placement modes.
+	/// Get the item handle from InventoryService::forEachGroundItem. The cursor must be empty for both placement modes.
 	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
 	/// Cursor places the item on the cursor.
 	/// @param context The plugin context.

@@ -37,7 +37,7 @@ enum class Result : uint32_t {
 	Busy            = 7,
 };
 
-/// Handles a registered command on the local client's UI thread, during chat command dispatch.
+/// Handles a registered command when the local player enters it in chat.
 /// @param context The context of the plugin that registered the command.
 /// @param arguments Borrowed UTF-8 text valid only during the callback. The text starts after the whitespace that separates
 /// the command and its arguments. It can be empty. D2RLoader does not change the rest of the text.
@@ -73,14 +73,13 @@ struct ChatCommandService {
 	static constexpr ServiceId Id         = ServiceId::ChatCommand;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                          serviceSize;
-	uint32_t                          serviceVersion;
+	uint32_t                        serviceSize;
+	uint32_t                        serviceVersion;
 	/// Registers a slash command for the local player's chat input.
 	///
-	/// D2RLoader copies the name and matches it without regard to ASCII case. Native commands take priority even if
-	/// a plugin registers the same name.
-	/// A command registered during load becomes visible only after the plugin loads successfully.
-	/// The chat input suggests plugin commands as the player types. Plugin commands do not appear in /help.
+	/// D2RLoader copies the name and matches it without regard to ASCII case. A native command with the same name
+	/// takes priority. A command registered during load becomes visible only after the plugin loads successfully.
+	/// The chat input suggests plugin commands as the player types, but /help does not list them.
 	/// The callback receives the unchanged UTF-8 text after the whitespace that separates the command and its arguments.
 	/// The text can be empty and is valid only until the callback returns.
 	/// D2RLoader removes the registration if the plugin fails to load or unloads.
@@ -88,7 +87,7 @@ struct ChatCommandService {
 	/// @param context The plugin context.
 	/// @param name A null-terminated name of 1 to MaxNameBytes bytes. Use ASCII letters, digits, underscores, or hyphens.
 	/// Omit the slash.
-	/// @param callback A non-null function that runs on the client chat thread when the player enters the command.
+	/// @param callback A non-null function that D2RLoader calls when the player enters the command.
 	/// @param userData A pointer that D2RLoader passes unchanged to the callback. It can be null.
 	/// @retval Success D2RLoader registered the command.
 	/// @retval Conflict A plugin already registered the name, regardless of ASCII case.
@@ -101,13 +100,12 @@ struct ChatCommandService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	ChatCommands::RegisterCommandFn   registerCommand;
+	ChatCommands::RegisterCommandFn registerCommand;
 
 	/// Removes a chat command that this plugin registered.
 	///
-	/// An invocation that D2RLoader already accepted can still run after this function returns.
-	/// Keep its user data valid until the invocation returns.
-	/// D2RLoader waits for these invocations before it unloads the plugin.
+	/// An invocation that D2RLoader already accepted can still run after this function returns. Keep its user data
+	/// valid until the invocation returns. D2RLoader waits for these invocations before it unloads the plugin.
 	///
 	/// @param context The plugin context.
 	/// @param name The registered name without the slash. Use a null-terminated string of 1 to MaxNameBytes bytes.
@@ -126,7 +124,7 @@ struct ChatCommandService {
 
 	/// Posts a message to the local player's system chat. It sends no network packet.
 	///
-	/// Call this function from this plugin's chat command callback, on the same thread, before the callback returns.
+	/// Call it from this plugin's chat command callback, on the same thread, before the callback returns.
 	/// A callback that has already started can still reply while the plugin unloads.
 	///
 	/// @param context The plugin context that the callback received.
@@ -138,17 +136,13 @@ struct ChatCommandService {
 	/// @thread callback
 	/// @when active
 	/// @since 0.4.0
-	ChatCommands::ReplyFn             reply;
+	ChatCommands::ReplyFn reply;
 
 	/// Posts one line to the local player's system chat from any plugin code. It sends no network packet.
 	///
-	/// Use this function for a message that does not answer a chat command, for example from a timer, a network
-	/// message, or a task of the thread service. Only the local player sees the line.
-	/// The function works on the UI thread only. On another thread, queue a UI task with ThreadService and call it there.
-	/// D2RLoader does not keep a line for later. When the function does not return Success, the line is not shown.
-	/// D2RLoader passes the text to the game unchanged.
-	/// Check HasChatCommandServiceField with ChatCommandServicePostLocalLineFieldEnd before the call. D2RLoader 1.4.0
-	/// does not have this function.
+	/// Use it for a message that does not answer a chat command, for example from a timer, a network message, or a
+	/// thread service task. Only the local player sees the line. D2RLoader passes the text to the game unchanged and
+	/// does not keep a line for later. From another thread, queue a UI task with ThreadService and post the line there.
 	///
 	/// @param context The plugin context.
 	/// @param text A nonempty, null-terminated UTF-8 string of at most MaxReplyBytes bytes.
@@ -162,7 +156,7 @@ struct ChatCommandService {
 	/// @thread ui
 	/// @when any
 	/// @since 0.5.0
-	ChatCommands::PostLocalLineFn     postLocalLine;
+	ChatCommands::PostLocalLineFn postLocalLine;
 };
 
 inline constexpr uint32_t ChatCommandServiceSize                  = static_cast<uint32_t>(sizeof(ChatCommandService));
