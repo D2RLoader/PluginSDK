@@ -19,7 +19,7 @@ using ReadConfigFn    = bool(__cdecl*)(const PluginContext* ctx, char* output, u
 using WriteConfigFn   = bool(__cdecl*)(const PluginContext* ctx, const char* tomlText) noexcept;
 /// Supplies the plugin information before D2RLoader decides whether to load the plugin.
 ///
-/// D2RLoader calls the D2RLoaderGetPluginInfo export on the startup thread, before game initialization.
+/// D2RLoader calls the D2RLoaderGetPluginInfo export before game initialization.
 /// @return Plugin information, or null to decline loading. Keep the structure and its strings valid through load.
 /// @side shared
 /// @thread owner
@@ -28,7 +28,7 @@ using WriteConfigFn   = bool(__cdecl*)(const PluginContext* ctx, const char* tom
 using GetPluginInfoFn = const PluginInfo*(__cdecl*)() noexcept;
 /// Initializes a plugin after D2RLoader accepts its information and prepares its context.
 ///
-/// D2RLoader calls the D2RLoaderLoadPlugin export on the startup thread, before game initialization.
+/// D2RLoader calls the D2RLoaderLoadPlugin export before game initialization.
 /// @param ctx The non-null context for this plugin. Use the same pointer when calling the SDK.
 /// @return True if initialization succeeded and D2RLoader can finish loading the plugin. False aborts the load.
 /// @side shared
@@ -226,7 +226,8 @@ struct PluginApi {
 	RegisterConsoleCommandFn registerConsoleCommand;
 	/// Writes a message to the local D2R console. It does nothing if the console does not exist.
 	///
-	/// Call on the UI thread that owns the local console. D2RLoader does not check the calling thread or queue the message.
+	/// D2RLoader does not check the calling thread and does not queue the message. From another thread, queue a UI task
+	/// with ThreadService and write the message there.
 	/// @param ctx The plugin context. D2RLoader ignores it, so it may be null.
 	/// @param message A null-terminated string. Null and empty strings have no effect. A newline starts a new line.
 	/// @param kind The message kind. An unknown value is treated as Output.
@@ -402,13 +403,12 @@ struct PluginContext {
 	uint32_t         modDataVersionBuild;
 	/// The version of the running D2RLoader as one number that a plugin can compare:
 	/// major * 65536 + minor * 256 + patch. MakeLoaderVersionNumber builds the same number.
-	/// The value is 0 in a D2RLoader before 1.4.1. Those versions do not report their version.
-	/// Example: D2RLoader 1.4.1 gives 0x010401.
+	/// For example, D2RLoader 1.4.1 gives 0x010401. A D2RLoader older than 1.4.1 does not report its version and gives 0.
 	/// @since 0.5.0
 	uint32_t         loaderVersionNumber;
 	/// The version text of the running D2RLoader, for example "1.4.1" or "1.4.1-preview.4".
-	/// Use it for a log line or a message. Compare versions with loaderVersionNumber.
-	/// The pointer is null in a D2RLoader before 1.4.1. The text stays valid until the process ends.
+	/// Use it for a log line or a message, and compare versions with loaderVersionNumber. The text stays valid until the
+	/// process ends. A D2RLoader older than 1.4.1 gives null.
 	/// @since 0.5.0
 	const char*      loaderVersion;
 	uintptr_t        reserved2[3];
@@ -787,7 +787,8 @@ inline auto GetModDataVersionBuild(const PluginContext* ctx) noexcept -> uint32_
 }
 
 /// Builds the number that PluginContext::loaderVersionNumber holds for a D2RLoader version.
-/// Example: `GetLoaderVersionNumber(ctx) >= MakeLoaderVersionNumber(1, 4, 1)` is true in D2RLoader 1.4.1 and later.
+/// For example, GetLoaderVersionNumber(ctx) >= MakeLoaderVersionNumber(1, 4, 1) is true when the running D2RLoader
+/// is version 1.4.1 or newer.
 /// @param major The first part of the version.
 /// @param minor The second part of the version, 0 to 255.
 /// @param patch The third part of the version, 0 to 255.

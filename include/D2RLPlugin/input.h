@@ -366,7 +366,6 @@ struct KeyEvent {
 ///
 /// D2RLoader calls listeners in registration order. For a tracked key, a blocked press also marks its release as consumed.
 /// Blocking a release on the global key-up path does not stop matching action releases.
-/// D2RLoader calls the listener during UI input dispatch and does not check the calling thread.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The keyboard event. It is valid only during this call.
 /// @param userData The pointer from KeyListenerRegistration. It may be null.
@@ -426,8 +425,6 @@ struct ActionEvent {
 };
 
 /// Receives an action press or release for a binding on the local client.
-///
-/// D2RLoader calls the callback during UI input dispatch and does not check the calling thread.
 /// @param context The context of the plugin that registered the action.
 /// @param event The action event. It is valid only during this call.
 /// @param userData The pointer from ActionRegistration. It may be null.
@@ -441,10 +438,9 @@ using ActionCallback = ActionResult(__cdecl*)(const PluginContext* context, cons
 
 /// Describes a keyboard action that the plugin registers while it loads.
 ///
-/// D2RLoader copies the text and callback fields before registration returns.
-/// New action presses use the normal in-game keyboard context. A focused input box in a TextEntry plugin panel
-/// suppresses new presses, but an already pressed action can still receive its release.
-/// D2RLoader uses saved player bindings in place of the supplied defaults.
+/// D2RLoader copies the text and callback fields before registration returns, and uses saved player bindings in
+/// place of the supplied defaults. New action presses use the normal in-game keyboard context. A focused input box
+/// in a TextEntry plugin panel suppresses new presses, but an already pressed action can still receive its release.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ActionRegistration {
@@ -513,16 +509,13 @@ struct InputService {
 	/// Registers a named keyboard action for the local game's Controls menu.
 	///
 	/// The action becomes active when the plugin finishes loading. Its callback runs in the normal in-game keyboard
-	/// context. A focused input box in a TextEntry plugin panel suppresses action presses.
+	/// context, and a focused input box in a TextEntry plugin panel suppresses its presses. D2RLoader copies the text
+	/// and callback fields and uses saved player bindings in place of the supplied defaults. Keep logicalId stable and
+	/// unique within the plugin so that the player keeps those bindings.
 	///
-	/// D2RLoader copies the text and callback fields. It uses saved bindings in place of the supplied defaults.
-	/// Keep logicalId stable and unique within the plugin so the player keeps those bindings.
-	///
-	/// Use a nonempty, null-terminated logicalId. It accepts lowercase ASCII letters, digits, hyphens, underscores,
-	/// and periods.
-	/// Use null-terminated UTF-8 for displayName and category. Each can have at most 2,147,483,647 bytes before the null.
-	/// displayName must not be empty. An empty category uses Extensions. A null category is invalid.
-	///
+	/// logicalId is nonempty, null-terminated ASCII with only lowercase letters, digits, hyphens, underscores, and
+	/// periods. displayName and category are null-terminated UTF-8 with at most 2,147,483,647 bytes before the null.
+	/// displayName must not be empty. An empty category uses Extensions, and a null category is invalid.
 	/// Each default binding uses a supported key and at most one modifier. Shift, Control, and Alt cannot be the key.
 	/// Use Key::None with Modifier::None for an unbound slot.
 	/// @param context The plugin context with a nonempty plugin ID. It must not be null.
@@ -534,7 +527,7 @@ struct InputService {
 	/// @retval Unsupported flags is not zero.
 	/// @retval InvalidArgument A required pointer is null, the plugin ID is empty, structSize is less than
 	/// ActionRegistrationRequiredSize, or the registration text or a default binding is invalid.
-	/// @retval Busy The plugin is active. Register an action while the plugin loads.
+	/// @retval Busy The plugin is already active.
 	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
 	/// @retval Unavailable An exception prevented D2RLoader from preparing or storing the action.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.
@@ -590,7 +583,7 @@ struct InputService {
 	/// @retval Success listener has the new handle.
 	/// @retval Unsupported flags is not zero.
 	/// @retval InvalidArgument A required pointer is null or structSize is less than KeyListenerRegistrationRequiredSize.
-	/// @retval Busy The plugin is active. Register a listener while the plugin loads.
+	/// @retval Busy The plugin is already active.
 	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
 	/// @retval Unavailable An exception prevented D2RLoader from storing the listener.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.

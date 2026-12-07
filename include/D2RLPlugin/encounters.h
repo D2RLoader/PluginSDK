@@ -259,9 +259,8 @@ struct AuraDecision {
 /// Chooses whether to replace a Herald when the host processes a queued Herald spawn.
 /// The host also calls it for HeraldReplacement tests.
 ///
-/// To decline, keep flags zero. In that case a natural spawn uses the original choice and a forced spawn fails.
-/// A result that is not Success also declines. D2RLoader then ignores the contents of the decision.
-/// D2RLoader does not check the calling thread on the queued spawn path.
+/// To decline, keep flags zero or return a result that is not Success. A natural spawn then uses the original choice,
+/// and a forced spawn fails.
 /// @param context The context of the plugin that registered the provider.
 /// @param request The spawn details. This pointer is valid only during the callback.
 /// @param decision The replacement settings to fill. This pointer is valid only during the callback.
@@ -288,7 +287,6 @@ using DecideHeraldFn = Result(__cdecl*)(const PluginContext* context, const Hera
 /// The host also calls it for HeraldBossGroup tests.
 ///
 /// A failure leaves a natural spawn unchanged and rejects a HeraldBossGroup test.
-/// D2RLoader does not check the calling thread on the natural spawn path.
 /// @param context The context of the plugin that registered the provider.
 /// @param request The monster and area details. This pointer is valid only during the callback.
 /// @param decision The group settings to fill. This pointer is valid only during the callback.
@@ -312,7 +310,6 @@ using DecideHeraldFn = Result(__cdecl*)(const PluginContext* context, const Hera
 /// @since 0.2.0
 using DecideBossFn   = Result(__cdecl*)(const PluginContext* context, const BossRequest* request, BossDecision* decision, void* userData) noexcept;
 /// Chooses auras when the host applies Aura Enchanted. Use only the request to choose auras for a repeatable result.
-/// D2RLoader does not check the calling thread when it selects auras.
 /// @param context The context of the plugin that registered the provider.
 /// @param request The monster and its initial aura choices. This pointer is valid only during the callback.
 /// @param decision The prefilled choices that the plugin can change. This pointer is valid only during the callback.
@@ -437,24 +434,25 @@ struct EncounterService {
 	static constexpr ServiceId Id         = ServiceId::Encounter;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                         serviceSize;
-	uint32_t                         serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers callbacks that decide how the game host handles Heralds, boss groups, and auras.
 	/// Only one provider can be registered at a time, even for the same plugin.
 	///
-	/// Register while your plugin loads so D2RLoader can activate the callbacks when loading ends.
-	/// A call from an already active plugin can register a provider, but its callbacks stay inactive.
+	/// D2RLoader activates the callbacks when the plugin finishes loading. A call from an already active plugin can
+	/// register a provider, but its callbacks stay inactive.
 	///
 	/// The host calls decideHerald when it creates a Herald. The callback chooses whether to replace the Herald
 	/// and can set the replacement's minions, loot source, health, and extra modifiers.
 	/// The host calls decideBoss when it processes a natural monster spawn in a Terror Zone with an active Herald tier.
 	/// The callback chooses clones and can apply Herald tier bonuses and extra modifiers to the group.
 	/// Both callbacks can mark the monsters they affect as prime evils for the D2RLoader threat rule.
-	/// The host also calls these callbacks on the game thread for the matching test spawns.
-	/// The host calls decideAura when it assigns auras to a unique monster with Aura Enchanted.
-	/// The callback can keep or change the aura choices from the game or the modifier policy.
-	/// Use only the request to make the choice because the host can ask again for the same monster.
+	/// The host also calls them for the matching test spawns.
+	///
+	/// The host calls decideAura when it assigns auras to a unique monster with Aura Enchanted. The callback can keep
+	/// or change the aura choices from the game or the modifier policy. Use only the request to make the choice,
+	/// because the host can ask again for the same monster.
 	/// @param context The plugin context.
 	/// @param registration The callbacks and their user data. Set structSize to ProviderRegistrationSize.
 	/// decideHerald and decideBoss are required. decideAura can be null and needs plugin ABI 5 or newer.
@@ -470,7 +468,7 @@ struct EncounterService {
 	/// @thread any
 	/// @when load
 	/// @since 0.4.0
-	Encounters::RegisterProviderFn   registerProvider;
+	Encounters::RegisterProviderFn registerProvider;
 
 	/// Removes the encounter provider that the plugin registered.
 	///
@@ -514,7 +512,7 @@ struct EncounterService {
 	/// @thread game
 	/// @when any
 	/// @since 0.4.0
-	Encounters::RunTestSpawnFn       runTestSpawn;
+	Encounters::RunTestSpawnFn runTestSpawn;
 };
 
 inline constexpr uint32_t EncounterServiceSize         = static_cast<uint32_t>(sizeof(EncounterService));
