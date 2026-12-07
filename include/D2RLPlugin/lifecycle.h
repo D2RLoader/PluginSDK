@@ -111,8 +111,9 @@ struct PluginInfo {
 	const char* id;
 	/// The display name that D2RLoader records for the plugin. It must not be null or empty.
 	const char* name;
-	/// The plugin version. Prefer SemVer 2.0.0. D2RLoader looks for a valid version of at most 63 bytes in the first 256 bytes.
-	/// If the string is null or empty, or contains no version D2RLoader accepts, it records the version as invalid.
+	/// The plugin version. Prefer SemVer 2.0.0. D2RLoader looks for a valid version of at most 63 bytes in the first
+	/// 256 bytes. If the string is null or empty, or has no version that D2RLoader accepts, D2RLoader records the
+	/// version as invalid.
 	const char* version;
 	/// The author name that D2RLoader records for the plugin. It must not be null or empty.
 	const char* author;

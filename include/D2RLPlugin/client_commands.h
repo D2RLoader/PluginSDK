@@ -110,8 +110,8 @@ struct DropGoldCommand {
 
 /// Starts the command that shares one player's data. The host stores the whole command and relays the data to other players.
 ///
-/// The payload follows this three-byte header. D2RLoader accepts commands of 3 to 255 bytes in total.
-/// It drops a command outside that range or with a size other than 3 plus payloadLength. The event has the Dropped flag.
+/// The payload follows this three-byte header. D2RLoader accepts commands of 3 to 255 bytes in total. It drops a command
+/// outside that range or with a size other than 3 plus payloadLength, and sets the Dropped flag on the event.
 /// @origin game
 /// @since 0.4.0
 struct ClientShareCommandHeader {
@@ -177,7 +177,8 @@ struct SetChronicleCosmeticsCommand {
 	uint32_t stateId;
 	/// The selection at byte offset 0x05. Zero turns the state off and any other value turns it on.
 	uint32_t selectedValue;
-	/// The customization index at byte offset 0x09. Use 0 or 1. With a valid state, a larger value returns 3 and sets Dropped.
+	/// The customization index at byte offset 0x09. Use 0 or 1. With a valid state, a larger value returns 3 and sets
+	/// Dropped.
 	uint32_t auxiliaryFlag;
 };
 

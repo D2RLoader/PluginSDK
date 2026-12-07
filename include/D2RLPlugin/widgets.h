@@ -14,11 +14,10 @@ namespace Widgets {
 /// Identifies a widget path owned by the calling plugin. D2RLoader assigns the handle and resolves the path when a call
 /// needs the widget. The handle survives closing and reopening the panel. InvalidHandle (zero) identifies no widget path.
 ///
-/// Each distinct path uses one handle. A second lookup of the same path returns the same handle until the plugin releases it.
-/// For example, a panel, a row in it, and a label in that row use three handles.
-/// A plugin can hold up to 16,384 handles at once (256 before D2RLoader 1.4.0).
-/// At the limit, findPanel and findWidget return Unavailable for a new path.
-/// Call releaseHandle when the plugin no longer needs a handle. D2RLoader releases all of its handles when the plugin unloads.
+/// Each distinct path uses one handle. A second lookup of the same path returns the same handle until the plugin releases
+/// it. For example, a panel, a row in it, and a label in that row use three handles. A plugin can hold up to 16,384
+/// handles at once. At the limit, findPanel and findWidget return Unavailable for a new path.
+/// Call releaseHandle when the plugin no longer needs a handle. D2RLoader releases all handles of a plugin when it unloads.
 /// @origin d2rloader
 /// @since 0.2.0
 using WidgetHandle = uint64_t;
@@ -110,7 +109,8 @@ enum class EventKind : uint32_t {
 	DropdownChanged = 4,
 };
 
-/// Describes a native UI message to broadcast. The plugin fills this structure and D2RLoader copies its strings during the call.
+/// Describes a native UI message to broadcast. The plugin fills this structure, and D2RLoader copies its strings during
+/// the call.
 /// @origin d2rloader
 /// @since 0.2.0
 struct UiAction {
@@ -206,7 +206,8 @@ struct WidgetService {
 	/// @retval Success handle has the handle of the widget.
 	/// @retval NotFound The parent does not exist now, or no widget below it has this name.
 	/// @retval Unsupported The parent is 32 levels below its panel. A handle cannot go deeper.
-	/// @retval InvalidArgument context, name, or handle is null, parent is InvalidHandle, or name is empty or longer than 127 bytes.
+	/// @retval InvalidArgument context, name, or handle is null, parent is InvalidHandle, or name is empty or longer than
+	/// 127 bytes.
 	/// @retval StaleHandle The parent handle was released.
 	/// @retval OwnerMismatch The parent handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
@@ -278,8 +279,8 @@ struct WidgetService {
 	/// @param action The message. Set structSize to UiActionSize.
 	/// @retval Success The message was sent.
 	/// @retval Unsupported The flags of the action are not 0.
-	/// @retval InvalidArgument context or action is null, structSize is too small, target or command is null, empty, or longer than
-	/// 127 bytes, or text is longer than 4,095 bytes.
+	/// @retval InvalidArgument context or action is null, structSize is too small, target or command is null, empty, or
+	/// longer than 127 bytes, or text is longer than 4,095 bytes.
 	/// @retval Busy The call did not come from the UI thread.
 	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
@@ -298,15 +299,16 @@ struct WidgetService {
 	/// @param outputSize The size of the buffer in bytes.
 	/// @param requiredSize Receives the required byte count.
 	/// @retval Success output has the text.
-	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that count.
+	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that
+	/// count.
 	/// @retval Unsupported The widget is not an InputTextBoxWidget or a derived widget.
 	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
 	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
-	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or D2RLoader
-	/// could not read its handle table.
+	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or
+	/// D2RLoader could not read its handle table.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
 	/// @side client
 	/// @thread ui
@@ -362,8 +364,9 @@ struct WidgetService {
 	/// @retval Success The image shows the sprite inside the box. With an empty filename, the image is clear.
 	/// @retval NotFound D2R did not load the sprite, or the sprite has no size.
 	/// @retval Unsupported The widget is not an ImageWidget.
-	/// @retval InvalidArgument context, filename, or box is null, handle is InvalidHandle, filename is longer than 259 bytes, the
-	/// width or the height of the box is not in the range from 1 to 4,096, or the box does not fit in the 32-bit coordinate range.
+	/// @retval InvalidArgument context, filename, or box is null, handle is InvalidHandle, filename is longer than 259
+	/// bytes, the width or the height of the box is not in the range from 1 to 4,096, or the box does not fit in the 32-bit
+	/// coordinate range.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
@@ -389,7 +392,8 @@ struct WidgetService {
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
 	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
-	/// @retval Unavailable The dropdown has no valid states or no valid selection, or D2RLoader could not read its handle table.
+	/// @retval Unavailable The dropdown has no valid states or no valid selection, or D2RLoader could not read its handle
+	/// table.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
 	/// @side client
 	/// @thread ui
@@ -399,9 +403,8 @@ struct WidgetService {
 
 	/// Connects a DropdownListWidget to a UI message listener.
 	///
-	/// Call it after the panel opens, and repeat the call after each open. Omit onUpdateMessage from the layout.
-	/// The call accepts custom names without registering them with the layout parser. It does not change the
-	/// selection or send a message.
+	/// Call it again after each open of the panel, and omit onUpdateMessage from the layout. The call accepts custom names
+	/// without registering them with the layout parser. It does not change the selection or send a message.
 	///
 	/// The dropdown sends binary selection data, so UiMessageEvent::text is null. Read the selection with
 	/// getDropdownSelection.
@@ -411,8 +414,8 @@ struct WidgetService {
 	/// @param command The message command. A nonempty, null-terminated string of at most 127 bytes.
 	/// @retval Success The dropdown sends its update message to this target and command.
 	/// @retval Unsupported The widget is not a DropdownListWidget.
-	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, or target or command is empty or longer
-	/// than 127 bytes.
+	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, or target or command is empty
+	/// or longer than 127 bytes.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
@@ -450,15 +453,16 @@ struct WidgetService {
 	/// @param outputSize The size of the buffer in bytes.
 	/// @param requiredSize Receives the required byte count.
 	/// @retval Success output has the text.
-	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that count.
+	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that
+	/// count.
 	/// @retval Unsupported The widget is not a TextBoxWidget, or it is an input box.
 	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
 	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
-	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or D2RLoader
-	/// could not read its handle table.
+	/// @retval Unavailable D2RLoader could not read the text, for example because it is longer than 1,048,576 bytes, or
+	/// D2RLoader could not read its handle table.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
 	/// @side client
 	/// @thread ui
@@ -475,8 +479,8 @@ struct WidgetService {
 	/// @param text UTF-8 text of at most 4,095 bytes.
 	/// @retval Success The input has the new text.
 	/// @retval Unsupported The widget is not an InputTextBoxWidget or a derived widget.
-	/// @retval InvalidArgument context or text is null, handle is InvalidHandle, or text is longer than 4,095 bytes or than the
-	/// length limit of the widget.
+	/// @retval InvalidArgument context or text is null, handle is InvalidHandle, or text is longer than 4,095 bytes or than
+	/// the length limit of the widget.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
@@ -515,10 +519,11 @@ struct WidgetService {
 	/// @retval Success The widget has the keyboard focus.
 	/// @retval Unsupported The widget is not a FocusableWidget.
 	/// @retval InvalidArgument context is null, or handle is InvalidHandle.
-	/// @retval StaleHandle The handle was released, its widget does not exist now, or the widget is not below its panel any more.
+	/// @retval StaleHandle The handle was released, its widget does not exist now, or the widget is not below its panel any
+	/// more.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
-	/// @retval Busy The call did not come from the UI thread, the panel is not visible and active, or the widget or one of its
-	/// parents is hidden or inactive.
+	/// @retval Busy The call did not come from the UI thread, the panel is not visible and active, or the widget or one of
+	/// its parents is hidden or inactive.
 	/// @retval OwnerInactive The plugin is not active. It still loads, or it unloads.
 	/// @retval Unavailable D2R has no focus manager now, or D2RLoader could not read its handle table.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example from a pointer that is not valid.
@@ -651,10 +656,10 @@ struct WidgetService {
 	/// @param target The message target. A nonempty name of at most 127 bytes.
 	/// @param command The message command. A nonempty name of at most 127 bytes.
 	/// @retval Success The widget sends the event to this target and command.
-	/// @retval Unsupported The widget does not have this event. Click needs a ButtonWidget, InputChanged and InputReturn need an
-	/// InputTextBoxWidget, and DropdownChanged needs a DropdownListWidget.
-	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, target or command is empty or longer
-	/// than 127 bytes, or event is not a value of EventKind.
+	/// @retval Unsupported The widget does not have this event. Click needs a ButtonWidget, InputChanged and InputReturn
+	/// need an InputTextBoxWidget, and DropdownChanged needs a DropdownListWidget.
+	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, target or command is empty or
+	/// longer than 127 bytes, or event is not a value of EventKind.
 	/// @retval StaleHandle The handle was released, or its widget does not exist now.
 	/// @retval OwnerMismatch The handle belongs to a different plugin.
 	/// @retval Busy The call did not come from the UI thread.
@@ -669,11 +674,9 @@ struct WidgetService {
 
 	/// Reads the scaled bounds of a widget in native UI screen coordinates.
 	///
-	/// Use this function to compare two widgets. Do not mix these bounds with local Rect values or with overlay
-	/// canvas coordinates. The call can also measure a hidden widget.
-	///
-	/// For example, show a wider left panel only when its right edge stays left of the left edge of the
-	/// inventory. Leave space between the two frames.
+	/// Use it to compare two widgets, also a hidden widget. Do not mix these bounds with local Rect values or with overlay
+	/// canvas coordinates. For example, show a wider left panel only when its right edge stays left of the left edge of
+	/// the inventory, with space between the two frames.
 	/// @param context The plugin context.
 	/// @param handle The widget.
 	/// @param rect Receives the bounds.

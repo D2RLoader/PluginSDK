@@ -9,7 +9,7 @@ struct PluginContext;
 
 /// Describes an inline hook that a plugin requests at an address in D2R.exe.
 ///
-/// Fill this structure before calling installInlineHook. The plugin must opt in to Native Hooks.
+/// Fill this structure before you call installInlineHook. The plugin must set the NativeHooks flag in PluginInfo.
 /// @origin d2rloader
 /// @since 0.2.0
 struct InlineHookRegistration {

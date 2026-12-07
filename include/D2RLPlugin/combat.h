@@ -112,14 +112,14 @@ enum class StateAction : uint32_t {
 	/// Apply the game rule. For an ordinary state from the same skill, the same level refreshes the duration
 	/// and writes a changed value. A lower level is rejected. Otherwise, replace the state.
 	/// For burn or poison, refresh only if the damage is at least the existing damage.
-	Native = 0,
+	Native          = 0,
 	/// Do not apply the state. Do not call any later listeners.
-	Reject = 1,
+	Reject          = 1,
 	/// Keep the existing state, if any, and update its value and duration. Without one, apply the state as with Native.
 	/// For an ordinary state, zero duration keeps the existing expiry.
 	/// Keep the existing level unless the listener changes it.
 	/// For burn or poison, this action allows lower damage, but both damage and duration must be positive.
-	UpdateExisting = 2,
+	UpdateExisting  = 2,
 	/// Remove the existing state, if any, and create a new one.
 	ReplaceExisting = 3,
 };
@@ -131,9 +131,8 @@ enum class StateAction : uint32_t {
 /// a value or duration of zero or less prevents the application, as Reject does.
 /// With stacking poison, the existing state matches the source, skill ID, level, and contributor ID.
 ///
-/// D2RLoader 1.4.1 added the fields from difficulty through sourceRootOwnerUnit and support for changing level.
-/// Before accessing those fields, call HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd.
-/// Older versions send a smaller event and ignore changes to level.
+/// Before you read the fields from difficulty through sourceRootOwnerUnit, call HasTimedStateEventField with
+/// TimedStateEventRootOwnerFieldEnd. A D2RLoader that sends a smaller event also ignores changes to level.
 /// @origin d2rloader
 /// @since 0.4.0
 struct TimedStateEvent {
@@ -811,20 +810,20 @@ struct CombatService {
 	static constexpr ServiceId Id         = ServiceId::Combat;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                  serviceSize;
-	uint32_t                                  serviceVersion;
+	uint32_t                               serviceSize;
+	uint32_t                               serviceVersion;
 	/// Registers a listener that can change how much life Crushing Blow removes.
 	///
 	/// This covers the item stat, Mirrored Blades, and native calls to the shared Crushing Blow function.
 	/// Set damage in 8.8 fixed-point units. A value of 256 removes one hit point. Negative damage counts as zero.
 	/// Zero cancels the proc. Changing nonzero damage to zero also stops the remaining listeners.
 	///
-	/// Combat callbacks run on the host's game thread, including in single-player and on a headless server.
-	/// Higher priority runs first. Equal priority runs in registration order. Each listener sees earlier accepted changes.
-	/// D2RLoader ignores changes from a callback that faults and logs the fault.
-	/// Game and unit pointers are valid only during the callback.
-	/// Do not free units or start a new effect on the same target from the callback.
-	/// A registration made during load starts after load succeeds. D2RLoader removes it when the plugin unloads.
+	/// Callbacks run on the game thread of the host, also in single-player and on a headless server.
+	/// Higher priority runs first, and equal priority runs in registration order. Each listener sees the accepted changes
+	/// of earlier listeners. D2RLoader logs a callback that faults and ignores its changes.
+	/// Game and unit pointers are valid only during the callback. Do not free units or start a new effect on the same
+	/// target from the callback. A registration made during load starts after load succeeds. D2RLoader removes the
+	/// listener when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to CrushingBlowListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -838,7 +837,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterCrushingBlowListenerFn    registerCrushingBlowListener;
+	Combat::RegisterCrushingBlowListenerFn registerCrushingBlowListener;
 
 	/// Registers a listener that can change a timed state after curse resistance and immunity checks.
 	/// This includes Open Wounds, Slow, curses, burn, and poison.
@@ -854,8 +853,7 @@ struct CombatService {
 	/// Zero or less for value or duration applies no state. Native refreshes only when the new damage is at least as high.
 	/// UpdateExisting can also write lower damage. Stacking poison matches the source, skill ID, level, and contributor ID.
 	///
-	/// From D2RLoader 1.4.1, a listener can also change level on ordinary timed states. Burn and poison ignore a changed
-	/// level. Use HasTimedStateEventField with TimedStateEventRootOwnerFieldEnd before using the new event fields.
+	/// A listener can also change the level of an ordinary timed state. Burn and poison ignore a changed level.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to TimedStateListenerSize and flags to zero. Set stateId to one
 	/// state or AnyState for all states.
@@ -870,7 +868,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterTimedStateListenerFn      registerTimedStateListener;
+	Combat::RegisterTimedStateListenerFn registerTimedStateListener;
 
 	/// Removes a combat listener that belongs to the calling plugin.
 	///
@@ -888,7 +886,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::UnregisterListenerFn              unregisterListener;
+	Combat::UnregisterListenerFn unregisterListener;
 
 	/// Registers a listener that can skip a game effect handler before it runs.
 	///
@@ -910,7 +908,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterItemEffectListenerFn      registerItemEffectListener;
+	Combat::RegisterItemEffectListenerFn registerItemEffectListener;
 
 	/// Registers a listener that can cancel an item skill proc and receive its result.
 	///
@@ -934,7 +932,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterProcCastListenerFn        registerProcCastListener;
+	Combat::RegisterProcCastListenerFn registerProcCastListener;
 
 	/// Registers a listener that can change damage an item stat returns to the attacker before the game applies it.
 	///
@@ -978,7 +976,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterSkillCostListenerFn       registerSkillCostListener;
+	Combat::RegisterSkillCostListenerFn registerSkillCostListener;
 
 	/// Registers a listener that can change one damage type of a hit after resistance and absorb, before the hit total.
 	///
@@ -998,7 +996,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Combat::RegisterDamageListenerFn          registerDamageListener;
+	Combat::RegisterDamageListenerFn registerDamageListener;
 };
 
 inline constexpr uint32_t CombatServiceSize         = static_cast<uint32_t>(sizeof(CombatService));

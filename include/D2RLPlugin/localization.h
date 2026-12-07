@@ -53,7 +53,7 @@ struct LocalizationService {
 	uint32_t                       serviceVersion;
 	/// Copies the active UTF-8 text for an original game string ID.
 	///
-	/// Package JSON defines strings by key. Custom id fields do not create numeric IDs.
+	/// Package JSON defines strings by key, and custom id fields do not create numeric IDs.
 	/// Pass a null or small output buffer and a non-null requiredSize to get the required byte count.
 	/// @param context The plugin context.
 	/// @param stringId The original game string ID, from 0 to 65,535.
@@ -74,10 +74,9 @@ struct LocalizationService {
 	Localization::GetStringByIdFn  getStringById;
 	/// Copies the active UTF-8 text for a localization key.
 	///
-	/// An unqualified key such as Title uses the namespace named by PluginInfo.id.
-	/// Use d2r:strCancel for game text or d2rloader:D2RLoaderSettingsGeneral for loader text.
-	/// When forceConsole is set and the controller platform has a suffix, the lookup tries that variant first.
-	/// It uses the original key if there is no entry for the variant.
+	/// An unqualified key such as Title uses the namespace named by PluginInfo.id. Use d2r:strCancel for game text or
+	/// d2rloader:D2RLoaderSettingsGeneral for loader text. When forceConsole is set and the controller platform has a
+	/// suffix, the lookup tries that variant first and uses the original key if the variant has no entry.
 	/// Pass a null or small output buffer and a non-null requiredSize to get the required byte count.
 	/// @param context The plugin context.
 	/// @param key A null-terminated key of 1 to 1,023 bytes, excluding the trailing null byte.
