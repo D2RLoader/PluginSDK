@@ -60,7 +60,7 @@ enum class Result : uint32_t {
 	TlsError         = 11,
 	/// The response body exceeded maxResponseSize. The response contains the bytes that fit within that limit.
 	ResponseTooLarge = 12,
-	/// The response buffer could not grow within its budget. The response contains the bytes that fit in the existing buffer.
+	/// The response buffer could not grow within its budget. The response contains the bytes that fit in the buffer.
 	/// @since 0.4.0
 	BudgetExhausted  = 13,
 };
@@ -159,12 +159,12 @@ struct Response {
 
 /// Receives the final result of a request. D2RLoader calls it at most once for each accepted request.
 ///
-/// A successful cancel prevents the call. The callback can start before send returns.
-/// D2RLoader starts delivery only if it can obtain access for the plugin.
-/// The response, its headers and strings, and its body are valid only during the call.
+/// A successful cancel prevents the call. The callback can start before send returns. D2RLoader starts delivery
+/// only if it can obtain access for the plugin. The response, its headers and strings, and its body are valid
+/// only during the call.
 ///
-/// At most eight D2RLoader worker threads run these callbacks. Keep each call short.
-/// D2RLoader never calls this function on the game or UI thread.
+/// At most eight D2RLoader worker threads run these callbacks. Keep each call short, and use ThreadService for
+/// UI or game work.
 /// @param context The context of the plugin that sent the request. It cannot be null.
 /// @param response The response for the request. It cannot be null.
 /// @param userData The pointer supplied to send. It may be null.
@@ -209,37 +209,36 @@ struct HttpService {
 	static constexpr ServiceId Id         = ServiceId::Http;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t       serviceSize;
-	uint32_t       serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Starts an asynchronous HTTP request. D2RLoader copies the URL, headers, and body before send returns.
 	///
 	/// Use GET, POST, PUT, PATCH, DELETE, or HEAD. Use HTTPS, or use HTTP with localhost, 127.0.0.1, or [::1].
-	/// URLs cannot include credentials. Local HTTP uses no proxy and does not follow redirects.
-	/// HTTPS keeps normal certificate and host name checks and can redirect only to HTTPS.
-	/// D2RLoader does not store cookies or send them automatically, even on redirects. To keep a session,
-	/// read Set-Cookie from the response and supply a Cookie header in a later request.
+	/// URLs cannot include credentials. Local HTTP uses no proxy and does not follow redirects. HTTPS keeps the
+	/// normal certificate and host name checks and can redirect only to HTTPS. D2RLoader does not store or send
+	/// cookies, also on redirects. To keep a session, read Set-Cookie from the response and send a Cookie header
+	/// in a later request.
 	///
 	/// Set structSize to RequestSize and set flags and reserved to zero. The URL, header names, and header values
-	/// are null-terminated UTF-8. The URL must have 1 to 8,192 bytes. Supply at most 128 headers, with names
-	/// of 1 to 256 bytes and values of 0 to 16,384 bytes. These lengths exclude the null terminator.
-	/// Header names must be HTTP tokens. Header values cannot contain CR or LF. All headers share a 1 MiB limit,
-	/// which includes four bytes of separator and line ending per header. The body can contain any bytes,
-	/// up to 64 MiB. headers and body may be null if headerCount and bodySize, respectively, are zero.
+	/// are null-terminated UTF-8. The URL has 1 to 8,192 bytes. Supply at most 128 headers, with names of 1 to 256
+	/// bytes and values of 0 to 16,384 bytes, without the null terminator. Header names must be HTTP tokens, and
+	/// header values cannot contain CR or LF. All headers share a 1 MiB limit, which counts four more bytes per
+	/// header for the separator and line ending. The body can contain any bytes, up to 64 MiB. headers can be null
+	/// if headerCount is zero, and body can be null if bodySize is zero.
 	///
 	/// After request setup, timeoutMs sets one deadline for connecting, sending, and receiving the headers and body.
-	/// Its range is 0 to 2,147,483,647 milliseconds. Zero uses 30,000 milliseconds.
-	/// maxResponseSize limits the body in bytes. Zero uses 8 MiB, and the maximum is 64 MiB.
-	/// The response body budget is 64 MiB per plugin and 256 MiB total.
-	/// If the body exceeds its limit or the buffer cannot grow within its budget, the callback gets the bytes
-	/// that fit and a result of ResponseTooLarge or BudgetExhausted, respectively.
+	/// Its range is 0 to 2,147,483,647 milliseconds, and zero uses 30,000 milliseconds. maxResponseSize limits the
+	/// body in bytes. Zero uses 8 MiB, and the maximum is 64 MiB. The response body budget is 64 MiB per plugin and
+	/// 256 MiB in total. If the body exceeds its limit, the callback gets the bytes that fit and ResponseTooLarge.
+	/// If the buffer cannot grow within the budget, it gets the bytes that fit and BudgetExhausted.
 	///
-	/// The callback reports the transport result separately from the HTTP status. A result of Success can have
-	/// an HTTP error status such as 404. If the deadline stops the request, the callback reports Timeout.
-	/// The response, its headers, strings, and body are valid only during the callback. At most eight D2RLoader
-	/// worker threads run these callbacks. Keep callbacks short and use userData for per-request state rather
-	/// than thread-local storage. Use ThreadService for UI or game work. A callback can start before send returns.
-	/// D2RLoader starts delivery only if it can obtain access for an active plugin.
+	/// The callback reports the transport result separately from the HTTP status, so Success can come with an HTTP
+	/// error status such as 404. If the deadline stops the request, the callback reports Timeout. The response, its
+	/// headers, strings, and body are valid only during the callback. At most eight D2RLoader worker threads run
+	/// the callbacks, and a callback can start before send returns. Keep callbacks short, keep per-request state in
+	/// userData instead of thread-local storage, and use ThreadService for UI or game work. D2RLoader starts
+	/// delivery only if it can obtain access for an active plugin.
 	/// @param context The plugin context. It cannot be null.
 	/// @param request The request and its input data. It cannot be null.
 	/// @param callback The function that receives the response on a worker thread. It cannot be null.
@@ -261,12 +260,12 @@ struct HttpService {
 	/// @thread any
 	/// @when active
 	/// @since 0.2.0
-	Http::SendFn   send;
+	Http::SendFn send;
 
 	/// Cancels a pending request owned by this plugin. A successful cancellation prevents its response callback.
 	///
-	/// The request stops counting toward the request limit when cancel succeeds. Plugin unload cancels pending
-	/// requests and waits for response callbacks that already have access to the plugin.
+	/// After a successful cancel, the request no longer counts toward the request limit. Plugin unload cancels the
+	/// pending requests and waits for the response callbacks that already have access to the plugin.
 	/// @param context The plugin context. It cannot be null.
 	/// @param handle The handle from send. It cannot be InvalidRequestHandle.
 	/// @retval Success The request was canceled and its response callback will not run.

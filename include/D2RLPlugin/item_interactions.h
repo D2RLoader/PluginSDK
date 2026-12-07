@@ -134,9 +134,8 @@ struct ItemInteractionEvent {
 	int32_t              cellY;
 };
 
-/// Receives an item activation on the UI thread before normal handling.
-///
-/// D2RLoader calls listeners in descending priority order, with ties in registration order.
+/// Receives an item activation before normal handling. D2RLoader calls listeners from the highest priority to the
+/// lowest, and listeners with the same priority in registration order.
 /// @param context The context of the plugin that registered the listener. It cannot be null.
 /// @param event The activation event. It cannot be null and is valid only during the call.
 /// @param userData The pointer supplied in ItemInteractionListener. It may be null.
@@ -212,17 +211,16 @@ struct ItemInteractionService {
 	uint32_t                               serviceVersion;
 	/// Registers a listener that runs on the UI thread before D2R handles an existing item activation.
 	///
-	/// Higher priorities run first. Listeners with the same priority run in registration order. Return Continue to
-	/// let the action proceed. Return Consume to stop later listeners and the normal D2R action.
+	/// Higher priorities run first, and listeners with the same priority run in registration order. The callback
+	/// returns Continue to let the action proceed, or Consume to stop later listeners and the normal D2R action.
 	///
 	/// A zero or omitted containerMask selects inventory, Cube, personal stash, and custom pages. A nonzero mask
 	/// selects only the containers in that mask. Before requesting shared stash or belt, check that the service
-	/// table contains supportedContainerMask and that it reports the requested bits.
+	/// table contains supportedContainerMask and that it reports the requested bits. Vendor, trade, corpse, ground,
+	/// equipment, and cursor interactions do not produce these events.
 	///
-	/// Vendor, trade, corpse, ground, equipment, and cursor interactions do not produce these events.
-	///
-	/// The event gives the receiving plugin its own player and item handles. D2RLoader starts a listener registered
-	/// during loading when the plugin becomes active. D2RLoader removes the listener when the plugin unloads.
+	/// The event gives the receiving plugin its own player and item handles. A listener registered during loading
+	/// starts when the plugin becomes active. D2RLoader removes the listener when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. The pointer must not be null. Set structSize to at least 32 bytes.
 	/// @param handle Receives the listener handle. The pointer must not be null.

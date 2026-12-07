@@ -33,7 +33,7 @@ inline constexpr PeerHandle    InvalidPeerHandle    = 0;
 // with a larger size returns Result::PayloadTooLarge, and D2RLoader sends nothing.
 // For example, D2RLoader sends a payload of 4096 bytes. It refuses 4097 bytes.
 // Older D2RLoader versions allowed at most 224 bytes.
-inline constexpr uint32_t MaxPayloadSize = 4096;
+inline constexpr uint32_t MaxPayloadSize = 4'096;
 
 /// Reports the result of a NetworkService call. A successful send does not confirm delivery to a callback.
 /// @origin d2rloader
@@ -1420,15 +1420,15 @@ struct NetworkService {
 	static constexpr ServiceId Id         = ServiceId::Network;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                           serviceSize;
-	uint32_t                           serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers a private message channel for local and TCP/IP games. It becomes active after the plugin loads.
 	///
 	/// D2RLoader identifies the channel by the plugin ID, load scope, and localChannelId. A remote host must register
-	/// the same channel with the same compatibilityToken. Either message callback may be null, but not both.
-	/// The connection state callback is optional. Copy any callback data you need after the callback returns.
-	/// A plugin ID must have 1 to 63 bytes.
+	/// the same channel with the same compatibilityToken. Either message callback can be null, but not both, and
+	/// the connection state callback is optional. Callback data is valid only during the callback, so copy what
+	/// you need. The plugin ID must have 1 to 63 bytes.
 	/// @param context The plugin context.
 	/// @param registration The channel settings. Set structSize to ChannelRegistrationSize.
 	/// Set flags, reserved, and reserved2 to 0.
@@ -1446,17 +1446,16 @@ struct NetworkService {
 	/// @thread any
 	/// @when load
 	/// @since 0.2.0
-	Network::RegisterChannelFn         registerChannel;
+	Network::RegisterChannelFn registerChannel;
 
 	/// Removes a channel and closes its connections.
 	///
-	/// When called outside a network callback, this waits for calls to the channel's callbacks to finish.
-	/// Do not hold a lock that a callback needs. From inside a network callback, removal does not wait.
-	/// D2RLoader attempts to notify remote peers. Success does not confirm that they received the notice.
+	/// Outside a network callback, the call waits for running calls to the channel's callbacks to finish, so do not
+	/// hold a lock that a callback needs. Inside a network callback, the removal does not wait. D2RLoader tries to
+	/// notify remote peers, and Success does not confirm that they received the notice.
 	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The notice uses the
-	/// packet functions of the game. They have no lock, and the game may end the process when a different thread
-	/// calls them.
+	/// D2RLoader does not check the calling thread. The notice uses the packet functions of the game, which have
+	/// no lock. The game may end the process when another thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel to remove.
 	/// @retval Success D2RLoader removed the channel.
@@ -1470,14 +1469,12 @@ struct NetworkService {
 	/// @thread ui-or-game
 	/// @when any
 	/// @since 0.2.0
-	Network::UnregisterChannelFn       unregisterChannel;
+	Network::UnregisterChannelFn unregisterChannel;
 
 	/// Reads the channel state, the local client's connection state, and the reason for a rejection.
 	///
-	/// This call can refresh the session and run a connection state callback before it returns.
-	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The call reads the
-	/// game session without a lock, and the callback runs on the calling thread.
+	/// The call can refresh the session and run a connection state callback on the calling thread before it
+	/// returns. D2RLoader does not check the calling thread, and the call reads the game session without a lock.
 	/// @param context The plugin context.
 	/// @param handle The channel to read.
 	/// @param info Receives the channel information. Set structSize to the buffer size in bytes,
@@ -1493,16 +1490,16 @@ struct NetworkService {
 	/// @thread ui-or-game
 	/// @when any
 	/// @since 0.2.0
-	Network::GetChannelInfoFn          getChannelInfo;
+	Network::GetChannelInfoFn getChannelInfo;
 
 	/// Connects a channel to the host of the current game.
 	///
-	/// Local games and TCP/IP hosts connect within the same process. A TCP/IP client starts a handshake.
-	/// Read the result with getChannelInfo or the connection state callback. Retry after a timeout or HostUnavailable.
-	/// A compatibility token mismatch is reported as a Rejected connection with the reason Incompatible.
+	/// Local games and TCP/IP hosts connect within the same process. A TCP/IP client starts a handshake. Read the
+	/// result with getChannelInfo or the connection state callback, and retry after a timeout or HostUnavailable.
+	/// A different compatibility token gives a Rejected connection with the reason Incompatible.
 	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
-	/// of the game have no lock, and the game may end the process when a different thread calls them.
+	/// D2RLoader does not check the calling thread. The packet functions of the game have no lock, and the game
+	/// may end the process when another thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel to connect.
 	/// @retval Success The channel is connected, or D2RLoader accepted a TCP/IP connection request for sending.
@@ -1519,15 +1516,15 @@ struct NetworkService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Network::ConnectToHostFn           connectToHost;
+	Network::ConnectToHostFn connectToHost;
 
 	/// Sends one plugin message to the host on a connected channel.
 	///
-	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
-	/// In the same process, the host message callback can run before the call returns.
+	/// D2RLoader copies the payload before the call returns. A remote message uses one packet. In the same process,
+	/// the host message callback can run before the call returns.
 	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
-	/// of the game have no lock, and the game may end the process when a different thread calls them.
+	/// D2RLoader does not check the calling thread. The packet functions of the game have no lock, and the game
+	/// may end the process when another thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The connected channel.
 	/// @param messageId The plugin-defined message ID.
@@ -1548,16 +1545,16 @@ struct NetworkService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Network::SendToHostFn              sendToHost;
+	Network::SendToHostFn sendToHost;
 
 	/// Sends one plugin message from the host to a connected peer.
 	///
-	/// D2RLoader copies the payload before the call returns. A remote message uses one packet.
-	/// The local client's callback can run before the call returns. D2RLoader defers a reply to the remote sender
-	/// from that sender's host message callback on the same channel until after callback dispatch.
+	/// D2RLoader copies the payload before the call returns. A remote message uses one packet. The local client's
+	/// callback can run before the call returns. A reply to a remote sender from its host message callback on the
+	/// same channel waits until the callback dispatch ends.
 	///
-	/// Call on the UI thread or the game thread. D2RLoader does not check the calling thread. The packet functions
-	/// of the game have no lock, and the game may end the process when a different thread calls them.
+	/// D2RLoader does not check the calling thread. The packet functions of the game have no lock, and the game
+	/// may end the process when another thread calls them.
 	/// @param context The plugin context.
 	/// @param handle The channel that owns the peer connection.
 	/// @param peer The connected peer. Use the peer handle from the host message callback to reply.
@@ -1581,7 +1578,7 @@ struct NetworkService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.2.0
-	Network::SendToClientFn            sendToClient;
+	Network::SendToClientFn sendToClient;
 
 	/// Finds the host's player unit for a connected peer and returns a player handle for your plugin.
 	///
@@ -1604,17 +1601,14 @@ struct NetworkService {
 	/// @thread game
 	/// @when active
 	/// @since 0.2.0
-	Network::GetPeerPlayerFn           getPeerPlayer;
+	Network::GetPeerPlayerFn getPeerPlayer;
 
 	/// Registers a read-only observer for selected client commands on the host.
 	///
 	/// D2RLoader calls observers on the host game thread in registration order after it handles, drops, or ignores
-	/// the command. If a wrapper ran, the event reports owner Plugin and the final result of the chain.
-	/// A local game also has a host. A remote client gets no events.
-	/// The event and its bytes are valid only during the callback.
-	/// Return quickly. D2RLoader removes the observer when the plugin unloads.
-	/// Older V1 tables may omit this member.
-	/// Use HasNetworkServiceField with NetworkServiceObserveClientCommandsFieldEnd.
+	/// the command. If a wrapper ran, the event reports owner Plugin and the final result of the chain. A local
+	/// game also has a host, but a remote client gets no events. The event and its bytes are valid only during the
+	/// callback. Return quickly. D2RLoader removes the observer when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param registration The opcode mask and callback. Set structSize to ClientCommandObserverRegistrationSize
 	/// and flags to 0.
@@ -1630,13 +1624,11 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::ObserveClientCommandsFn   observeClientCommands;
+	Network::ObserveClientCommandsFn observeClientCommands;
 
 	/// Removes a client command observer and waits for its callback to finish if it runs on another thread.
 	///
 	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
-	/// Older V1 tables may omit this member.
-	/// Use HasNetworkServiceField with NetworkServiceUnobserveClientCommandsFieldEnd.
 	/// @param context The plugin context.
 	/// @param handle The observer to remove.
 	/// @retval Success D2RLoader removed the observer. It will not call it again.
@@ -1655,13 +1647,13 @@ struct NetworkService {
 	/// Adds a wrapper to one client command on the host. The wrapper can run the next layer or stop the command.
 	///
 	/// The host game thread runs wrappers in plugin load order, then calls the handler if the chain reaches it.
-	/// A local game also has a host. A remote client gets no calls. The request and its bytes are read-only and valid
-	/// only during the callback. Call callNext at most once and only on that thread.
-	/// Return PassThrough to keep the result of callNext.
-	/// The host can retry a command, so the wrapper can see it again. Return quickly, without waiting.
-	/// A wrapper registered during load starts after the plugin loads. D2RLoader removes it when the plugin unloads.
-	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
-	/// Older V1 tables may omit this member. Check NetworkServiceWrapClientCommandFieldEnd with HasNetworkServiceField.
+	/// A local game also has a host, but a remote client gets no calls. The request and its bytes are read-only and
+	/// valid only during the callback. Call callNext at most once and only on that thread. Return PassThrough to
+	/// keep the result of callNext. The host can retry a command, so the wrapper can see it again.
+	///
+	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
+	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
+	/// added or removed.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to ClientCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
@@ -1677,13 +1669,12 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::WrapClientCommandFn       wrapClientCommand;
+	Network::WrapClientCommandFn wrapClientCommand;
 
 	/// Removes a client command wrapper and waits for its callback to finish if it runs on another thread.
 	///
 	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
-	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapClientCommandFieldEnd.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
@@ -1697,17 +1688,14 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::UnwrapClientCommandFn     unwrapClientCommand;
+	Network::UnwrapClientCommandFn unwrapClientCommand;
 
 	/// Registers a read-only observer for selected server commands on the game client.
 	///
 	/// The client's game thread calls observers in registration order after command handling and statistics.
-	/// The event can also report a dropped or ignored command. An empty native handler can have owner D2RLoader.
-	/// A dedicated host gets no events. A local game has a client.
-	/// The event and its bytes are valid only during the callback.
-	/// Return quickly. D2RLoader removes the observer when the plugin unloads.
-	/// Older V1 tables may omit this member.
-	/// Use HasNetworkServiceField with NetworkServiceObserveServerCommandsFieldEnd.
+	/// The event can also report a dropped or ignored command, and an empty native handler can have owner D2RLoader.
+	/// A local game has a client, but a dedicated host gets no events. The event and its bytes are valid only during
+	/// the callback. Return quickly. D2RLoader removes the observer when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param registration The opcode mask and callback. Set structSize to ServerCommandObserverRegistrationSize
 	/// and flags to 0.
@@ -1723,13 +1711,11 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::ObserveServerCommandsFn   observeServerCommands;
+	Network::ObserveServerCommandsFn observeServerCommands;
 
 	/// Removes a server command observer and waits for its callback to finish if it runs on another thread.
 	///
 	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
-	/// Older V1 tables may omit this member.
-	/// Use HasNetworkServiceField with NetworkServiceUnobserveServerCommandsFieldEnd.
 	/// @param context The plugin context.
 	/// @param handle The observer to remove.
 	/// @retval Success D2RLoader removed the observer. It will not call it again.
@@ -1747,15 +1733,14 @@ struct NetworkService {
 
 	/// Adds a wrapper to one server command on the game client. The wrapper can run the next layer or stop the handler.
 	///
-	/// The client's game thread runs wrappers in plugin load order. A dedicated host gets no calls.
-	/// A local game has a client. Stopping a handler can make the client and host disagree.
-	/// It does not stop an update that the client already queued for a unit.
-	/// The request and its bytes are read-only and valid only during the callback.
-	/// Call callNext at most once and only on that thread.
-	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads.
-	/// D2RLoader removes it when the plugin unloads.
-	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
-	/// Older V1 tables may omit this member. Check NetworkServiceWrapServerCommandFieldEnd with HasNetworkServiceField.
+	/// Stopping a handler can make the client and host disagree, and it does not stop an update that the client
+	/// already queued for a unit. The client's game thread runs wrappers in plugin load order. A local game has a
+	/// client, but a dedicated host gets no calls. The request and its bytes are read-only and valid only during
+	/// the callback. Call callNext at most once and only on that thread.
+	///
+	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
+	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
+	/// added or removed.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to ServerCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
@@ -1771,13 +1756,12 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::WrapServerCommandFn       wrapServerCommand;
+	Network::WrapServerCommandFn wrapServerCommand;
 
 	/// Removes a server command wrapper and waits for its callback to finish if it runs on another thread.
 	///
 	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
-	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapServerCommandFieldEnd.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
@@ -1791,26 +1775,26 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Network::UnwrapServerCommandFn     unwrapServerCommand;
+	Network::UnwrapServerCommandFn unwrapServerCommand;
 
-	/// Adds a wrapper to one client command on the client that sends it. The wrapper can run the next layer or stop the command.
+	/// Adds a wrapper to one client command on the client that sends it. The wrapper can send or stop the command.
 	///
-	/// The thread that sends the command (the client's game thread) runs wrappers in plugin load order,
-	/// before the command leaves the client. A dedicated host gets no calls. A local game has a client.
-	/// A stopped command is not sent. The game does not know this: state that it set for the command stays.
-	/// A wrapper sees only a command that is really sent, and never D2RLoader's private messages.
-	/// The request and its bytes are read-only and valid only during the callback.
-	/// Call callNext at most once and only on that thread.
-	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads.
-	/// D2RLoader removes it when the plugin unloads.
-	/// D2RLoader logs the chain for the opcode when a wrapper is added or removed.
-	/// Older V1 tables may omit this member. Check NetworkServiceWrapOutgoingClientCommandFieldEnd with HasNetworkServiceField.
+	/// A stopped command is not sent, but the game does not know this, and the state that it set for the command
+	/// stays. The sending thread (the client's game thread) runs wrappers in plugin load order before the command
+	/// leaves the client. A local game has a client, but a dedicated host gets no calls. A wrapper sees only a
+	/// command that is really sent, and never D2RLoader's private messages. The request and its bytes are
+	/// read-only and valid only during the callback. Call callNext at most once and only on that thread.
+	///
+	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
+	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
+	/// added or removed.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to OutgoingClientCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
 	/// @retval Success handle has the new wrapper handle.
 	/// @retval AlreadyRegistered This plugin already wraps this opcode. Remove that wrapper first.
-	/// @retval LimitReached This opcode already has 8 wrappers, or all plugins together have 64 outgoing client command wrappers.
+	/// @retval LimitReached This opcode already has 8 wrappers, or all plugins together have 64 outgoing client
+	/// command wrappers.
 	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, or the opcode has no handler
 	/// on the host.
 	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
@@ -1820,13 +1804,12 @@ struct NetworkService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	Network::WrapOutgoingClientCommandFn   wrapOutgoingClientCommand;
+	Network::WrapOutgoingClientCommandFn wrapOutgoingClientCommand;
 
 	/// Removes an outgoing client command wrapper and waits for its callback to finish if it runs on another thread.
 	///
 	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
-	/// Older V1 tables may omit this member. Use HasNetworkServiceField with NetworkServiceUnwrapOutgoingClientCommandFieldEnd.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
@@ -1843,29 +1826,28 @@ struct NetworkService {
 	Network::UnwrapOutgoingClientCommandFn unwrapOutgoingClientCommand;
 };
 
-inline constexpr uint32_t NetworkServiceSize                            = static_cast<uint32_t>(sizeof(NetworkService));
+inline constexpr uint32_t NetworkServiceSize                              = static_cast<uint32_t>(sizeof(NetworkService));
 // The end of the first V1 table. This value does not grow when a field is added.
 // Check the FieldEnd value of a newer field before you use that field.
-inline constexpr uint32_t NetworkServiceRequiredSize                    = static_cast<uint32_t>(offsetof(NetworkService, getPeerPlayer) + sizeof(Network::GetPeerPlayerFn));
-inline constexpr uint32_t NetworkServiceRegisterChannelFieldEnd         = static_cast<uint32_t>(offsetof(NetworkService, registerChannel) + sizeof(Network::RegisterChannelFn));
-inline constexpr uint32_t NetworkServiceUnregisterChannelFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, unregisterChannel) + sizeof(Network::UnregisterChannelFn));
-inline constexpr uint32_t NetworkServiceGetChannelInfoFieldEnd          = static_cast<uint32_t>(offsetof(NetworkService, getChannelInfo) + sizeof(Network::GetChannelInfoFn));
-inline constexpr uint32_t NetworkServiceConnectToHostFieldEnd           = static_cast<uint32_t>(offsetof(NetworkService, connectToHost) + sizeof(Network::ConnectToHostFn));
-inline constexpr uint32_t NetworkServiceSendToHostFieldEnd              = static_cast<uint32_t>(offsetof(NetworkService, sendToHost) + sizeof(Network::SendToHostFn));
-inline constexpr uint32_t NetworkServiceSendToClientFieldEnd            = static_cast<uint32_t>(offsetof(NetworkService, sendToClient) + sizeof(Network::SendToClientFn));
-inline constexpr uint32_t NetworkServiceGetPeerPlayerFieldEnd           = static_cast<uint32_t>(offsetof(NetworkService, getPeerPlayer) + sizeof(Network::GetPeerPlayerFn));
-inline constexpr uint32_t NetworkServiceObserveClientCommandsFieldEnd   = static_cast<uint32_t>(offsetof(NetworkService, observeClientCommands) + sizeof(Network::ObserveClientCommandsFn));
-inline constexpr uint32_t NetworkServiceUnobserveClientCommandsFieldEnd = static_cast<uint32_t>(offsetof(NetworkService, unobserveClientCommands) + sizeof(Network::UnobserveClientCommandsFn));
-inline constexpr uint32_t NetworkServiceWrapClientCommandFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, wrapClientCommand) + sizeof(Network::WrapClientCommandFn));
-inline constexpr uint32_t NetworkServiceUnwrapClientCommandFieldEnd     = static_cast<uint32_t>(offsetof(NetworkService, unwrapClientCommand) + sizeof(Network::UnwrapClientCommandFn));
-inline constexpr uint32_t NetworkServiceObserveServerCommandsFieldEnd   = static_cast<uint32_t>(offsetof(NetworkService, observeServerCommands) + sizeof(Network::ObserveServerCommandsFn));
-inline constexpr uint32_t NetworkServiceUnobserveServerCommandsFieldEnd = static_cast<uint32_t>(offsetof(NetworkService, unobserveServerCommands) + sizeof(Network::UnobserveServerCommandsFn));
-inline constexpr uint32_t NetworkServiceWrapServerCommandFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, wrapServerCommand) + sizeof(Network::WrapServerCommandFn));
-inline constexpr uint32_t NetworkServiceUnwrapServerCommandFieldEnd     = static_cast<uint32_t>(offsetof(NetworkService, unwrapServerCommand) + sizeof(Network::UnwrapServerCommandFn));
-inline constexpr uint32_t NetworkServiceWrapOutgoingClientCommandFieldEnd =
-	static_cast<uint32_t>(offsetof(NetworkService, wrapOutgoingClientCommand) + sizeof(Network::WrapOutgoingClientCommandFn));
-inline constexpr uint32_t NetworkServiceUnwrapOutgoingClientCommandFieldEnd =
-	static_cast<uint32_t>(offsetof(NetworkService, unwrapOutgoingClientCommand) + sizeof(Network::UnwrapOutgoingClientCommandFn));
+inline constexpr uint32_t NetworkServiceRequiredSize                      = static_cast<uint32_t>(offsetof(NetworkService, getPeerPlayer) + sizeof(Network::GetPeerPlayerFn));
+inline constexpr uint32_t NetworkServiceRegisterChannelFieldEnd           = static_cast<uint32_t>(offsetof(NetworkService, registerChannel) + sizeof(Network::RegisterChannelFn));
+inline constexpr uint32_t NetworkServiceUnregisterChannelFieldEnd         = static_cast<uint32_t>(offsetof(NetworkService, unregisterChannel) + sizeof(Network::UnregisterChannelFn));
+inline constexpr uint32_t NetworkServiceGetChannelInfoFieldEnd            = static_cast<uint32_t>(offsetof(NetworkService, getChannelInfo) + sizeof(Network::GetChannelInfoFn));
+inline constexpr uint32_t NetworkServiceConnectToHostFieldEnd             = static_cast<uint32_t>(offsetof(NetworkService, connectToHost) + sizeof(Network::ConnectToHostFn));
+inline constexpr uint32_t NetworkServiceSendToHostFieldEnd                = static_cast<uint32_t>(offsetof(NetworkService, sendToHost) + sizeof(Network::SendToHostFn));
+inline constexpr uint32_t NetworkServiceSendToClientFieldEnd              = static_cast<uint32_t>(offsetof(NetworkService, sendToClient) + sizeof(Network::SendToClientFn));
+inline constexpr uint32_t NetworkServiceGetPeerPlayerFieldEnd             = static_cast<uint32_t>(offsetof(NetworkService, getPeerPlayer) + sizeof(Network::GetPeerPlayerFn));
+inline constexpr uint32_t NetworkServiceObserveClientCommandsFieldEnd     = static_cast<uint32_t>(offsetof(NetworkService, observeClientCommands) + sizeof(Network::ObserveClientCommandsFn));
+inline constexpr uint32_t NetworkServiceUnobserveClientCommandsFieldEnd   = static_cast<uint32_t>(offsetof(NetworkService, unobserveClientCommands) + sizeof(Network::UnobserveClientCommandsFn));
+inline constexpr uint32_t NetworkServiceWrapClientCommandFieldEnd         = static_cast<uint32_t>(offsetof(NetworkService, wrapClientCommand) + sizeof(Network::WrapClientCommandFn));
+inline constexpr uint32_t NetworkServiceUnwrapClientCommandFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, unwrapClientCommand) + sizeof(Network::UnwrapClientCommandFn));
+inline constexpr uint32_t NetworkServiceObserveServerCommandsFieldEnd     = static_cast<uint32_t>(offsetof(NetworkService, observeServerCommands) + sizeof(Network::ObserveServerCommandsFn));
+inline constexpr uint32_t NetworkServiceUnobserveServerCommandsFieldEnd   = static_cast<uint32_t>(offsetof(NetworkService, unobserveServerCommands) + sizeof(Network::UnobserveServerCommandsFn));
+inline constexpr uint32_t NetworkServiceWrapServerCommandFieldEnd         = static_cast<uint32_t>(offsetof(NetworkService, wrapServerCommand) + sizeof(Network::WrapServerCommandFn));
+inline constexpr uint32_t NetworkServiceUnwrapServerCommandFieldEnd       = static_cast<uint32_t>(offsetof(NetworkService, unwrapServerCommand) + sizeof(Network::UnwrapServerCommandFn));
+inline constexpr uint32_t NetworkServiceWrapOutgoingClientCommandFieldEnd = static_cast<uint32_t>(offsetof(NetworkService, wrapOutgoingClientCommand) + sizeof(Network::WrapOutgoingClientCommandFn));
+inline constexpr uint32_t NetworkServiceUnwrapOutgoingClientCommandFieldEnd
+    = static_cast<uint32_t>(offsetof(NetworkService, unwrapOutgoingClientCommand) + sizeof(Network::UnwrapOutgoingClientCommandFn));
 
 inline auto HasNetworkServiceField(const NetworkService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == NetworkService::AbiVersion && service->serviceSize >= fieldEndOffset;

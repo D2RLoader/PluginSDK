@@ -161,22 +161,22 @@ struct ResourceService {
 	static constexpr ServiceId Id         = ServiceId::Resource;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                         serviceSize;
-	uint32_t                         serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers a file from memory at a virtual path. D2RLoader copies the path and bytes before the call returns.
 	///
-	/// Use a null-terminated path of at most 512 printable ASCII characters. Start with data/ and use forward
-	/// slashes. Include d2rloader/ followed by the plugin ID and the file path, or use the plugin's panel layout
-	/// namespace under data/global/ui/layouts/. Do not use empty path segments, . or .. segments, or the
-	/// characters colon, asterisk, question mark, double quote, less than, greater than, or vertical bar.
+	/// The path is null-terminated, has at most 512 printable ASCII characters, starts with data/, and uses forward
+	/// slashes. Put it under d2rloader/ followed by the plugin ID, or under the plugin's panel layout namespace in
+	/// data/global/ui/layouts/. Do not use empty, . or .. segments, or the characters colon, asterisk, question
+	/// mark, double quote, less than, greater than, or vertical bar.
 	///
 	/// A resource registered during plugin load starts as Staged. It becomes Active when D2RLoader commits
 	/// the plugin's resources. A new resource is immediately Active if the plugin already has an active
 	/// resource record. If the plugin finishes loading without a resource record, later registrations stay Staged.
 	///
-	/// An active registration takes the place of the same file in the plugin's companion MPQ. The active mod
-	/// can still override the file. D2RLoader removes remaining registrations when the plugin unloads.
+	/// An active registration takes the place of the same file in the plugin's companion MPQ, and the active mod
+	/// can still override it. D2RLoader removes the remaining registrations when the plugin unloads.
 	/// @param context The plugin context. It cannot be null.
 	/// @param registration The file description. It cannot be null. Set structSize to ResourceRegistrationSize
 	/// and flags to zero. byteCount is in bytes. bytes can be null only if byteCount is zero.
@@ -196,12 +196,12 @@ struct ResourceService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Resources::RegisterResourceFn    registerResource;
+	Resources::RegisterResourceFn registerResource;
 
 	/// Removes a resource that the calling plugin registered. The handle is no longer valid after removal.
 	///
-	/// The call also accepts a plugin in the Faulted or Closing phase. Removing an active string file attempts
-	/// to refresh the string tables. Success confirms removal even if that refresh fails.
+	/// A plugin in the Faulted or Closing phase can also call it. The removal of an active string file also
+	/// refreshes the string tables. Success confirms the removal even if that refresh fails.
 	/// @param context The plugin context. It cannot be null.
 	/// @param handle The handle of the registration to remove. It must belong to this plugin load.
 	/// @retval Success D2RLoader removed the registration.
@@ -215,12 +215,12 @@ struct ResourceService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Resources::UnregisterResourceFn  unregisterResource;
+	Resources::UnregisterResourceFn unregisterResource;
 
 	/// Reads the state and metadata of a registration owned by the calling plugin.
 	///
-	/// The call also accepts a plugin in the Faulted or Closing phase. It writes at most the input structSize
-	/// bytes and sets the output structSize to RegistrationInfoSize on success.
+	/// A plugin in the Faulted or Closing phase can also call it. The call writes at most the input structSize
+	/// bytes. On success, it sets structSize to RegistrationInfoSize.
 	/// @param context The plugin context. It cannot be null.
 	/// @param handle The handle of the registration to inspect. It must belong to this plugin load.
 	/// @param info Receives the metadata, including the size of the resource in bytes. It cannot be null.

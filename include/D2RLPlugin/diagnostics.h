@@ -117,7 +117,6 @@ struct HookStatus {
 	char              ownerPluginId[64];
 };
 
-
 /// Describes one entry that D2RLoader writes when it lists changed ranges or tracked modifications.
 ///
 /// In a comparison, a tracked entry covers the changed bytes that overlap one recorded patch or hook. An untracked
@@ -151,10 +150,10 @@ inline constexpr uint32_t HookStatusRequiredSize        = HookStatusSize;
 inline constexpr uint32_t ModificationRangeSize         = static_cast<uint32_t>(sizeof(ModificationRange));
 inline constexpr uint32_t ModificationRangeRequiredSize = ModificationRangeSize;
 
-using QueryHookStatusFn             = Result(__cdecl*)(const PluginContext* context, const HookQuery* query, HookStatus* status) noexcept;
+using QueryHookStatusFn               = Result(__cdecl*)(const PluginContext* context, const HookQuery* query, HookStatus* status) noexcept;
 // Call once with ranges set to null and capacity set to zero. count receives the
 // required number of entries. BufferTooSmall means the query found entries.
-using EnumerateModificationRangesFn = Result(__cdecl*)(const PluginContext* context, const HookQuery* query, ModificationRange* ranges, uint32_t capacity, uint32_t* count) noexcept;
+using EnumerateModificationRangesFn   = Result(__cdecl*)(const PluginContext* context, const HookQuery* query, ModificationRange* ranges, uint32_t capacity, uint32_t* count) noexcept;
 // Lists every patch and inline hook that plugins made through D2RLoader, sorted
 // by RVA and then by the order of registration. Each entry is Tracked, with
 // kind BytePatch or InlineHook, its callThrough state, and its owner. The count
@@ -179,8 +178,8 @@ struct DiagnosticsService {
 	static constexpr ServiceId Id         = ServiceId::Diagnostics;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                   serviceSize;
-	uint32_t                                   serviceVersion;
+	uint32_t                                     serviceSize;
+	uint32_t                                     serviceVersion;
 	/// Compares live bytes at a game RVA with the expected bytes and reports the status of the whole range.
 	///
 	/// If the bytes match, the range is Unchanged. If they differ and a plugin patch or hook overlaps any part
@@ -203,7 +202,7 @@ struct DiagnosticsService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	Diagnostics::QueryHookStatusFn             queryHookStatus;
+	Diagnostics::QueryHookStatusFn               queryHookStatus;
 	/// Lists the exact byte ranges that differ from the expected bytes at a game RVA.
 	///
 	/// Each tracked entry covers the changed bytes that overlap one known plugin patch or hook. Entries can overlap.
