@@ -22,28 +22,147 @@ struct ExportInfo {
 	Stability   stability;
 };
 
+/// Returns the ID of the level that a unit is in. It reads the level through the current room of the unit.
+///
+/// Objects, items, and tiles use their static path. All other units use their dynamic path.
+/// Call it on the thread that owns the unit: the game thread for a unit of the host game, the UI thread for a client unit.
+/// D2RLoader does not check the calling thread.
+/// @param unit The game unit (D2R Unit), or null.
+/// @return The level ID, or 0 when unit is null or the unit has no room or no level.
+/// @thread owner
+/// @since 0.2.0
 using GetLevelIdFromUnitFn                                                   = int32_t(__fastcall*)(const void* unit) noexcept;
+/// Returns the ID of the level of an active room, for example the room context of a unit.
+///
+/// Call it on the thread that owns the room: the game thread for a room of the host game, the UI thread for a client room.
+/// D2RLoader does not check the calling thread.
+/// @param roomContext The active room (D2R ActiveRoom), or null.
+/// @return The level ID, or 0 when roomContext is null or the room has no logical room or no level.
+/// @thread owner
+/// @since 0.2.0
 using GetLevelIdFromRoomContextFn                                            = int32_t(__fastcall*)(const void* roomContext) noexcept;
 inline constexpr int32_t ItemHandednessOneHanded                             = 1;
 inline constexpr int32_t ItemHandednessTwoHanded                             = 2;
 inline constexpr int32_t ItemHandednessOneOrTwoHand                          = 3;
 inline constexpr uint8_t ItemHandednessUseCharStatsPolicy                    = 0;
 inline constexpr uint8_t ItemHandednessForceOneHandedPolicy                  = 1;
+/// Tells if a unit uses an item with one hand, two hands, or one or two hands. The class of a player can change the result.
+///
+/// A Barbarian uses an item with the 1or2handed flag with one or two hands.
+/// A Warlock uses a two-handed melee weapon with one hand when policy is ItemHandednessForceOneHandedPolicy,
+/// or when policy is ItemHandednessUseCharStatsPolicy and the CharStats row of the Warlock sets
+/// TwoHandedDamageAsOneHanded. When D2RLoader cannot read that CharStats row, the result is TwoHanded
+/// for ItemHandednessUseCharStatsPolicy and OneHanded for ItemHandednessForceOneHandedPolicy.
+/// For all other units the 2handed flag of the item decides.
+/// Call it on the thread that owns the unit and the item: the game thread for units of the host game,
+/// the UI thread for client units. D2RLoader does not check the calling thread.
+/// @param unit The unit that uses the item (D2R Unit), or null for no class rules.
+/// @param item The item unit (D2R Unit).
+/// @param policy ItemHandednessUseCharStatsPolicy or ItemHandednessForceOneHandedPolicy.
+/// @return ItemHandednessOneHanded, ItemHandednessTwoHanded, or ItemHandednessOneOrTwoHand.
+/// ItemHandednessOneHanded also when item is null, is not an item, or has no Misc row.
+/// @thread owner
+/// @since 0.2.0
 using GetItemHandednessForUnitFn                                             = int32_t(__fastcall*)(void* unit, void* item, uint8_t policy) noexcept;
 inline constexpr uint32_t CanEquipItemPairEnforceCharStatsOffHandRestriction = 0x01;
+/// Tells if a unit can hold two items in its two hands at the same time, with the item-pair rules of D2R 3.2.
+///
+/// The checks run in this order:
+/// 1. true when one item is null, or when one item shoots the other, for example a bow and arrows.
+/// 2. false when one item is a quiver type, or when the unit uses one of the items with two hands.
+/// 3. With CanEquipItemPairEnforceCharStatsOffHandRestriction: false when the Warlock off-hand rule of CharStats
+/// refuses the pair.
+/// 4. One weapon and one other item give true. Two items that are not weapons give false.
+/// Two weapons outside a hand location give true.
+/// 5. Two weapons in a hand location need a Barbarian, an Assassin with two items of item type 68,
+/// or a monster whose MonStats arm item types match the items. Each other unit, and a null unit, gives false.
+/// Call it on the thread that owns the unit and the items: the game thread for units of the host game,
+/// the UI thread for client units. D2RLoader does not check the calling thread.
+/// @param unit The unit that holds the items (D2R Unit), or null.
+/// @param firstItem The first item unit (D2R Unit), or null.
+/// @param secondItem The second item unit (D2R Unit), or null.
+/// @param bodyLocation The body location of firstItem. 4 and 11 are the right hand, 5 and 12 the left hand.
+/// @param flags 0, or CanEquipItemPairEnforceCharStatsOffHandRestriction to also apply the CharStats off-hand rule
+/// of the Warlock.
+/// @return true when the unit can hold both items, false when it cannot.
+/// @thread owner
+/// @since 0.2.0
 using CanEquipItemPairFn                                                     = bool(__fastcall*)(void* unit, void* firstItem, void* secondItem, int32_t bodyLocation, uint32_t flags) noexcept;
+/// Returns a new cast-group ID of a game. The game uses this ID to track damage and the next-hit delay of one cast.
+///
+/// The counter of the game goes from 0x7FFFFFFE back to 1. The function changes the counter of the game,
+/// so call it on the game thread. D2RLoader does not check the calling thread.
+/// @param game The game of the host (D2R Game), or null.
+/// @return The new cast-group ID, or 0xFFFFFFFF when game is null.
+/// @thread game
+/// @since 0.2.0
 using GenerateUnitCastIdFn                                                   = uint32_t(__fastcall*)(void* game) noexcept;
+/// Sets the cast-group ID of a unit, for example a missile. Get a new ID from GenerateUnitCastId.
+///
+/// The function does nothing when unit is null.
+/// Call it on the thread that owns the unit: the game thread for a unit of the host game,
+/// the UI thread for a client unit. D2RLoader does not check the calling thread.
+/// @param unit The unit (D2R Unit), or null.
+/// @param castId The cast-group ID.
+/// @thread owner
+/// @since 0.2.0
 using SetUnitCastIdFn                                                        = void(__fastcall*)(void* unit, uint32_t castId) noexcept;
 inline constexpr uint8_t GameVersionClassic                                  = 1;
 inline constexpr uint8_t GameVersionLod                                      = 2;
 inline constexpr uint8_t GameVersionRotw                                     = 3;
+/// Reads the constants value of one MonUMod row from the loaded data tables.
+///
+/// The function reads the data tables, so call it on the thread that loaded them while they are loaded.
+/// D2RLoader does not check the calling thread. outValue does not change when the function returns false.
+/// @param gameVersion The table bank: GameVersionClassic, GameVersionLod, or GameVersionRotw.
+/// @param rowId The zero-based MonUMod row.
+/// @param outValue Receives the constants value as a signed number.
+/// @return true when outValue has the value. false when outValue is null, gameVersion is not valid,
+/// the tables are not loaded, or rowId is outside the table.
+/// @thread owner
+/// @since 0.2.0
 using TryGetMonumodConstantFn                                                = bool(__fastcall*)(uint8_t gameVersion, uint32_t rowId, int32_t* outValue) noexcept;
+/// Rolls the chance of a unit to cast Amplify Damage. On success, it curses the targets in a radius around the unit.
+///
+/// The chance is the constants value of MonUMod row 34. With the 3.2 curse rule of the setting
+/// d2rcore.game_rules.bind_demon_curse_selection, a monster with the alternate curse flag uses row 35.
+/// Some monster flags (mask 0x0410) stop the cast. The roll advances the seed of the unit.
+/// The skill level is the unit level divided by 5, plus 1. The radius comes from the Skills row of skill 66 and is
+/// between 1 and 40. The function does nothing when game or unit is null.
+/// It changes the host game, so call it on the game thread. D2RLoader does not check the calling thread.
+/// @param game The game of the host (D2R Game), or null.
+/// @param unit The unit that casts the curse (D2R Unit), usually a monster, or null.
+/// @thread game
+/// @since 0.2.0
 using CastAmplifyDamageFn                                                    = void(__fastcall*)(void* game, void* unit) noexcept;
-// Returns the zero-based act of a Levels row, or 0 for an invalid level or act. Reads the data tables,
-// so call it on the game thread while the tables are loaded, for example from a game callback.
+/// Returns the zero-based act of a level from the Act column of its Levels row.
+///
+/// The game function that this export replaces uses the start levels of the acts instead.
+/// The function reads the data tables, so call it on the thread that loaded them while they are loaded,
+/// for example in a game callback. D2RLoader does not check the calling thread.
+/// @param gameVersion The table bank: GameVersionClassic, GameVersionLod, or GameVersionRotw.
+/// @param levelId The level ID, from 1 to 65,535.
+/// @return The act, from 0 to 4. 0 also when levelId is outside the range, the Levels row does not exist,
+/// or the act of the row is 5 or more.
+/// @thread owner
+/// @since 0.5.0
 using GetActFromLevelIdFn                                                    = uint8_t(__fastcall*)(uint8_t gameVersion, int32_t levelId) noexcept;
-// `level` is the D2R DRLG level. Call it only on the thread that generates this outdoor level, while the
-// outdoor grids exist. A null level or layout stops the process. Returns 1 when it placed the preset.
+/// Places a preset in an outdoor level that the game generates now. It tries the inner cells of the level in a random order.
+///
+/// The order comes from the seed of the level, and the function advances that seed. At the first cell that the placement
+/// test of the game accepts, the function builds the preset and stops.
+/// Call it only on the thread that generates this level, while the outdoor grids exist.
+/// D2RLoader does not check the calling thread. The process stops when level or its outdoor layout is null,
+/// when the outdoor width or height is less than 2 or too large, or when the cell list cannot be allocated.
+/// @param gameVersion The table bank: GameVersionClassic, GameVersionLod, or GameVersionRotw.
+/// @param level The DRLG level (D2R Level) that the game generates now.
+/// @param presetId The LvlPrest row of the preset.
+/// @param variant The variant of the preset. The game build function receives it.
+/// @param offset The offset that the placement test of the game receives without a change.
+/// @param flags The flags that the placement test of the game receives without a change.
+/// @return 1 when the function placed the preset, 0 when no cell accepted it.
+/// @thread owner
+/// @since 0.5.0
 using PlaceOutdoorPresetGroupFn = uint32_t(__fastcall*)(uint8_t gameVersion, void* level, int32_t presetId, int32_t variant, int32_t offset, int32_t flags) noexcept;
 
 // Same layout as D2R's blz::string_view. `data` need not end with NUL.
@@ -53,11 +172,30 @@ struct StringView {
 };
 
 static_assert(sizeof(StringView) == 16);
-// Returns the string number of a key such as `d2r:Key` or `mymod:Key`, or `missing`. Call it on the game
-// thread after the string tables are loaded.
+/// Returns the string number of a key such as d2r:Key or mymod:Key. Give the number to GetNamespacedStringById.
+///
+/// When the string tables are not loaded, the function returns missing and writes an error to the log.
+/// When they are loaded, a key of only digits, from 0 to 65535, is a game string number, and the function returns it.
+/// A key without a namespace uses d2r. A string of a package gets a number from a shared pool the first time.
+/// When no table has the key, the function returns missing. It also writes an error to the log, except for a d2r key.
+/// A key with a wrong format also returns missing and writes an error to the log.
+/// The tables are protected by a lock, so D2RLoader accepts a call from any thread.
+/// @param key The key. data does not need to end with a NUL byte. Null or an empty key returns missing.
+/// @param missing The number to return when the key has no string.
+/// @return The string number, or missing.
+/// @thread any
+/// @since 0.5.0
 using GetNamespacedStringIdOrDefaultFn = uint16_t(__fastcall*)(const StringView* key, uint16_t missing) noexcept;
-// Returns the text of a string number, or the game's missing-string text. Call it on the game thread after
-// the string tables are loaded. Copy the text: it is valid only until the next string table reload.
+/// Returns the text of a string number in the current language, or the missing-string text of the game.
+///
+/// Get the number of a key from GetNamespacedStringIdOrDefault.
+/// D2RLoader keeps the text of each string until the process ends, also after a reload of the string tables.
+/// The missing-string text belongs to the game. Copy the text before you keep it.
+/// The tables are protected by a lock, so D2RLoader accepts a call from any thread.
+/// @param id The string number.
+/// @return The UTF-8 text. The missing-string text when the tables are not loaded or the number has no string.
+/// @thread any
+/// @since 0.5.0
 using GetNamespacedStringByIdFn        = const char*(__fastcall*)(uint16_t id) noexcept;
 
 inline constexpr ExportInfo GetLevelIdFromUnitInfo { "GetLevelIdFromUnit", 2'000, Stability::Supported };
