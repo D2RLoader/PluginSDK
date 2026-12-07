@@ -118,7 +118,7 @@ A table page starts with a link to the types of its header, if that header is in
 
 An export is a pair in its namespace: the constant `<Name>Info` of type `ExportInfo` (the exported name, the ordinal, and for a reimplementation the `Stability`), and the function type `<Name>Fn`. The function type can be an alias of another function type, for example `InitModIntegrationFn = ModIntegrationFn`.
 
-- The list page has a short text on how a plugin gets a function by its ordinal, and one entry for each export, by ordinal, as on a table page. An export has no side mark. Its flags are `#<ordinal>`, `v<since>`, `NEW`, and the red `TARGET-SPECIFIC` for `Stability::TargetSpecific`. The page of the reimplemented functions also says that the private exports are not in the list.
+- The list page has a short text on how a plugin gets a function by its ordinal, and one entry for each export, by ordinal, as on a table page. An export has no side mark. Its flags are `#<ordinal>`, `v<since>`, `NEW`, and the red `TARGET-SPECIFIC` for `Stability::TargetSpecific`.
 - The page of an export is one level below its list, for example `sdk/api/core-exports/init-mod-integration`, with the exported name in kebab case. It has the call, the tags (ordinal, thread, first release, "Target-specific" when it applies, header), the other paragraphs, the arguments, the return value, and a link back to the list.
 
 ## Sidebar menus
@@ -126,11 +126,21 @@ An export is a pair in its namespace: the constant `<Name>Info` of type `ExportI
 Wiki.js does not open a menu item with children as a link, so the menus have no children. The main menu is on the index page:
 
 - "Developer Reference", "API Reference", and each core table.
-- The header "Services" with one link for each service.
+- The header "Services" with one link for each service. The link shows the name without "Service", for example "ChatCommand", because the sidebar is narrow. The page title keeps the full name.
 - The header "Types" with the link "Types by header".
 - The header "D2RCore.dll" with the links "D2RCore exports" and "Reimplemented functions".
 
-Each folder of a list has its own menu: the main menu, with the pages of that folder after the link of the folder. The folders are each table, `types` (a link for each header), and each export list. The page of the folder and each page below it show that menu. Each other folder, for example `sdk/api/services`, shows the main menu. `reference.css` indents the links with a side icon, an export icon, or the header icon, so that they look like children. A publish run writes the menus each time. They do not change the page counts.
+Each folder of a list has its own menu: the main menu, with the pages of that folder after the link of the folder. The folders are each table, `types` (a link for each header), and each export list. The page of the folder and each page below it show that menu. Each other folder, for example `sdk/api/services`, shows the main menu. `reference.css` shows these links as a tree: it indents the links with a side icon, an export icon, or the header icon, draws them smaller in monospace, and adds a thin guide line on their left. The link of the open folder gets a colored background. A publish run writes the menus each time. They do not change the page counts.
+
+Each table link has its own icon. `tableIcons` in `pages.ts` gives one Material Design icon name (`mdi:...`) for each table, and Wiki.js draws the icon. The build stops when a table has no icon, so a new service needs a line in `tableIcons`. An icon name must not start with the name of a side icon or an export icon, because `reference.css` selects those by the start of the name.
+
+`buildSidebarCss` in `pages.ts` makes the sidebar rules that depend on the headers, and `build.ts` adds them after `reference.css`:
+
+- the number of pages of each table and export list, on the right of its link
+- a yellow dot on the link of a table or export list that has a new page
+- an arrow before each of these links: a right arrow (U+25B8) for a closed folder, a down arrow (U+25BE) for the open folder
+
+The sidebar is 300 px wide on the reference pages, so that the names fit on one line. Wiki.js uses 255 px. The rule is in `reference.css`, so the guide pages keep 255 px. For the same width on each page, the rule must go into the theme CSS of the site.
 
 ## Types and paths
 
@@ -307,7 +317,7 @@ Write the example to `docs/examples/<table>/<function>.cpp`, with both names in 
 
 ## The look
 
-Wiki.js draws the frame of each page: the header, the search, the sidebar, and the table of contents. `reference.css` styles only the generated content (the classes that start with `d2rl-`) and the sidebar marks. The generator sends the file with each page, so a change of the file updates all pages at the next publish run.
+Wiki.js draws the frame of each page: the header, the search, the sidebar, and the table of contents. `reference.css` styles only the generated content (the classes that start with `d2rl-`) and the sidebar of the reference pages. The generator sends the file with each page, so a change of the file updates all pages at the next publish run.
 
 In an example, the generator marks comments, strings, keywords, and numbers with the `hljs-` classes of the wiki code blocks. The wiki theme gives them the same colors as in a normal wiki page.
 

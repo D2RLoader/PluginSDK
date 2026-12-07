@@ -16,10 +16,10 @@ const typeHeaders = [
 	"hooks.h", "http.h", "input.h", "inventory.h", "item.h", "item_interactions.h", "lifecycle.h", "lifecycle_events.h", "localization.h", "mutations.h", "network.h",
 	"overlay.h", "panels.h", "patching.h", "plugin_communication.h", "resources.h", "server_commands.h", "services.h", "shared_events.h", "stats.h", "threads.h", "widgets.h",
 ];
-// The lists of the functions that D2RCore.dll exports by ordinal: the namespace in D2RL, the title and the path of the list page, and a note for the list page.
+// The lists of the functions that D2RCore.dll exports by ordinal: the namespace in D2RL, and the title and the path of the list page.
 const exportLists: ExportListName[] = [
-	{ namespace: "CoreExports", title: "D2RCore exports", slug: "core-exports", note: "" },
-	{ namespace: "Reimplementations", title: "Reimplemented functions", slug: "reimplementations", note: "D2RCore.dll also has private exports for its own use. They are not part of the Plugin SDK, and this list does not show them." },
+	{ namespace: "CoreExports", title: "D2RCore exports", slug: "core-exports" },
+	{ namespace: "Reimplementations", title: "Reimplemented functions", slug: "reimplementations" },
 ];
 
 // The marks of a function, of a callback type, and of each type, with the labels of their values.
@@ -66,7 +66,7 @@ export type Table = { name: string; slug: string; header: string; core: boolean;
 // A function that D2RCore.dll exports. name is the exported name. targetSpecific: its arguments follow the current game build.
 // symbol is the name in the header without the suffix: <symbol>Info and <symbol>Fn.
 export type Export = Doc & Call & { name: string; symbol: string; slug: string; thread: string; ordinal: number; targetSpecific: boolean };
-type ExportListName = { namespace: string; title: string; slug: string; note: string };
+type ExportListName = { namespace: string; title: string; slug: string };
 // The exports of one namespace, by ordinal.
 export type ExportList = ExportListName & { header: string; exports: Export[] };
 

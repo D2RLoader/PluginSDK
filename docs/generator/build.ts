@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildMenus, buildPages } from "./pages.ts";
+import { buildMenus, buildPages, buildSidebarCss } from "./pages.ts";
 import { readReference } from "./read.ts";
 import { publish } from "./wiki.ts";
 
@@ -45,7 +45,7 @@ try {
 	const reference = readReference(root);
 	const pages = buildPages(reference, base, locale);
 	const menus = buildMenus(reference, base, locale);
-	const css = readFileSync(join(here, "reference.css"), "utf8");
+	const css = `${readFileSync(join(here, "reference.css"), "utf8")}\n${buildSidebarCss(reference, base, locale)}`;
 
 	rmSync(out, { recursive: true, force: true });
 	for (const page of pages) {

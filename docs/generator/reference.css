@@ -51,9 +51,24 @@ aside a[href*="/sdk/api/"] [data-icon^="mdi:monitor"] { background: var(--d2rl-c
 aside a[href*="/sdk/api/"] [data-icon^="mdi:server"] { background: var(--d2rl-server); }
 aside a[href*="/sdk/api/"] [data-icon^="mdi:swap-horizontal"] { background: linear-gradient(90deg, var(--d2rl-client) 50%, var(--d2rl-server) 50%); }
 
-/* The pages of a folder follow the link of the folder in its own menu. Their icons mark them, and the indent makes them look like children. */
+/* The sidebar of a reference page is wider, so that the names fit on one line. --w-drawer-width is the width variable of Wiki.js. */
+aside.w-drawer--left:has(a[href*="/sdk/api"]) { --w-drawer-width: 300px !important; width: 300px !important; }
+aside a[href*="/sdk/api"] > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal !important; }
+
+/* The pages of a folder follow the link of the folder in its own menu, as a tree: a smaller row in monospace,
+   an indent, and a thin guide line from the folder down to the last page. build.ts adds the arrow and the count of each folder. */
 aside a[href*="/sdk/api/"]:has(:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="mdi:file-document-outline"])) {
-	padding-left: 2rem !important;
+	position: relative; min-height: 1.85rem !important; padding-top: 0.2rem !important; padding-bottom: 0.2rem !important; padding-left: 2.6rem !important;
+	font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem;
+}
+aside a[href*="/sdk/api/"]:has(:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="mdi:file-document-outline"]))::before {
+	content: ""; position: absolute; left: 1.75rem; top: 0; bottom: 0; width: 1px; background: rgba(127, 127, 127, 0.35);
+}
+aside a[href*="/sdk/api/"] [data-icon="mdi:file-document-outline"] { font-size: 1rem !important; }
+
+/* The open folder: the link that the pages of the folder follow, and that is not a page itself. */
+aside a[href*="/sdk/api/"]:has(+ a :is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="mdi:file-document-outline"])):not(:has(:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="mdi:file-document-outline"]))) {
+	background: rgba(124, 77, 255, 0.22); box-shadow: inset 3px 0 0 var(--q-primary);
 }
 aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"], [data-icon="mdi:function-variant"])) > :last-child {
 	flex-direction: row; align-items: center; justify-content: space-between;

@@ -30,6 +30,8 @@ const exportIcons: [string, string] = ["mdi:function", "mdi:function-variant"];
 const typesIcon = "mdi:shape-outline";
 // The sidebar icon of a header below "Types by header". reference.css indents the links with this icon, with a side icon, and with an export icon.
 const headerIcon = "mdi:file-document-outline";
+// The icons of the pages that the menu of a folder lists after the link of the folder. A link followed by one of them is the open folder.
+const childIcons = `:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="${headerIcon}"])`;
 
 // The kinds of types in the order of their sections on the page of a header.
 const kindSections: [SdkType["kind"], string, string][] = [["struct", "Structs", "Struct"], ["enum", "Enums", "Enum"], ["callback", "Callback types", "Callback type"], ["handle", "Handles", "Handle"]];
@@ -148,8 +150,7 @@ function exportIntro(list: ExportList): string[] {
 	const name = `D2RL::${list.namespace}::${list.exports[0]?.symbol ?? "Name"}`;
 	const example = `const HMODULE core = GetModuleHandleA("D2RCore.dll");\nconst auto fn = reinterpret_cast<${name}Fn>(GetProcAddress(core, MAKEINTRESOURCEA(${name}Info.ordinal)));`;
 	const header = `D2RLPlugin/${esc(list.header)} has the ordinal of each function in the constant <code>&lt;Name&gt;Info</code> and its function type <code>&lt;Name&gt;Fn</code>. Most plugins do not need these functions: use the services when they give what the plugin needs.`;
-	const parts = [`<p>${how}</p>`, codeBlock(example), `<p>${header}</p>`];
-	return list.note ? [...parts, `<p>${esc(list.note)}</p>`] : parts;
+	return [`<p>${how}</p>`, codeBlock(example), `<p>${header}</p>`];
 }
 
 function exportListPage(site: Site, list: ExportList): Page {
@@ -339,11 +340,44 @@ type MenuFolder = { section: string; path: string; link: NavItem; pages: NavItem
 
 const navLink = (label: string, icon: string, target: string): NavItem => ({ type: "link", label, icon, target });
 
+// The sidebar icon of each table, a Material Design icon of Wiki.js. A name must not start with a side or export icon name.
+const tableIcons: Record<string, string> = {
+	PluginApi: "mdi:puzzle-outline",
+	ChatCommandService: "mdi:chat-processing-outline",
+	CombatService: "mdi:sword-cross",
+	CustomTableService: "mdi:table-plus",
+	DataTableService: "mdi:table-large",
+	DiagnosticsService: "mdi:stethoscope",
+	EncounterService: "mdi:skull-outline",
+	GameRuleService: "mdi:scale-balance",
+	HttpService: "mdi:web",
+	InputService: "mdi:keyboard-outline",
+	InventoryService: "mdi:bag-personal-outline",
+	ItemInteractionService: "mdi:gesture-tap",
+	ItemService: "mdi:diamond-stone",
+	LifecycleService: "mdi:sync",
+	LocalizationService: "mdi:translate",
+	MutationService: "mdi:wrench-outline",
+	NetworkService: "mdi:lan",
+	OverlayService: "mdi:layers-outline",
+	PanelService: "mdi:dock-window",
+	PluginCommunicationService: "mdi:connection",
+	ResourceService: "mdi:folder-zip-outline",
+	SharedEventService: "mdi:broadcast",
+	StatService: "mdi:chart-bar",
+	ThreadService: "mdi:clock-fast",
+	WidgetService: "mdi:widgets-outline",
+};
+
 function tableFolder(link: string, table: Table): MenuFolder {
 	const target = `${link}/${tablePath(table)}`;
 	const pages = table.functions.map((fn) => navLink(fn.name, sideIcons[fn.side][fn.isNew ? 1 : 0], `${target}/${fn.slug}`));
-	const icon = table.core ? "mdi:puzzle-outline" : "mdi:cube-outline";
-	return { section: table.core ? "" : "Services", path: tablePath(table), link: navLink(table.name, icon, target), pages };
+	const icon = tableIcons[table.name];
+	if (!icon) throw new Error(`${table.name} has no sidebar icon. Add one to tableIcons in pages.ts.`);
+
+	// The sidebar is narrow, and each service name ends with "Service". The page title keeps the full name.
+	const label = table.core ? table.name : table.name.replace(/Service$/, "");
+	return { section: table.core ? "" : "Services", path: tablePath(table), link: navLink(label, icon, target), pages };
 }
 
 function exportFolder(link: string, list: ExportList): MenuFolder {
@@ -376,4 +410,29 @@ export function buildMenus(reference: Reference, base: string, locale: string): 
 	const link = `/${locale}/${base}`;
 	const folders = menuFolders(reference, link);
 	return { main: menu(link, folders), folders: folders.map((folder) => ({ path: `${base}/${folder.path}`, items: menu(link, folders, folder) })) };
+}
+
+// The sidebar rules that depend on the reference: the number of pages of each table and export list,
+// and the yellow dot of a folder with a page of the current release. reference.css gives their look.
+export function buildSidebarCss(reference: Reference, base: string, locale: string): string {
+	const link = `/${locale}/${base}`;
+	const folders = [
+		...reference.tables.map((table) => ({ target: `${link}/${tablePath(table)}`, count: table.functions.length, isNew: table.functions.some((fn) => fn.isNew) })),
+		...reference.exportLists.map((list) => ({ target: `${link}/${list.slug}`, count: list.exports.length, isNew: list.exports.some((item) => item.isNew) })),
+	];
+	const selector = (target: string) => `aside a[href="${target}"]`;
+	const all = folders.map((folder) => selector(folder.target)).join(", ");
+	const fresh = folders.filter((folder) => folder.isNew).map((folder) => selector(folder.target)).join(", ");
+	const rules = [
+		`/* Generated by build.ts from the reference. */`,
+		`:is(${all}) { position: relative; }`,
+		`:is(${all})::before { content: "\\25B8"; position: absolute; left: 0.35rem; top: 50%; transform: translateY(-50%); font-size: 0.65rem; opacity: 0.55; }`,
+		`:is(${all}):has(+ a ${childIcons})::before { content: "\\25BE"; }`,
+		`:is(${all}) > :last-child { flex-direction: row; align-items: center; gap: 0.5rem; }`,
+		`:is(${all}) > :last-child::after { order: 3; flex: none; margin-left: auto; font-size: 0.72rem; opacity: 0.6; font-variant-numeric: tabular-nums; }`,
+		...folders.map((folder) => `${selector(folder.target)} > :last-child::after { content: "${folder.count}"; }`),
+	];
+	if (fresh) rules.push(`:is(${fresh}) > :last-child::before { content: ""; order: 2; flex: none; margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: #d8b800; }`);
+	if (fresh) rules.push(`:is(${fresh}) > :last-child::after { margin-left: 0; }`);
+	return `${rules.join("\n")}\n`;
 }
