@@ -13,6 +13,7 @@ body.body--dark { --d2rl-type: #b98cff; }
 .d2rl-signature { background: var(--d2rl-box); border-left: 3px solid var(--q-primary); padding: 0.6rem 0.8rem; font-size: 0.85rem; overflow-x: auto; white-space: nowrap; }
 .d2rl-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.7rem 0; }
 .d2rl-tags > span { display: inline-flex; align-items: center; background: var(--d2rl-box); border-radius: 3px; padding: 0.1rem 0.5rem; font-size: 0.8rem; }
+.d2rl-check { background: var(--d2rl-box); border-left: 3px solid var(--d2rl-client); padding: 0.5rem 0.8rem; }
 .d2rl-args > div { display: flex; gap: 0.6rem; margin: 0.4rem 0; }
 .d2rl-n { flex: none; width: 1.2rem; opacity: 0.6; }
 .d2rl-count, .d2rl-up, .d2rl-since { opacity: 0.75; font-size: 0.85rem; }
@@ -26,19 +27,37 @@ a.d2rl-type { text-decoration: underline dotted; }
 .d2rl-new { background: #8a7400; color: #fff3a6; font-size: 0.65rem; font-weight: 700; padding: 0 0.3rem; border-radius: 2px; }
 .d2rl-native { background: #7a2318; color: #ffd0c4; font-size: 0.65rem; font-weight: 700; padding: 0 0.3rem; border-radius: 2px; }
 
+/* A flag after the call of a list entry (see flag in pages.ts). */
+.d2rl-flag { display: inline-block; background: var(--d2rl-box); font-family: ui-monospace, Consolas, monospace; font-size: 0.7rem; padding: 0 0.3rem; border-radius: 2px; margin-left: 0.3rem; vertical-align: 0.05rem; }
+.d2rl-flag.d2rl-new { background: #8a7400; color: #fff3a6; font-weight: 700; }
+.d2rl-flag.d2rl-warn { background: #7a2318; color: #ffd0c4; font-weight: 700; }
+
+/* A function of a list page: the call in monospace, and the first paragraph below it, indented. */
+.d2rl-entry { margin: 0.9rem 0; }
+.d2rl-call { font-family: ui-monospace, Consolas, monospace; font-size: 0.85rem; }
+.d2rl-entry > p { margin: 0.2rem 0 0 1.1rem; }
+
 /* Sidebar. The icon of a function link carries the side and the NEW state (see sideIcons in pages.ts).
-   Each side icon becomes a colored square, and a link with a "new" icon gets the NEW badge.
-   The wiki draws an icon as an svg or as an iconify-icon element. Both have the data-icon attribute.
+   Each side icon becomes a plain colored square, and a link with a "new" icon gets the NEW badge.
+   The wiki draws an icon as an svg with a path or as an iconify-icon element. Both have the data-icon attribute.
+   The shape of the icon is hidden: the children of an svg are not drawn, and an iconify-icon gets the font size 0, so the svg in its shadow root has no size.
    The badge is on the label part of the link, because the wiki styles the ::after of the link itself. */
 aside a[href*="/sdk/api/"] :is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"]) {
-	width: 0.75rem !important; height: 0.75rem !important; font-size: 0.75rem !important; border-radius: 3px; color: transparent !important;
+	display: inline-block !important; width: 0.75rem !important; height: 0.75rem !important; min-width: 0.75rem !important; border-radius: 3px; color: transparent !important;
 }
+aside a[href*="/sdk/api/"] svg:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"]) > * { display: none; }
+aside a[href*="/sdk/api/"] iconify-icon:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"]) { font-size: 0 !important; }
 aside a[href*="/sdk/api/"] [data-icon^="mdi:monitor"] { background: var(--d2rl-client); }
 aside a[href*="/sdk/api/"] [data-icon^="mdi:server"] { background: var(--d2rl-server); }
 aside a[href*="/sdk/api/"] [data-icon^="mdi:swap-horizontal"] { background: linear-gradient(90deg, var(--d2rl-client) 50%, var(--d2rl-server) 50%); }
-aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"])) > :last-child {
+
+/* The pages of a folder follow the link of the folder in its own menu. Their icons mark them, and the indent makes them look like children. */
+aside a[href*="/sdk/api/"]:has(:is([data-icon^="mdi:monitor"], [data-icon^="mdi:server"], [data-icon^="mdi:swap-horizontal"], [data-icon^="mdi:function"], [data-icon="mdi:file-document-outline"])) {
+	padding-left: 2rem !important;
+}
+aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"], [data-icon="mdi:function-variant"])) > :last-child {
 	flex-direction: row; align-items: center; justify-content: space-between;
 }
-aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"])) > :last-child::after {
+aside a[href*="/sdk/api/"]:has(:is([data-icon="mdi:monitor-star"], [data-icon="mdi:server-plus"], [data-icon="mdi:swap-horizontal-circle"], [data-icon="mdi:function-variant"])) > :last-child::after {
 	content: "NEW"; flex: none; margin-left: 0.4rem; background: #8a7400; color: #fff3a6; font-size: 0.65rem; font-weight: 700; line-height: 1.4; padding: 0 0.3rem; border-radius: 2px;
 }

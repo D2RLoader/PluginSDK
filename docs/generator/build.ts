@@ -1,13 +1,13 @@
 // Builds the API reference pages from the public SDK headers.
 // Run: node docs/generator/build.ts             checks the headers and writes the page sources to build/reference/
-//      node docs/generator/build.ts --publish   also writes the pages and the sidebar menu to the wiki
+//      node docs/generator/build.ts --publish   also writes the pages and the sidebar menus to the wiki
 //      node docs/generator/build.ts --service WidgetService   checks one table, also one that is not in a list of read.ts
 //      node docs/generator/build.ts --types widgets.h         checks the types of one header, also one that is not in a list of read.ts
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildNavigation, buildPages } from "./pages.ts";
+import { buildMenus, buildPages } from "./pages.ts";
 import { readReference } from "./read.ts";
 import { publish } from "./wiki.ts";
 
@@ -44,7 +44,7 @@ try {
 
 	const reference = readReference(root);
 	const pages = buildPages(reference, base, locale);
-	const navigation = buildNavigation(reference, base, locale);
+	const menus = buildMenus(reference, base, locale);
 	const css = readFileSync(join(here, "reference.css"), "utf8");
 
 	rmSync(out, { recursive: true, force: true });
@@ -53,13 +53,14 @@ try {
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, `<!-- ${page.title}: ${page.description} -->\n\n${page.content}`);
 	}
-	writeFileSync(join(out, "navigation.json"), `${JSON.stringify(navigation, null, "\t")}\n`);
-	console.log(`Built ${pages.length} pages for ${reference.tables.length} table(s) and the types of ${reference.groups.length} header(s) in ${out}`);
+	writeFileSync(join(out, "navigation.json"), `${JSON.stringify(menus, null, "\t")}\n`);
+	const exportCount = reference.exportLists.reduce((sum, list) => sum + list.exports.length, 0);
+	console.log(`Built ${pages.length} pages for ${reference.tables.length} table(s), the types of ${reference.groups.length} header(s), and ${exportCount} export(s) in ${out}`);
 
 	if (process.argv.includes("--publish")) {
 		const { D2RL_WIKI_URL: url, D2RL_WIKI_SITE: site, D2RL_WIKI_TOKEN: token } = process.env;
 		if (!url || !site || !token) throw new Error("--publish needs the environment variables D2RL_WIKI_URL, D2RL_WIKI_SITE, and D2RL_WIKI_TOKEN.");
-		console.log(await publish({ url: url.replace(/\/$/, ""), site, token, locale }, base, pages, navigation, css));
+		console.log(await publish({ url: url.replace(/\/$/, ""), site, token, locale }, base, pages, menus, css));
 	}
 } catch (error) {
 	console.error(`The reference was not built. ${(error as Error).message}`);

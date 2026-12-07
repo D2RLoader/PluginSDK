@@ -1,9 +1,9 @@
-// Writes the generated pages and the sidebar menu to a Wiki.js 3 site through its REST API.
+// Writes the generated pages and the sidebar menus to a Wiki.js 3 site through its REST API.
 // The token is a personal access token with the scopes pages:read, pages:write, and navigation:write.
 // docs/generator/README.md lists the permissions that the account of the token needs.
 
 import { setTimeout as sleep } from "node:timers/promises";
-import type { NavItem, Page } from "./pages.ts";
+import type { Menus, Page } from "./pages.ts";
 
 export type Wiki = { url: string; site: string; token: string; locale: string };
 
@@ -16,7 +16,7 @@ const retryWaits = [2000, 4000, 8000];
 
 type Attempt = { ok: true; value: any } | { ok: false; retry: boolean; failed: string; detail: string };
 
-export async function publish(wiki: Wiki, base: string, pages: Page[], navigation: NavItem[], css: string): Promise<string> {
+export async function publish(wiki: Wiki, base: string, pages: Page[], menus: Menus, css: string): Promise<string> {
 	const send = async (method: string, path: string, body?: unknown): Promise<Attempt> => {
 		const headers: Record<string, string> = { authorization: `Bearer ${wiki.token}` };
 		if (body !== undefined) headers["content-type"] = "application/json";
@@ -71,7 +71,7 @@ export async function publish(wiki: Wiki, base: string, pages: Page[], navigatio
 	const existing = await pagesBelow(base);
 
 	const counts = { created: 0, updated: 0, unchanged: 0, deleted: 0 };
-	let indexId = "";
+	const pageIds = new Map<string, string>();
 	for (const page of pages) {
 		// The content is HTML, and it is also the render. The wiki then does not need to render the page itself.
 		const fields = { title: page.title, description: page.description, content: page.content, scriptCss: css, isBrowsable: page.browsable };
@@ -96,7 +96,7 @@ export async function publish(wiki: Wiki, base: string, pages: Page[], navigatio
 			await setLock(id, true);
 			counts.created++;
 		}
-		if (page.path === base) indexId = id;
+		pageIds.set(page.path, id);
 	}
 
 	const wanted = new Set(pages.map((page) => page.path));
@@ -107,17 +107,28 @@ export async function publish(wiki: Wiki, base: string, pages: Page[], navigatio
 		counts.deleted++;
 	}
 
-	// Wiki.js can give each folder its own menu. A folder that inherits shows the menu of the index page instead.
+	// Wiki.js gives a folder its own menu with "override". The pages below the folder show that menu.
+	// The page at the path of the folder is in the parent folder, so it gets the same menu on its own page id.
+	// A folder that inherits shows the menu of the index page instead.
 	const parent = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
-	const folders = new Set<string>();
+	const ownMenus = new Map(menus.folders.map((folder) => [folder.path, folder.items]));
+	const folders = new Set(ownMenus.keys());
 	for (const page of pages) {
 		for (let folder = parent(page.path); folder.length > base.length; folder = parent(folder)) folders.add(folder);
 	}
 	for (const folder of folders) {
 		const entry = await api("GET", `navigation/path?path=${encodeURIComponent(folder)}&locale=${wiki.locale}`);
-		if (entry.folderId && entry.navigationMode !== "inherit") await api("PUT", `navigation/pages/${entry.folderId}`, { mode: "inherit" });
+		if (!entry.folderId) continue;
+
+		const items = ownMenus.get(folder);
+		if (items) await api("PUT", `navigation/pages/${entry.folderId}`, { mode: "override", items });
+		else if (entry.navigationMode !== "inherit") await api("PUT", `navigation/pages/${entry.folderId}`, { mode: "inherit" });
+	}
+	for (const [folder, items] of ownMenus) {
+		const id = pageIds.get(folder);
+		if (id) await api("PUT", `navigation/pages/${id}`, { mode: "override", items });
 	}
 
-	await api("PUT", `navigation/pages/${indexId}`, { mode: "override", items: navigation });
-	return `Wiki ${wiki.url}: ${counts.created} created, ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.deleted} deleted. The sidebar menu was written.`;
+	await api("PUT", `navigation/pages/${pageIds.get(base)}`, { mode: "override", items: menus.main });
+	return `Wiki ${wiki.url}: ${counts.created} created, ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.deleted} deleted. The sidebar menus were written.`;
 }
