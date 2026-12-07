@@ -182,7 +182,6 @@ struct UiMessageEvent {
 	uint32_t              reserved;
 };
 
-
 /// Writes an addition for the displayed item tooltip. The callback sees an empty buffer for its own text.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The tooltip event and its writable text buffer. Both are valid only during the callback.
@@ -436,10 +435,10 @@ inline constexpr uint32_t GroundItemLabelListenerSize     = static_cast<uint32_t
 inline constexpr uint32_t ItemTooltipEditEventSize        = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
 inline constexpr uint32_t ItemTooltipEditListenerSize     = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
 
-using RegisterItemTooltipListenerFn   = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterItemTooltipListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
-using RegisterUiMessageListenerFn     = Result(__cdecl*)(const PluginContext* context, const UiMessageListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterUiMessageListenerFn   = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterItemTooltipListenerFn       = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterItemTooltipListenerFn     = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterUiMessageListenerFn         = Result(__cdecl*)(const PluginContext* context, const UiMessageListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterUiMessageListenerFn       = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterGroundItemLabelListenerFn   = Result(__cdecl*)(const PluginContext* context, const GroundItemLabelListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterGroundItemLabelListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterItemTooltipEditListenerFn   = Result(__cdecl*)(const PluginContext* context, const ItemTooltipEditListener* listener, ListenerHandle* handle) noexcept;
@@ -477,8 +476,8 @@ struct SharedEventService {
 	static constexpr ServiceId Id         = ServiceId::SharedEvent;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                      serviceSize;
-	uint32_t                                      serviceVersion;
+	uint32_t                                          serviceSize;
+	uint32_t                                          serviceVersion;
 	/// Registers a listener that adds text to a displayed item tooltip.
 	///
 	/// Choose Description, Attributes, or ActionFooter. Top and Bottom require anchor None and fallback Omit.
@@ -506,7 +505,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::RegisterItemTooltipListenerFn   registerItemTooltipListener;
+	SharedEvents::RegisterItemTooltipListenerFn       registerItemTooltipListener;
 	/// Removes a listener that adds text to item tooltips.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -521,7 +520,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::UnregisterItemTooltipListenerFn unregisterItemTooltipListener;
+	SharedEvents::UnregisterItemTooltipListenerFn     unregisterItemTooltipListener;
 	/// Registers a listener for UI messages before normal panel handling.
 	///
 	/// On the UI thread, the callback receives copies of target, command, and any available text. If no text
@@ -544,7 +543,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::RegisterUiMessageListenerFn     registerUiMessageListener;
+	SharedEvents::RegisterUiMessageListenerFn         registerUiMessageListener;
 	/// Removes a listener for UI messages.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -559,10 +558,9 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::UnregisterUiMessageListenerFn   unregisterUiMessageListener;
+	SharedEvents::UnregisterUiMessageListenerFn       unregisterUiMessageListener;
 	/// Registers a listener that edits the name or color on a ground item label.
 	///
-	/// Check HasSharedEventServiceField with SharedEventServiceGroundItemLabelFieldEnd before calling.
 	/// On the UI thread, before D2R measures the label, the callback receives the localized name without its outer
 	/// color marker, the quality, the ethereal flag, the actual socket count, and the palette index. The item
 	/// handle belongs to the receiving plugin. The edit does not change loot filtering or inventory names.
@@ -606,7 +604,6 @@ struct SharedEventService {
 	SharedEvents::UnregisterGroundItemLabelListenerFn unregisterGroundItemLabelListener;
 	/// Registers a listener that edits existing item tooltip text.
 	///
-	/// Check HasSharedEventServiceField with SharedEventServiceItemTooltipEditFieldEnd before calling.
 	/// The callback runs on the UI thread for the displayed item and the item in its equipped comparison.
 	/// The item handle belongs to the receiving plugin. The edit does not change the item or an SDK tooltip preview.
 	///
@@ -615,8 +612,8 @@ struct SharedEventService {
 	/// bounds can be equal. Crafted items and items with socketed jewels do not have verified bounds.
 	/// WeaponDamage gives the displayed endpoints in value and secondValue. For a single damage value they are equal.
 	///
-	/// Body gives the complete item text after typed edits and text additions. Use it to edit grouped lines.
-	/// Body excludes the action footer. The callback uses native text order, which D2R displays from bottom to top.
+	/// Body gives the complete item text after typed edits and text additions, without the action footer.
+	/// Use it to edit grouped lines. The callback uses native text order, which D2R displays from bottom to top.
 	///
 	/// Write null-terminated UTF-8 to replacement. Set replacementLength to the byte count before the final
 	/// null byte. replacementCapacity includes that byte. Leave replacementLength at zero to keep the text.
@@ -657,8 +654,10 @@ struct SharedEventService {
 
 inline constexpr uint32_t SharedEventServiceSize         = static_cast<uint32_t>(sizeof(SharedEventService));
 inline constexpr uint32_t SharedEventServiceRequiredSize = 40;
-inline constexpr uint32_t SharedEventServiceGroundItemLabelFieldEnd = static_cast<uint32_t>(offsetof(SharedEventService, unregisterGroundItemLabelListener) + sizeof(SharedEvents::UnregisterGroundItemLabelListenerFn));
-inline constexpr uint32_t SharedEventServiceItemTooltipEditFieldEnd = static_cast<uint32_t>(offsetof(SharedEventService, unregisterItemTooltipEditListener) + sizeof(SharedEvents::UnregisterItemTooltipEditListenerFn));
+inline constexpr uint32_t SharedEventServiceGroundItemLabelFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterGroundItemLabelListener) + sizeof(SharedEvents::UnregisterGroundItemLabelListenerFn));
+inline constexpr uint32_t SharedEventServiceItemTooltipEditFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterItemTooltipEditListener) + sizeof(SharedEvents::UnregisterItemTooltipEditListenerFn));
 
 inline auto HasSharedEventServiceField(const SharedEventService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == SharedEventService::AbiVersion && service->serviceSize >= fieldEndOffset;

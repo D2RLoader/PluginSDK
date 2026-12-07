@@ -17,12 +17,13 @@ namespace Panels {
 /// @origin d2rloader
 /// @since 0.2.0
 using RegistrationHandle    = uint64_t;
-/// Identifies a registered child layout. The plugin receives it from registerChildLayout and uses it to unregister the layout.
+/// Identifies a registered child layout. The plugin receives it from registerChildLayout and uses it to remove the layout.
 /// InvalidChildLayoutHandle (zero) identifies no child layout registration.
 /// @origin d2rloader
 /// @since 0.2.0
 using ChildLayoutHandle     = uint64_t;
-/// Identifies a registered controller route. The plugin receives it from registerControllerRoute and uses it to unregister the route.
+/// Identifies a registered controller route. The plugin receives it from registerControllerRoute
+/// and uses it to remove the route.
 /// InvalidControllerRouteHandle (zero) identifies no controller route registration.
 /// @origin d2rloader
 /// @since 0.2.0
@@ -96,7 +97,8 @@ enum class PanelFlags : uint32_t {
 	CloseOnEscape    = 0x00000001U,
 	/// Puts the plugin panel on the left and the stock player inventory on the right during gameplay.
 	/// Opening the panel closes incompatible stock compositions as the native UI switcher does.
-	/// When the panel closes, D2RLoader closes the inventory if it opened it for the panel. Otherwise the inventory stays open.
+	/// When the panel closes, D2RLoader closes the inventory if it opened it for the panel.
+	/// Otherwise the inventory stays open.
 	GameplayLeftSlot = 0x00000002U,
 	/// Suppresses plugin actions and D2R hotkeys while an input text box in this open panel has focus.
 	/// @since 0.4.0
@@ -264,12 +266,13 @@ struct PlayerPageGridBinding {
 	RegistrationHandle                panel;
 	/// The handle of the player page to show in the grid. It must belong to the calling plugin.
 	Inventory::PageRegistrationHandle page;
-	/// The exact name of a direct InventoryGridWidget child, as a null-terminated string of 1 to 64 printable ASCII characters.
-	/// D2RLoader copies the name before bindPlayerPageGrid returns.
+	/// The exact name of a direct InventoryGridWidget child, as a null-terminated string of 1 to 64 printable
+	/// ASCII characters. D2RLoader copies the name before bindPlayerPageGrid returns.
 	const char*                       childName;
 };
 
-/// Describes a widget layout that the plugin registers during load. D2RLoader adds it as a child of the selected stock panel.
+/// Describes a widget layout that the plugin registers during load.
+/// D2RLoader adds it as a child of the selected stock panel.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ChildLayoutRegistration {
@@ -282,7 +285,8 @@ struct ChildLayoutRegistration {
 	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
 	/// The layout ID, with the same naming rules as PanelRegistration::localId. Do not reuse a panel or child layout ID.
-	/// The child layout's root name must be <plugin-id>/<localId>. D2RLoader copies the ID before registerChildLayout returns.
+	/// The child layout's root name must be <plugin-id>/<localId>.
+	/// D2RLoader copies the ID before registerChildLayout returns.
 	const char*      localId;
 };
 
@@ -294,7 +298,8 @@ struct ChildLayoutRegistration {
 struct ControllerRouteRegistration {
 	/// The size of this structure in bytes. Set it to ControllerRouteRegistrationSize.
 	uint32_t                 structSize;
-	/// The controller panel display to use. Select None for a standalone panel or PairWithPlayerInventory for the paired display.
+	/// The controller panel display to use. Select None for a standalone panel
+	/// or PairWithPlayerInventory for the paired display.
 	ControllerRouteFlags     flags;
 	/// The handle of the panel to open. It must belong to the calling plugin and still be staged.
 	RegistrationHandle       panel;
@@ -303,8 +308,9 @@ struct ControllerRouteRegistration {
 	ControllerRoutePlacement placement;
 	/// Reserved. Set this field to zero.
 	uint32_t                 reserved;
-	/// The null-terminated localization key used for the label. Start with an at sign and include at least one character after it.
-	/// Use at most 255 printable ASCII characters, including the at sign, with no spaces. D2RLoader copies the key during the call.
+	/// The null-terminated localization key used for the label. Start with an at sign and include at least
+	/// one character after it. Use at most 255 printable ASCII characters, including the at sign, with no spaces.
+	/// D2RLoader copies the key during the call.
 	/// A key without a namespace uses the namespace of the calling plugin.
 	const char*              localizedLabelKey;
 };
@@ -436,13 +442,13 @@ struct PanelService {
 	static constexpr ServiceId Id         = ServiceId::Panel;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                            serviceSize;
-	uint32_t                            serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers a panel by its plugin-local name and writes its handle. This call does not open the panel.
 	///
-	/// Call from D2RLoaderLoadPlugin. If the service has already recorded a panel thread, use that thread.
-	/// Use the same thread for all panel and child layout registrations of this plugin.
+	/// Use the same thread for all panel and child layout registrations of this plugin. If the service has already
+	/// recorded a panel thread, use that thread.
 	///
 	/// D2RLoader copies localId and joins the plugin ID and localId with a slash to form the logical name.
 	/// For plugin charm-inv and local ID CharmInvPanel, use data/global/ui/layouts/charm-inv/CharmInvPanelhd.json.
@@ -466,7 +472,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when load
 	/// @since 0.2.0
-	Panels::RegisterPanelFn             registerPanel;
+	Panels::RegisterPanelFn registerPanel;
 
 	/// Closes a panel and removes its registration. Remove any routes for the panel first.
 	///
@@ -489,7 +495,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when any
 	/// @since 0.2.0
-	Panels::UnregisterPanelFn           unregisterPanel;
+	Panels::UnregisterPanelFn unregisterPanel;
 
 	/// Reads a panel's registration and presentation states. It does not expose a native widget pointer.
 	///
@@ -513,7 +519,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when any
 	/// @since 0.2.0
-	Panels::GetPanelInfoFn              getPanelInfo;
+	Panels::GetPanelInfoFn getPanelInfo;
 
 	/// Opens a registered panel. If the panel has a player page binding, D2RLoader applies it when the panel opens.
 	///
@@ -539,7 +545,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when active
 	/// @since 0.2.0
-	Panels::OpenPanelFn                 openPanel;
+	Panels::OpenPanelFn openPanel;
 
 	/// Closes a registered panel without removing its registration.
 	///
@@ -560,7 +566,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when any
 	/// @since 0.2.0
-	Panels::ClosePanelFn                closePanel;
+	Panels::ClosePanelFn closePanel;
 
 	/// Closes an open panel or opens a panel that is not open.
 	///
@@ -586,12 +592,12 @@ struct PanelService {
 	/// @thread ui
 	/// @when active
 	/// @since 0.2.0
-	Panels::TogglePanelFn               togglePanel;
+	Panels::TogglePanelFn togglePanel;
 
 	/// Connects an InventoryGridWidget child of a registered panel to a custom player page.
 	///
-	/// Call while the plugin loads, on the thread that registered the panel. Both registrations must still be staged.
-	/// D2RLoader copies childName and applies the binding when the panel opens. Each panel accepts one binding.
+	/// Each panel accepts one binding. D2RLoader copies childName and applies the binding when the panel opens.
+	/// Call on the thread that registered the panel, while both registrations are staged.
 	/// Use the exact name of a direct child, for example charm-inv/InventoryGrid. D2RLoader does not expose native pointers.
 	/// @param context The plugin context.
 	/// @param binding The descriptor. Set structSize to PlayerPageGridBindingSize and flags to zero. Both handles must
@@ -610,12 +616,12 @@ struct PanelService {
 	/// @thread ui
 	/// @when load
 	/// @since 0.2.0
-	Panels::BindPlayerPageGridFn        bindPlayerPageGrid;
+	Panels::BindPlayerPageGridFn bindPlayerPageGrid;
 
 	/// Registers a plugin layout as a child of the stock player inventory. It does not replace the stock layout.
 	///
-	/// Call from D2RLoaderLoadPlugin. If the service has already recorded a panel thread, use that thread.
-	/// Use the same thread for all panel and child layout registrations of this plugin.
+	/// Use the same thread for all panel and child layout registrations of this plugin. If the service has already
+	/// recorded a panel thread, use that thread.
 	///
 	/// For plugin charm-inv and local ID InventoryButton, use data/global/ui/layouts/charm-inv/InventoryButtonhd.json.
 	/// The file must be strict JSON with a native widget as its root. An active mod can replace the file.
@@ -638,7 +644,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when load
 	/// @since 0.2.0
-	Panels::RegisterChildLayoutFn       registerChildLayout;
+	Panels::RegisterChildLayoutFn registerChildLayout;
 
 	/// Removes a child layout registration from future layout loads. Widgets already loaded stay until D2R reloads
 	/// the stock panel or restarts.
@@ -659,12 +665,12 @@ struct PanelService {
 	/// @thread ui
 	/// @when any
 	/// @since 0.2.0
-	Panels::UnregisterChildLayoutFn     unregisterChildLayout;
+	Panels::UnregisterChildLayoutFn unregisterChildLayout;
 
 	/// Registers a panel as a tab of the controller UI switcher.
 	///
-	/// Call while the plugin loads, on the thread that registered the staged panel. If the service has already
-	/// recorded a panel thread, use that thread. Routes with the same placement keep their registration order.
+	/// Call on the thread that registered the staged panel. If the service has already recorded a panel thread,
+	/// use that thread. Routes with the same placement keep their registration order.
 	/// If a mod's layout has no stock tab at that placement, the route has no tab.
 	/// PairWithPlayerInventory opens the panel on the left and stock inventory on the right. With flags set to None,
 	/// D2RLoader opens and focuses only the plugin panel. That panel cannot use GameplayLeftSlot.
@@ -687,7 +693,7 @@ struct PanelService {
 	/// @thread ui
 	/// @when load
 	/// @since 0.2.0
-	Panels::RegisterControllerRouteFn   registerControllerRoute;
+	Panels::RegisterControllerRouteFn registerControllerRoute;
 
 	/// Removes a controller route without unregistering its panel. If the route is no longer staged, this call also
 	/// closes the panel. If the route was selected, this call closes the controller UI switcher.

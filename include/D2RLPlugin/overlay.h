@@ -384,9 +384,8 @@ struct OverlayService {
 	uint32_t                           serviceVersion;
 	/// Registers a frame callback that draws after the normal game UI.
 	///
-	/// Register while the plugin loads. The callback runs on the render thread after the plugin becomes active.
-	/// Higher priorities run first. Callbacks with equal priority run in registration order.
-	/// D2RLoader removes the callback when the plugin unloads.
+	/// The callback runs on the render thread after the plugin becomes active. Higher priorities run first.
+	/// Callbacks with equal priority run in registration order. D2RLoader removes the callback when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param registration Set structSize to CallbackRegistrationSize, flags to zero, and phase to AfterGameUi.
 	/// The callback must not be null. userData can be null. D2RLoader passes it to the callback unchanged.
@@ -404,8 +403,6 @@ struct OverlayService {
 	/// @since 0.3.0
 	Overlay::RegisterFrameCallbackFn   registerFrameCallback;
 	/// Removes a frame callback. This call waits for a running callback to finish unless the callback removes itself.
-	///
-	/// The plugin can remove a callback while it loads, while it is active, or during cleanup.
 	/// @param context The plugin context.
 	/// @param handle The callback handle that registerFrameCallback returned.
 	/// @retval Success D2RLoader removed the callback registration.
@@ -436,9 +433,7 @@ struct OverlayService {
 	/// @when any
 	/// @since 0.3.0
 	Overlay::GetMetricsFn              getMetrics;
-	/// Draws a line between two points on the overlay.
-	///
-	/// Call from inside the frame callback with the canvas of that callback.
+	/// Draws a line between two points on the overlay. Use the canvas of the current frame callback.
 	/// @param context The plugin context.
 	/// @param request Line endpoints in pixels from the top-left corner and a positive thickness in pixels.
 	/// Each color channel must be from 0.0 to 1.0. Set structSize to LineRequestSize and set flags and reserved to zero.
@@ -460,8 +455,7 @@ struct OverlayService {
 	Overlay::DrawLineFn                drawLine;
 	/// Draws a rectangle outline with sharp corners.
 	///
-	/// Call from inside the frame callback with the canvas of that callback.
-	/// A positive rounding value leaves the corners sharp.
+	/// Use the canvas of the current frame callback. A positive rounding value leaves the corners sharp.
 	/// @param context The plugin context.
 	/// @param request Rectangle edges in pixels from the top-left corner and a positive thickness in pixels.
 	/// Each color channel must be from 0.0 to 1.0. Set structSize to RectangleRequestSize and flags to zero.
@@ -483,8 +477,7 @@ struct OverlayService {
 	Overlay::DrawRectangleFn           drawRectangle;
 	/// Draws a filled rectangle with sharp corners.
 	///
-	/// Call from inside the frame callback with the canvas of that callback.
-	/// A positive rounding value leaves the corners sharp.
+	/// Use the canvas of the current frame callback. A positive rounding value leaves the corners sharp.
 	/// @param context The plugin context.
 	/// @param request Rectangle edges in pixels from the top-left corner. Each color channel must be from 0.0 to 1.0.
 	/// Set structSize to FilledRectangleRequestSize and set flags and reserved to zero.
@@ -506,8 +499,8 @@ struct OverlayService {
 	Overlay::DrawFilledRectangleFn     drawFilledRectangle;
 	/// Draws UTF-8 text on the overlay.
 	///
-	/// Call from inside the frame callback with the canvas of that callback.
-	/// Use a text size greater than zero and at most 512 pixels, or zero for the default size of the frame.
+	/// Use the canvas of the current frame callback. Use a text size greater than zero and at most 512 pixels,
+	/// or zero for the default size of the frame.
 	/// @param context The plugin context.
 	/// @param request Text and its position in pixels from the top-left corner.
 	/// Each color channel must be from 0.0 to 1.0. Set structSize to TextRequestSize.
@@ -534,8 +527,8 @@ struct OverlayService {
 	Overlay::DrawTextFn                drawText;
 	/// Measures UTF-8 text in pixels without drawing it.
 	///
-	/// Call from inside the frame callback with the canvas of that callback.
-	/// Use a text size greater than zero and at most 512 pixels, or zero for the default size of the frame.
+	/// Use the canvas of the current frame callback. Use a text size greater than zero and at most 512 pixels,
+	/// or zero for the default size of the frame.
 	/// @param context The plugin context.
 	/// @param request Text and its size. Set structSize to MeasureTextRequestSize.
 	/// Set flags, reserved, and reserved2 to zero. textLength counts up to 4,096 bytes.
@@ -560,7 +553,7 @@ struct OverlayService {
 	Overlay::MeasureTextFn             measureText;
 	/// Limits later drawing to the area where the requested rectangle and the current clip overlap.
 	///
-	/// Call from inside the frame callback with the canvas of that callback. Match each pushClip with a popClip.
+	/// Use the canvas of the current frame callback. Match each pushClip with a popClip.
 	/// D2RLoader restores any clips left at the end of the callback, even when the callback fails.
 	/// @param context The plugin context.
 	/// @param request Clip rectangle edges in pixels from the top-left corner.
@@ -583,7 +576,7 @@ struct OverlayService {
 	Overlay::PushClipFn                pushClip;
 	/// Removes the most recent clip and restores the previous clip.
 	///
-	/// Call from inside the frame callback with the canvas of that callback. Use popClip after a successful pushClip.
+	/// Use the canvas of the current frame callback. Call popClip only after a successful pushClip.
 	/// @param context The plugin context.
 	/// @param canvas The canvas handle from the current frame callback.
 	/// @retval Success D2RLoader removed the top clip and restored the preceding clip.

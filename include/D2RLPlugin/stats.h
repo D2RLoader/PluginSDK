@@ -89,8 +89,8 @@ struct StatRuleEvent {
 	void*                   ownerUnit;
 	/// The result of the game's calculation before D2RLoader applies plugin rules for this stat.
 	int32_t                 nativeValue;
-	/// The proposed effective value. The first callback receives nativeValue. Later callbacks receive the last accepted value.
-	/// Change this field to supply a new value or leave it unchanged to keep the current value.
+	/// The proposed effective value. The first callback receives nativeValue. Later callbacks receive the last
+	/// accepted value. Change this field to supply a new value or leave it unchanged to keep the current value.
 	int32_t                 value;
 };
 
@@ -126,8 +126,8 @@ struct StatRule {
 	uint32_t         unitMask;
 	/// The number of dependency stat IDs to use, from 0 to MaxDependencies. Zero means no dependencies.
 	uint32_t         dependencyCount;
-	/// D2RLoader recalculates the target stat when a change to one of the first dependencyCount stats propagates to the unit.
-	/// Use IDs from 0 to MaxStatId. Do not include statId itself.
+	/// D2RLoader recalculates the target stat when a change to one of the first dependencyCount stats
+	/// propagates to the unit. Use IDs from 0 to MaxStatId. Do not include statId itself.
 	uint32_t         dependencies[MaxDependencies];
 	/// The plugin function that can change the effective value. This pointer cannot be null.
 	StatRuleCallback callback;
@@ -187,8 +187,8 @@ struct StatService {
 	static constexpr ServiceId Id         = ServiceId::Stat;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                    serviceSize;
-	uint32_t                    serviceVersion;
+	uint32_t                  serviceSize;
+	uint32_t                  serviceVersion;
 	/// Registers a rule that changes the effective value of one stat for players or monsters.
 	/// A rule does not change the base value or the saved character.
 	///
@@ -197,7 +197,8 @@ struct StatService {
 	/// Rules run on the host and on a multiplayer client. Run the plugin on both sides to keep their values consistent.
 	/// A registration made during load starts after load succeeds. D2RLoader removes the rule when the plugin unloads.
 	/// @param context The plugin context. It cannot be null.
-	/// @param rule The rule to copy. Set structSize to StatRuleSize and flags to zero. Zero unitMask selects both unit types.
+	/// @param rule The rule to copy. Set structSize to StatRuleSize and flags to zero.
+	/// Zero unitMask selects both unit types.
 	/// @param handle Receives the rule handle. It cannot be null.
 	/// @retval Success handle has the new rule handle.
 	/// @retval Unsupported flags is not zero or unitMask has bits other than RulePlayers and RuleMonsters.
@@ -210,7 +211,7 @@ struct StatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.4.0
-	Stats::RegisterStatRuleFn   registerStatRule;
+	Stats::RegisterStatRuleFn registerStatRule;
 
 	/// Removes a stat rule. The game uses the remaining rules the next time it calculates the stat.
 	///
@@ -235,8 +236,7 @@ struct StatService {
 	/// Native reads the game's result without applying the rules of that stat. It uses the effective value when no rule
 	/// for the stat is active. When it calculates a value, it does not store it. The calculation can apply rules of other
 	/// stats outside a stat rule callback. Native applies the game's read minimum, so it can differ from nativeValue.
-	/// Call it on the thread that owns the unit. For a server unit, that is the game thread.
-	/// D2RLoader does not check the calling thread.
+	/// D2RLoader does not check the calling thread. For a server unit, the thread that owns the unit is the game thread.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit A valid D2R Unit pointer. A rule can use its event's ownerUnit until the callback returns.
 	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
@@ -253,13 +253,12 @@ struct StatService {
 	/// @thread owner
 	/// @when any
 	/// @since 0.4.0
-	Stats::ReadUnitStatFn       readUnitStat;
+	Stats::ReadUnitStatFn readUnitStat;
 
 	/// Recalculates all layers of one stat on a player or monster, including a client copy.
 	///
-	/// Use this when a condition that is not a stat changes, for example a state or an area.
-	/// Call it on the thread that owns the unit. For a server unit, that is the game thread.
-	/// D2RLoader does not check the thread, but it refuses calls from a rule.
+	/// Use it when a condition that is not a stat changes, for example a state or an area.
+	/// D2RLoader does not check the calling thread. For a server unit, the thread that owns the unit is the game thread.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit A valid D2R Unit pointer for a player or monster.
 	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
@@ -272,7 +271,7 @@ struct StatService {
 	/// @thread owner
 	/// @when any
 	/// @since 0.4.0
-	Stats::RefreshUnitStatFn    refreshUnitStat;
+	Stats::RefreshUnitStatFn refreshUnitStat;
 
 	/// Sets the base value of one stat layer on a server unit.
 	///
@@ -294,7 +293,7 @@ struct StatService {
 	/// @thread game
 	/// @when any
 	/// @since 0.4.0
-	Stats::SetUnitStatFn        setUnitStat;
+	Stats::SetUnitStatFn setUnitStat;
 };
 
 inline constexpr uint32_t StatServiceSize         = static_cast<uint32_t>(sizeof(StatService));
