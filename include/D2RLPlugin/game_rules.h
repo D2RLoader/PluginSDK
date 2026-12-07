@@ -224,7 +224,6 @@ struct GameRuleService {
 	///
 	/// The level stays a town until all plugins that registered it unload. A town rule can choose the level if it has
 	/// a Levels.txt row for the act of the arrival.
-	/// Before using the town functions, check HasGameRuleServiceField with GameRuleServiceUnregisterTownRuleFieldEnd.
 	/// @param context The plugin context. It must not be null.
 	/// @param levelId The level ID, from 1 to 65535 inclusive.
 	/// @retval Success D2RLoader accepted the registration. Stock towns 1, 40, 75, 103, and 109 need no change.
@@ -239,18 +238,16 @@ struct GameRuleService {
 	/// Registers a callback that can choose the town of an act for a player restart, town portal, Portal Shrine,
 	/// or preset blue portal.
 	///
-	/// A rule registered during load can run after the load succeeds. D2RLoader removes the rule when its plugin unloads.
-	/// Rules run inline on the game server thread, highest priority first. Equal priorities run in registration order.
-	/// The game reuses the final town for later queries for the same act during that arrival.
+	/// Rules run inline on the game server thread, highest priority first, and equal priorities run in registration order.
+	/// The game reuses the final town for later queries for the same act during that arrival. Do not start game actions
+	/// from a rule.
 	///
 	/// The first rule sees defaultTown. Each later rule sees the town left by the previous rule. Set town to defaultTown,
 	/// or to a stock or registered town with a Levels.txt row for the act. An invalid choice restores defaultTown and
 	/// logs one warning for the rule. If a rule faults, D2RLoader logs the fault and ignores the change.
-	/// Do not start game actions from a rule.
 	///
-	/// In the event, act is zero-based. sourceLevelId is the player's level, or the portal object's level for a preset
-	/// blue portal. player is InvalidPlayerHandle for a preset blue portal or if D2RLoader cannot create the handle.
-	/// game points to the game object and is valid only until the callback returns.
+	/// A rule registered during load can run after the load succeeds. D2RLoader removes the rule when its plugin unloads.
+	/// TownRuleEvent describes the other event fields.
 	/// @param context The plugin context. It must not be null.
 	/// @param rule The rule to copy. It must not be null. Set structSize to TownRuleSize and flags and reserved to zero.
 	/// The callback must not be null. userData can be null.

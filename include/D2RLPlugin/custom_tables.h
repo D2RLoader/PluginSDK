@@ -154,7 +154,7 @@ struct TableRegistration {
 	/// The number of definitions in columns. Use 1 to 349 columns.
 	uint32_t                columnCount;
 	/// The distance in bytes between consecutive definitions. Set this to ColumnDefinitionSize for a version 1 array.
-	/// The limit is 4,096 bytes. This stride lets later SDK versions append fields without changing how version 1 arrays are read.
+	/// The limit is 4,096 bytes. With this stride, a later SDK version can add fields and still read version 1 arrays.
 	uint32_t                columnStride;
 };
 
@@ -266,23 +266,17 @@ struct CustomTableService {
 	static constexpr ServiceId Id         = ServiceId::CustomTable;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                        serviceSize;
-	uint32_t                        serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Registers a custom table for one or both data banks. This call stages the table and does not load any rows.
 	///
+	/// The table becomes active after the plugin load succeeds, and D2RLoader loads it when it rebuilds the data tables.
 	/// D2RLoader copies the registration, the column definitions, and all their names before the call returns.
-	/// The table becomes active after the plugin load succeeds. D2RLoader loads it when it rebuilds the data tables.
 	///
-	/// Put Rotw resources under data/global/excel/ and Base resources under data/global/excel/base/.
-	/// Within that directory, put the table file in the d2rloader directory under a subdirectory named for the plugin ID.
-	/// The table name uses 1 to 64 lowercase ASCII characters. It starts with a letter or digit and may also
-	/// contain a hyphen, underscore, or period. Column names use 1 to 64 printable ASCII characters.
-	/// For Ascii columns, length is the full capacity in bytes, including the terminating zero byte.
-	///
-	/// Separate TXT cells with tabs. The header must list each registered column exactly once. Each nonblank data row
-	/// must have the same number of cells and end with a line feed. Use printable ASCII in the header and cells.
-	/// Numeric cells are empty for zero or contain unsigned decimal values that fit the field. A header alone is valid.
+	/// Put Rotw resources under data/global/excel/ and Base resources under data/global/excel/base/. In that folder, put
+	/// the table file in d2rloader/<plugin-id>/. TableRegistration and ColumnDefinition give the name rules and the TXT
+	/// format.
 	/// @param context The plugin context. It must not be null.
 	/// @param registration The table definition. It must not be null. Set structSize to TableRegistrationSize.
 	/// For a v1 array, set columnStride to ColumnDefinitionSize and each column's structSize to ColumnDefinitionSize.
@@ -307,7 +301,7 @@ struct CustomTableService {
 	/// @thread any
 	/// @when load
 	/// @since 0.2.0
-	CustomTables::RegisterTableFn   registerTable;
+	CustomTables::RegisterTableFn registerTable;
 
 	/// Removes a custom table owned by the calling plugin. The handle no longer identifies a registered table.
 	/// @param context The plugin context. It must not be null.
@@ -347,13 +341,12 @@ struct CustomTableService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	CustomTables::GetTableInfoFn    getTableInfo;
+	CustomTables::GetTableInfoFn getTableInfo;
 
 	/// Copies all compiled rows of one Ready bank into a buffer owned by the calling plugin.
 	///
-	/// D2RLoader owns the original rows. Use getTableInfo to read the revision and byte count before copying.
-	/// If a reload publishes a different Ready revision before this call selects the rows, the call returns
-	/// StaleRevision without writing to the buffer.
+	/// Before the copy, read the revision and byte count with getTableInfo. If a reload publishes a new revision between
+	/// the two calls, call getTableInfo again.
 	/// @param context The plugin context. It must not be null.
 	/// @param handle The table handle from registerTable.
 	/// @param bank The bank to copy. Use Base or Rotw.
@@ -377,7 +370,7 @@ struct CustomTableService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	CustomTables::CopyRowsFn        copyRows;
+	CustomTables::CopyRowsFn copyRows;
 };
 
 inline constexpr uint32_t CustomTableServiceSize         = static_cast<uint32_t>(sizeof(CustomTableService));

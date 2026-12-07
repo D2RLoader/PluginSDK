@@ -364,12 +364,12 @@ struct DataTableService {
 	uint32_t                    serviceVersion;
 	/// Gets a read-only view of an active compiled Excel table.
 	///
-	/// The view reports the row pointer, count, size in bytes, bank, and load revision. The revision matches
-	/// DataTablesLoadedEvent. Check rowSize against the layout of the running game before you cast rows.
-	/// TreasureClasses uses the compiled runtime form of TreasureClassEx, which has a dynamic item list.
+	/// The view reports the row pointer, count, size in bytes, bank, and the load revision of DataTablesLoadedEvent.
+	/// Check rowSize against the layout of the running game before you cast rows. TreasureClasses uses the compiled
+	/// runtime form of TreasureClassEx, which has a dynamic item list.
 	///
-	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
-	/// Do not save, change, or free the row pointer. It expires when the next table load starts.
+	/// Call it on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback. Do not save,
+	/// change, or free the row pointer. It expires when the next table load starts.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -388,9 +388,9 @@ struct DataTableService {
 	DataTables::GetTableFn      getTable;
 	/// Gets a read-only view of one compiled row by its position in the table.
 	///
-	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
-	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
-	/// the row pointer. It expires when the next table load starts.
+	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
+	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
+	/// when the next table load starts.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -411,12 +411,12 @@ struct DataTableService {
 	DataTables::GetRowFn        getRow;
 	/// Finds a compiled row by its ID and gives a read-only view of the row.
 	///
-	/// Skills and Levels use logical IDs. The lookup uses the first matching row in table order.
-	/// Items, ItemTypes, and TreasureClasses use zero-based row indexes as IDs.
+	/// Skills and Levels use logical IDs, and the lookup uses the first matching row in table order. Items, ItemTypes,
+	/// and TreasureClasses use zero-based row indexes as IDs.
 	///
-	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
-	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
-	/// the row pointer. It expires when the next table load starts.
+	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
+	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
+	/// when the next table load starts.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -437,11 +437,11 @@ struct DataTableService {
 	DataTables::FindRowByIdFn   findRowById;
 	/// Finds a compiled row by its four-byte code and gives a read-only view of the row.
 	///
-	/// Only Items and ItemTypes support this lookup. The lookup uses the first matching row in table order.
+	/// Only Items and ItemTypes support this lookup. It uses the first matching row in table order.
 	///
-	/// Call on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback.
-	/// Check rowSize against the layout of the running game before you cast row. Do not save, change, or free
-	/// the row pointer. It expires when the next table load starts.
+	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
+	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
+	/// when the next table load starts.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.

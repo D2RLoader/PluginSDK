@@ -347,8 +347,8 @@ struct PluginCommunicationService {
 	PluginCommunication::PublishServiceFn   publishService;
 	/// Acquires a function table from another plugin by provider plugin ID and service name.
 	///
-	/// Keep the handle until the last call through the table finishes. Providers must keep higher versions
-	/// compatible with older callers. Add fields at the end and use a new name for a breaking change.
+	/// Keep the handle until the last call through the table finishes. While the handle is held, the consumer unloads
+	/// before the provider.
 	/// @param context The consumer plugin context. It must not be null.
 	/// @param request The acquisition request. It must not be null. Set structSize to at least
 	/// AcquireServiceRequestRequiredSize and flags to zero. Use null-terminated names of 1 to 127 bytes for the
@@ -371,8 +371,8 @@ struct PluginCommunicationService {
 	PluginCommunication::AcquireServiceFn   acquireService;
 	/// Releases a handle from acquireService. Release the handle only after the last call through the table finishes.
 	///
-	/// While the handle is held, the consumer must unload before the provider. Releasing it removes that
-	/// dependency for this acquisition. The call also accepts faulted or closing plugins.
+	/// Release removes the unload order between consumer and provider for this acquisition. The call also accepts
+	/// faulted or closing plugins.
 	/// @param context The consumer plugin context. It must not be null.
 	/// @param handle A handle that this plugin acquired. It must not be InvalidServiceHandle.
 	/// @retval Success D2RLoader released the handle.
@@ -425,8 +425,9 @@ struct PluginCommunicationService {
 	PluginCommunication::UnsubscribeEventFn unsubscribeEvent;
 	/// Sends an event from the calling plugin to matching subscribers in the same process.
 	///
-	/// D2RLoader copies the data before calling subscribers on the calling thread. The event view and its pointers
-	/// are valid only during the callback. A fault in one callback does not cancel delivery to other subscribers.
+	/// D2RLoader copies the data, then calls the subscribers on the calling thread before the function returns. The event
+	/// view and its pointers are valid only during the callback. A fault in one callback does not stop delivery to the
+	/// other subscribers.
 	/// @param context The publisher plugin context. It must not be null.
 	/// @param request The event request. It must not be null. Set structSize to at least PublishEventRequestRequiredSize
 	/// and flags to zero. Use a null-terminated name of 1 to 127 bytes. Use lowercase letters or digits, with periods,

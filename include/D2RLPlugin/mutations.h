@@ -270,8 +270,8 @@ struct MutationService {
 	static constexpr ServiceId Id         = ServiceId::Mutation;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                           serviceSize;
-	uint32_t                           serviceVersion;
+	uint32_t serviceSize;
+	uint32_t serviceVersion;
 
 	/// Starts an empty transaction owned by the calling plugin.
 	/// @param context The plugin context. It must not be null.
@@ -286,7 +286,7 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::BeginTransactionFn      beginTransaction;
+	Mutations::BeginTransactionFn beginTransaction;
 
 	/// Stages a byte patch. It copies the request and both byte arrays without changing game memory.
 	/// @param context The plugin context. It must not be null.
@@ -307,7 +307,7 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::StageBytePatchFn        stageBytePatch;
+	Mutations::StageBytePatchFn stageBytePatch;
 
 	/// Stages a near relative call or jump. It copies the request and expected bytes without changing game memory.
 	///
@@ -332,12 +332,12 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::StageRel32PatchFn       stageRel32Patch;
+	Mutations::StageRel32PatchFn stageRel32Patch;
 
 	/// Stages an inline hook. It copies the request and expected bytes without changing game memory.
 	///
-	/// While the plugin loads, this call must come from the thread that loads the plugin. A call from a different thread
-	/// returns Unsupported. After commit succeeds, use getInlineHookOriginal to get a pointer that calls the original code.
+	/// While the plugin loads, call it from the thread that loads the plugin. After commit succeeds, use
+	/// getInlineHookOriginal to get a pointer that calls the original code.
 	/// @param context The plugin context. The plugin must declare PluginFlags::NativeHooks.
 	/// @param transaction A transaction handle from beginTransaction.
 	/// @param request The hook request. Set structSize to InlineHookRequestSize. Supply 5 bytes through 1 MiB of expected
@@ -357,16 +357,15 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::StageInlineHookFn       stageInlineHook;
+	Mutations::StageInlineHookFn stageInlineHook;
 
 	/// Validates and applies all staged operations in a transaction. A transaction can enter commit only once.
 	///
-	/// While the plugin loads, a commit with a staged inline hook must come from the thread that loads the plugin.
-	/// A call from a different thread returns Unsupported in this case.
-	///
 	/// Check both the return value and the CommitResult. If an operation fails during application, D2RLoader tries to
-	/// restore the changes. Rollback can fail. A relay slot keeps its bytes after rollback once D2RLoader starts writing it.
-	/// Cancel the failed transaction to release it and retry any cleanup that is still necessary.
+	/// restore the changes, and rollback can fail. A relay slot keeps its bytes after rollback once D2RLoader starts
+	/// writing it. Cancel the failed transaction to release it and retry any cleanup that is still necessary.
+	///
+	/// While the plugin loads, a commit with a staged inline hook must come from the thread that loads the plugin.
 	/// @param context The plugin context. It must not be null.
 	/// @param transaction A transaction handle from beginTransaction.
 	/// @param result A writable pointer that receives the outcome and, when available, the failure reason and operation
@@ -391,7 +390,7 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::CommitFn                commit;
+	Mutations::CommitFn commit;
 
 	/// Gets the pointer that calls the original code for an inline hook. It is available only after commit succeeds.
 	/// @param context The plugin context. It must not be null.
@@ -428,14 +427,13 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	Mutations::CancelTransactionFn     cancelTransaction;
+	Mutations::CancelTransactionFn cancelTransaction;
 
 	/// Reserves a 16-byte slot in the .relays section of D2R.exe and returns its RVA at once. The slot jumps to the
 	/// requested target after commit writes it.
 	///
-	/// Check HasMutationServiceField with MutationServiceStageRelayFieldEnd before calling. Use the returned RVA as the
-	/// target of a relative patch in the same transaction. Commit writes the slot before the patches that use it.
-	/// Only a relay operation can write inside the relay section.
+	/// Use the returned RVA as the target of a relative patch in the same transaction. Commit writes the slot before the
+	/// patches that use it. Only a relay operation can write inside the relay section.
 	///
 	/// Each load of a plugin can use up to 256 slots. A slot that D2RLoader starts writing keeps its bytes after
 	/// rollback or unload. D2RLoader never reuses it in the same process. It counts toward the limit until the next load.
@@ -458,7 +456,7 @@ struct MutationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	Mutations::StageRelayFn            stageRelay;
+	Mutations::StageRelayFn stageRelay;
 };
 
 inline constexpr uint32_t MutationServiceSize               = static_cast<uint32_t>(sizeof(MutationService));
