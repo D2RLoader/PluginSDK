@@ -29,6 +29,7 @@
 #include <D2RLPlugin/panels.h>
 #include <D2RLPlugin/patching.h>
 #include <D2RLPlugin/plugin_communication.h>
+#include <D2RLPlugin/plugin_data.h>
 #include <D2RLPlugin/reimplementation_exports.h>
 #include <D2RLPlugin/resource.h>
 #include <D2RLPlugin/resources.h>

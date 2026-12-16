@@ -72,6 +72,9 @@ enum class ServiceId : uint32_t {
 	/// Selects SkillService for skill levels, selected skills, and skill calculations of a unit.
 	/// @since 0.6.0
 	Skill               = 26,
+	/// Selects PluginDataService for plugin values of the shared, character, game, and unit scopes.
+	/// @since 0.6.0
+	PluginData          = 27,
 };
 
 /// Reports the outcome of a service query. D2RLoader returns one of these values.

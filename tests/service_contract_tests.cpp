@@ -988,7 +988,7 @@ static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::Afte
 static_assert(static_cast<uint32_t>(D2RL::Panels::ControllerRoutePlacement::AfterHirelingInventory) == 6);
 static_assert(D2RL::PanelServiceRequiredSize == 96);
 
-static_assert(sizeof(D2RL::ResourceService) == 32);
+static_assert(sizeof(D2RL::ResourceService) == 104);
 static_assert(alignof(D2RL::ResourceService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ResourceService::Id) == 2);
 static_assert(D2RL::ResourceService::AbiVersion == 1);
@@ -998,6 +998,19 @@ static_assert(offsetof(D2RL::ResourceService, registerResource) == 8);
 static_assert(offsetof(D2RL::ResourceService, unregisterResource) == 16);
 static_assert(offsetof(D2RL::ResourceService, getRegistrationInfo) == 24);
 static_assert(D2RL::ResourceServiceRequiredSize == 32);
+static_assert(D2RL::ResourceServiceRegisterTableRowsFieldEnd == 40);
+static_assert(D2RL::ResourceServiceUnregisterTableRowsFieldEnd == 48);
+static_assert(D2RL::ResourceServiceRegisterJsonEntriesFieldEnd == 56);
+static_assert(D2RL::ResourceServiceUnregisterJsonEntriesFieldEnd == 64);
+static_assert(D2RL::ResourceServiceOpenGameFileFieldEnd == 72);
+static_assert(D2RL::ResourceServiceGetGameFileSizeFieldEnd == 80);
+static_assert(D2RL::ResourceServiceReadGameFileFieldEnd == 88);
+static_assert(D2RL::ResourceServiceCloseGameFileFieldEnd == 96);
+static_assert(D2RL::ResourceServiceGameFileExistsFieldEnd == 104);
+static_assert(static_cast<uint32_t>(D2RL::Resources::Result::WrongThread) == 12);
+static_assert(static_cast<uint32_t>(D2RL::Resources::Result::LimitReached) == 13);
+static_assert(D2RL::CustomTables::TableRegistrationRequiredSize == 40);
+static_assert(D2RL::CustomTables::TableRegistrationExtendsTableFieldEnd == 48);
 
 static_assert(sizeof(D2RL::SharedEventService) == 72);
 static_assert(alignof(D2RL::SharedEventService) == 8);
@@ -1039,6 +1052,22 @@ static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::AuraRangeCalc)
 static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::PetMax) == 26);
 static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::Calc1) == 37);
 static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::ELenSymPerCalc) == 53);
+
+static_assert(sizeof(D2RL::PluginDataService) == 72);
+static_assert(alignof(D2RL::PluginDataService) == 8);
+static_assert(static_cast<uint32_t>(D2RL::PluginDataService::Id) == 27);
+static_assert(D2RL::PluginDataService::AbiVersion == 1);
+static_assert(offsetof(D2RL::PluginDataService, setData) == 8);
+static_assert(offsetof(D2RL::PluginDataService, unregisterDataChangedListener) == 64);
+static_assert(D2RL::PluginDataServiceRequiredSize == 72);
+static_assert(D2RL::PluginDataServiceUnregisterDataChangedListenerFieldEnd == 72);
+static_assert(static_cast<uint32_t>(D2RL::PluginData::Result::CallbackFault) == 10);
+static_assert(static_cast<uint32_t>(D2RL::PluginData::Scope::Shared) == 1 && static_cast<uint32_t>(D2RL::PluginData::Scope::Unit) == 4);
+static_assert(D2RL::PluginData::TargetSize == 24 && D2RL::PluginData::CharacterDataEventSize == 24);
+static_assert(D2RL::PluginData::CharacterDataListenerSize == 32 && D2RL::PluginData::DataChangedListenerSize == 32);
+static_assert(D2RL::PluginData::DataChangedEventSize == 48);
+static_assert(D2RL::PluginData::SendToClients == 1U && D2RL::PluginData::DataChangedRemoved == 1U);
+static_assert(D2RL::PluginData::CharacterDataSaveMismatch == 1U && D2RL::PluginData::CharacterDataDamaged == 2U && D2RL::PluginData::CharacterDataNoFile == 4U);
 
 static_assert(sizeof(D2RL::ThreadService) == 64);
 static_assert(alignof(D2RL::ThreadService) == 8);
@@ -2181,6 +2210,7 @@ auto main() -> int {
 	TestService<D2RL::StatService>(24);
 	TestService<D2RL::UnitService>(25);
 	TestService<D2RL::SkillService>(26);
+	TestService<D2RL::PluginDataService>(27);
 	TestService<D2RL::ThreadService>(13);
 	TestService<D2RL::WidgetService>(12);
 	TestRawQuery();

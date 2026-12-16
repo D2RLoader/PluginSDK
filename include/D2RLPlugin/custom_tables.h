@@ -156,6 +156,11 @@ struct TableRegistration {
 	/// The distance in bytes between consecutive definitions. Set this to ColumnDefinitionSize for a version 1 array.
 	/// The limit is 4,096 bytes. With this stride, a later SDK version can add fields and still read version 1 arrays.
 	uint32_t                columnStride;
+	/// The stock table file name without a folder or extension, or null for an independent table.
+	/// The extension follows the stock row order. Use copyRows and the stock row index to read its columns.
+	/// A column absent from the decoded BIN link text reads as zero.
+	/// @since 0.6.0
+	const char*             extendsTable;
 };
 
 /// Describes one exact table bank. D2RLoader fills this structure when getTableInfo succeeds.
@@ -192,6 +197,7 @@ inline constexpr uint32_t ColumnDefinitionSize          = static_cast<uint32_t>(
 inline constexpr uint32_t ColumnDefinitionRequiredSize  = static_cast<uint32_t>(offsetof(ColumnDefinition, reserved) + sizeof(uint32_t));
 inline constexpr uint32_t TableRegistrationSize         = static_cast<uint32_t>(sizeof(TableRegistration));
 inline constexpr uint32_t TableRegistrationRequiredSize = static_cast<uint32_t>(offsetof(TableRegistration, columnStride) + sizeof(uint32_t));
+inline constexpr uint32_t TableRegistrationExtendsTableFieldEnd = static_cast<uint32_t>(offsetof(TableRegistration, extendsTable) + sizeof(const char*));
 inline constexpr uint32_t TableInfoSize                 = static_cast<uint32_t>(sizeof(TableInfo));
 inline constexpr uint32_t TableInfoRequiredSize         = static_cast<uint32_t>(offsetof(TableInfo, reserved));
 
@@ -245,7 +251,8 @@ static_assert(offsetof(TableRegistration, columns) == 24);
 static_assert(offsetof(TableRegistration, columnCount) == 32);
 static_assert(offsetof(TableRegistration, columnStride) == 36);
 static_assert(TableRegistrationRequiredSize == 40);
-static_assert(sizeof(TableRegistration) == 40);
+static_assert(offsetof(TableRegistration, extendsTable) == 40);
+static_assert(sizeof(TableRegistration) == 48);
 static_assert(offsetof(TableInfo, structSize) == 0);
 static_assert(offsetof(TableInfo, flags) == 4);
 static_assert(offsetof(TableInfo, handle) == 8);
