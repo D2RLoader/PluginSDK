@@ -702,7 +702,7 @@ struct MonsterDropEvent {
 	uint32_t          structSize;
 	/// The kind of death drop. A listener cannot change it.
 	MonsterDropSource source;
-	/// The action for this drop. It starts at Native.
+	/// The action for this drop. It starts at Native. Use only Native or Skip.
 	MonsterDropAction action;
 	uint32_t          reserved;
 	/// The monster that died.
@@ -1198,7 +1198,9 @@ struct LifecycleService {
 	///
 	/// The Normal decision runs before MonsterDeathEvent. The Colossal decision runs after that notice. Skip stops
 	/// the corresponding drop, including a quest roll of that death. The notice and independent death effects still run.
-	/// A fault logs the plugin name and discards the listener's change. The third fault removes the listener.
+	/// A plugin exception or an action other than Native or Skip counts as one fault for this registration. D2RLoader
+	/// logs the plugin name and restores Native even if an earlier listener chose Skip. Later listeners can still change
+	/// the action. The third fault removes this registration, including any combination of these two kinds of fault.
 	/// Remove it with unregisterListener.
 	/// @param context The non-null plugin context.
 	/// @param listener The non-null listener description. userData may be null.
