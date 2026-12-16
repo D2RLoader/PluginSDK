@@ -23,11 +23,9 @@ namespace Mutations {
 // one function or hook one site. Use an inline hook only when neither fits.
 //
 // An image relay is a 16-byte slot inside D2R.exe that jumps to plugin code.
-// Use it when a relative call or jump must reach a function outside D2R.exe:
-// stage the relay, then stage a relative patch whose targetRva is the returned
-// relay RVA. A relative patch may target a relay slot only when the same plugin
-// staged it in the same transaction, or wrote it in an earlier transaction that
-// is still committed. Only relay operations can write inside the relay section.
+// For code in the calling plugin, stageRel32Patch stages the relay itself.
+// For other code outside D2R.exe, use stageRelay first. Only relay operations
+// can write inside the relay section.
 /// Identifies a transaction that D2RLoader created for the plugin through beginTransaction.
 ///
 /// Use it to stage operations, commit the transaction, or cancel it. InvalidTransactionHandle identifies no transaction.
@@ -198,10 +196,10 @@ struct Rel32PatchRequest {
 	uint32_t       expectedSize;
 	/// The instruction to write. Select Call or Jump.
 	Rel32PatchKind kind;
-	/// The destination as a byte offset from the base of D2R.exe. Use a relay RVA for a destination outside D2R.exe.
-	/// The same plugin must have staged the relay in this transaction or written it in one that is still committed.
-	/// A destination inside the module of the calling plugin needs no relay: give its address minus the base of
-	/// D2R.exe. D2RLoader then stages the relay slot itself, and the slot counts toward the limit of the plugin.
+	/// The destination address minus the base of D2R.exe, as an unsigned 64-bit offset. For executable code in the
+	/// calling plugin's module, D2RLoader stages a relay automatically. It counts toward the plugin's relay limit.
+	/// For other destinations outside D2R.exe, use a relay RVA from stageRelay. The same plugin must have staged
+	/// that slot in this transaction or written it in an earlier transaction that is still committed.
 	uint64_t       targetRva;
 	/// The total number of bytes to write, including the instruction and any NOPs. Supply 5 through MaxPatchSize bytes.
 	uint32_t       size;
@@ -569,23 +567,24 @@ struct MutationService {
 
 	/// Stages a near relative call or jump. It copies the request and expected bytes without changing game memory.
 	///
-	/// Both RVAs must be inside D2R.exe. Use stageRelay for a destination outside the image. A relay target must start
-	/// at a slot that this plugin staged in this transaction or wrote in an earlier transaction that is still committed.
-	/// Commit checks these rules and fills any bytes after the five-byte instruction with NOPs.
+	/// The patch site must be in D2R.exe. Code in the calling plugin's module needs no separate stageRelay call.
+	/// For other destinations outside the image, use stageRelay. See Rel32PatchRequest.targetRva for the slot rules.
+	/// Commit checks the range and fills any bytes after the five-byte instruction with NOPs.
 	/// @param context The plugin context. It must not be null.
 	/// @param transaction A transaction handle from beginTransaction.
 	/// @param request The patch request. Set structSize to Rel32PatchRequestSize. Set size to 5 bytes through 1 MiB and make
 	/// expectedSize match it.
 	/// @param operation A writable pointer that receives the staged operation handle.
 	/// @retval Success The patch is staged and operation has its handle.
-	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval Unsupported flags or reserved is not zero, or an automatic relay is required but the pool is unavailable.
 	/// @retval InvalidArgument context, request, operation, or expected is null, structSize is too small, kind is not
-	/// Call or Jump, the sizes do not match or are outside the allowed range, or D2RLoader could not initialize operation.
+	/// Call or Jump, the sizes do not match or are outside the allowed range, the target in the calling module is not
+	/// executable, or D2RLoader could not initialize operation.
 	/// @retval NotFound The transaction does not exist or belongs to a different plugin.
 	/// @retval InvalidState The transaction no longer accepts staged operations.
 	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
 	/// @retval CallbackFault D2RLoader could not read the request or expected bytes, or could not write the new handle.
-	/// @retval Unavailable D2RLoader caught a C++ exception while it staged the patch.
+	/// @retval Unavailable D2RLoader could not reserve an automatic relay or caught a C++ exception during staging.
 	/// @side shared
 	/// @thread any
 	/// @when any
