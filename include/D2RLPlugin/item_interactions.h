@@ -670,7 +670,8 @@ struct VendorPriceEvent {
 	UnitHandle      player;
 	/// The item for which the game is computing a price.
 	UnitHandle      item;
-	/// The vendor for the operation.
+	/// The active vendor on this side, or InvalidUnitHandle if the game cannot identify a matching NPC.
+	/// A price calculation can run without an open shop. Sometimes only one side has a valid handle.
 	UnitHandle      vendor;
 	/// The price in gold. It starts at nativePrice. A plugin can set it to zero or a positive price.
 	int32_t         price;
@@ -1372,6 +1373,8 @@ struct ItemInteractionService {
 	///
 	/// The host game thread and the client thread call the listener. Each listener sees the price set by the listeners
 	/// before it. Give the same price on the host and client so that the client shows the price that the host applies.
+	/// Use inputs that agree on both sides. For example, for Buy, set price to nativePrice / 2 on both sides.
+	/// If you apply a discount only when vendor is valid, the price shown can differ from the price charged.
 	/// In single player one plugin can receive both calls. The game can price many items in one frame, so return quickly.
 	///
 	/// D2RLoader logs a callback fault or a negative price and restores the game's price before the next listener runs.
