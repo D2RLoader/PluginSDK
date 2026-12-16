@@ -23,6 +23,7 @@
 #include <D2RLPlugin/localization.h>
 #include <D2RLPlugin/logging.h>
 #include <D2RLPlugin/mutations.h>
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/network.h>
 #include <D2RLPlugin/overlay.h>
 #include <D2RLPlugin/panels.h>
@@ -36,5 +37,6 @@
 #include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
+#include <D2RLPlugin/units.h>
 #include <D2RLPlugin/version.h>
 #include <D2RLPlugin/widgets.h>

@@ -66,6 +66,9 @@ enum class ServiceId : uint32_t {
 	/// Selects StatService for reading and changing unit stats.
 	/// @since 0.4.0
 	Stat                = 24,
+	/// Selects UnitService for unit handles and reads of units, players, and the game session.
+	/// @since 0.6.0
+	Unit                = 25,
 };
 
 /// Reports the outcome of a service query. D2RLoader returns one of these values.

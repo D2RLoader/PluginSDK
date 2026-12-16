@@ -366,6 +366,7 @@ const tableIcons: Record<string, string> = {
 	SharedEventService: "mdi:broadcast",
 	StatService: "mdi:chart-bar",
 	ThreadService: "mdi:clock-fast",
+	UnitService: "mdi:account-box-outline",
 	WidgetService: "mdi:widgets-outline",
 };
 
