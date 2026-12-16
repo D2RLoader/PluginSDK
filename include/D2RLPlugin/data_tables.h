@@ -771,7 +771,6 @@ struct DataTableService {
 	/// @retval WrongThread The caller is outside the permitted threads.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
 	/// @retval Unavailable Removal failed.
-	/// @retval CallbackFault D2RLoader caught a structured exception.
 	/// @side shared
 	/// @thread owner
 	/// @when any
