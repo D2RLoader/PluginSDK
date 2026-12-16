@@ -320,16 +320,20 @@ struct ResourceService {
 
 	/// Adds rows to a stock table each time it loads. The rows follow the mod rows in plugin load and registration order.
 	///
-	/// Columns match by name without regard to case. Unknown columns are ignored and missing columns are empty.
-	/// The first table column supplies the key. D2RLoader skips a key that the table already has.
-	/// D2RLoader refuses the whole registration if the active mod ships the table as a .bin file without its .txt file in any selected bank.
+	/// Columns match by name without regard to ASCII case. D2RLoader ignores unknown or unnamed columns and cells
+	/// beyond the header. Missing columns stay empty. Name the first column of the stock table in the header to supply
+	/// the key. D2RLoader skips a row if that key is missing, empty or already in the table.
+	///
+	/// D2RLoader refuses the whole registration if the active mod ships the table as a .bin file without its .txt file
+	/// in any selected bank.
 	/// If D2RLoader can only identify this case when the table loads, it skips the rows for that load.
 	/// @param context The plugin context. It cannot be null.
 	/// @param registration The table name, selected banks, and text. It cannot be null.
 	/// @param handle Receives the registration handle. It cannot be null.
 	/// @retval Success D2RLoader copied the input for the next table load.
 	/// @retval InvalidArgument A required argument is missing or the name or text is invalid.
-	/// @retval Unsupported A flag, reserved field, or bank bit is not supported, or the active mod ships the table as a .bin file without its .txt file in a selected bank.
+	/// @retval Unsupported A flag, reserved field or bank bit is not supported, or the active mod ships the table as a
+	/// .bin file without its .txt file in a selected bank.
 	/// @retval OwnerInactive The plugin is not loading or active.
 	/// @retval Unavailable D2RLoader could not complete the registration.
 	/// @retval CallbackFault D2RLoader could not read the input or write the handle.
