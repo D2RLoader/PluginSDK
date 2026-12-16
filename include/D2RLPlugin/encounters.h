@@ -1200,6 +1200,7 @@ struct EncounterService {
 	/// Summons and registers a pet near its owner with the skill's common stock setup and passive effects.
 	///
 	/// Use CombatService::castSkill for the full behavior of the skill.
+	/// The pet gets a native owner record only if the skill's stock server function stores one.
 	/// A pet summoned above the limit counts toward later stock limits and can be removed by them.
 	/// @param context The plugin context.
 	/// @param request The owner and skill settings. Set structSize to SummonPetRequestSize.
