@@ -41,7 +41,7 @@ enum class Result : uint32_t {
 	OwnerInactive    = 5,
 	/// The handle belongs to a different plugin.
 	OwnerMismatch    = 6,
-	/// D2RLoader caught a fault during registration, for example while reading input or writing the handle.
+	/// D2RLoader caught a fault during the call, for example while reading input or writing a result.
 	CallbackFault    = 7,
 	/// The call came from a thread that the function does not accept. Nothing changed.
 	/// @since 0.6.0
@@ -131,7 +131,7 @@ struct CrushingBlowEvent {
 };
 
 /// Selects how D2RLoader applies a timed state. The listener can change this action.
-/// If a listener sets an unlisted action, D2RLoader ignores all edits from that call.
+/// An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.4.0
 enum class StateAction : uint32_t {
@@ -248,7 +248,7 @@ struct TimedStateEvent {
 inline constexpr uint32_t LastItemEffectHandler = 40;
 
 /// Selects whether an item or skill effect handler runs. The listener can change this action.
-/// If a listener sets an unlisted action, D2RLoader ignores the edit.
+/// An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.4.0
 enum class ItemEffectAction : uint32_t {
@@ -300,7 +300,7 @@ struct ItemEffectEvent {
 };
 
 /// Selects what happens to a pending item skill cast. The listener can change this action while the result is Pending.
-/// If a listener sets an unlisted action, D2RLoader ignores the edit.
+/// An unlisted action during Pending restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.4.0
 enum class ProcAction : uint32_t {
@@ -405,7 +405,7 @@ struct ReflectedDamageEvent {
 	/// The game's handler index: 6 for physical, 10 for lightning, 11 for fire, or 12 for cold.
 	uint32_t                handler;
 	/// The game's damage result flags. D2RLoader starts with NativeReflectedResultFlags.
-	/// A listener can change them. If the value is above 0xFFFF, D2RLoader ignores all edits from that call.
+	/// A value above 0xFFFF restores the game's decision and counts as a listener fault.
 	uint32_t                resultFlags;
 	/// The identity of the unit with the item stat that reflects the damage.
 	Lifecycle::UnitIdentity owner;
@@ -439,7 +439,7 @@ enum class SkillCostPhase : uint32_t {
 };
 
 /// Selects who pays the cost of a skill. The listener can change this action only in Payment.
-/// During Check and Payment, an unlisted action causes D2RLoader to ignore all edits from that call.
+/// During Check and Payment, an unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.4.0
 enum class SkillCostAction : uint32_t {
@@ -618,16 +618,15 @@ enum class HitRoll : uint32_t {
 	DeadlyStrike    = 8,
 };
 
-/// Selects the result of a roll. The listener can change this action. If a listener sets an unlisted action,
-/// D2RLoader ignores all edits from that call.
+/// Selects the result of a roll. An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class HitRollAction : uint32_t {
 	/// Roll with chance.
 	Roll    = 0,
-	/// The roll succeeds without a roll. Do not call any later listeners.
+	/// Forces success and stops later listeners. The game still advances its random sequence as for a normal roll.
 	Succeed = 1,
-	/// The roll fails without a roll. Do not call any later listeners.
+	/// Forces failure and stops later listeners. The game still advances its random sequence as for a normal roll.
 	Fail    = 2,
 };
 
@@ -650,7 +649,7 @@ struct HitRollEvent {
 	/// The chance in percent that the game rule gives, after its own limits (for example 5 to 95 for ToHit).
 	int32_t       nativeChance;
 	/// The chance in percent to use, from 0 to 100. D2RLoader starts with nativeChance. The listener can change it.
-	/// A value outside 0 to 100 invalidates all edits from that call.
+	/// A value outside 0 to 100 restores the game's decision and counts as a listener fault.
 	int32_t       chance;
 	/// The rule for the roll. D2RLoader starts with Roll. The listener can change it.
 	HitRollAction action;
@@ -698,7 +697,7 @@ struct MitigationEvent {
 	/// The positive amount before mitigation, in 8.8 fixed point.
 	int32_t     baseDamage;
 	/// The effective resistance in percent, with cap and pierce, from -100 to 100. The listener can change it.
-	/// 100 removes all damage of the type. A value outside -100 to 100 invalidates all edits from that call.
+	/// 100 removes all damage of the type. A value outside that range restores the game's decision and counts as a fault.
 	int32_t     resistance;
 	/// The flat reduction in 8.8 fixed point, zero or more. The listener can change it.
 	int32_t     flatReduction;
@@ -710,8 +709,7 @@ struct MitigationEvent {
 	uint32_t    flags;
 };
 
-/// Selects what happens to a hit at the hit decision. If a listener sets an unlisted action,
-/// D2RLoader ignores all edits from that call.
+/// Selects what happens to a hit. An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class HitAction : uint32_t {
@@ -779,7 +777,7 @@ struct HitResultEvent {
 	uint32_t    reserved;
 };
 
-/// Selects what happens to a life tick. If a listener sets an unlisted action, D2RLoader ignores all edits from that call.
+/// Selects what happens to a life tick. An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class LifeTickAction : uint32_t {
@@ -815,8 +813,7 @@ struct LifeTickEvent {
 	uint32_t       lethal;
 };
 
-/// Selects what happens at a death decision. If a listener sets an unlisted action, D2RLoader ignores all edits from
-/// that call.
+/// Selects what happens at a death decision. An unlisted action restores the game's decision and counts as a listener fault.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class DeathAction : uint32_t {
@@ -1089,9 +1086,9 @@ using TimedStateCallback      = void(__cdecl*)(const PluginContext* context, Tim
 /// @origin d2rloader
 /// @since 0.4.0
 using ItemEffectCallback      = void(__cdecl*)(const PluginContext* context, ItemEffectEvent* event, void* userData) noexcept;
-/// Receives a pending item skill cast or its final result. Only a change to action during Pending affects the cast.
+/// Receives a pending item skill cast or its final result. Only changes to action and level during Pending affect the cast.
 ///
-/// Do not free units or start a new effect on the target during this call.
+/// Do not free units or start a new effect on the unit that took the triggering hit during this call.
 /// @param context The context of the plugin that registered the listener. It cannot be null.
 /// @param event The item skill cast event. It cannot be null. It and its native pointers are valid only for this call.
 /// @param userData The pointer supplied in ProcCastListener. It can be null.
@@ -1553,7 +1550,7 @@ enum class AuraSource : uint32_t {
 	Skill  = 0,
 	/// The aura of an equipped item (event 9).
 	Item   = 1,
-	/// An aura that a plugin started with startAura (event 9).
+	/// An aura that a plugin started with startAura. D2RLoader schedules its pulses separately from item auras.
 	Plugin = 2,
 };
 
@@ -2652,8 +2649,8 @@ struct CombatService {
 	/// target from the callback. A registration made during load starts after load succeeds. D2RLoader removes the
 	/// listener when the plugin unloads.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// If the listener faults, D2RLoader logs the fault and restores the game's damage before the next listener.
+	/// D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to CrushingBlowListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2685,8 +2682,8 @@ struct CombatService {
 	///
 	/// A listener can also change the level of an ordinary timed state. Burn and poison ignore a changed level.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to TimedStateListenerSize and flags to zero. Set stateId to one
 	/// state or AnyState for all states.
@@ -2705,7 +2702,8 @@ struct CombatService {
 
 	/// Removes a combat listener that belongs to the calling plugin.
 	///
-	/// A listener can remove itself from its callback. Other removals wait for running calls to that listener to finish.
+	/// Removal waits for calls to that listener on other threads. A callback can remove itself or a listener that
+	/// called it on the same thread. Keep userData valid until those calls return.
 	/// Cleanup also accepts a plugin that is faulted or closing.
 	/// @param context The plugin context.
 	/// @param handle The handle from a successful combat listener registration.
@@ -2727,8 +2725,8 @@ struct CombatService {
 	/// For an item stat, argument holds the stat ID in bits 32 to 47 and the layer in the low 32 bits.
 	/// Mirrored Blades sends this event as handler 16. Set action to Skip to stop the handler and the remaining listeners.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to ItemEffectListenerSize and flags to zero. Set handler to a
 	/// value from 1 to 40 or AnyHandler for all handlers.
@@ -2756,8 +2754,8 @@ struct CombatService {
 	/// Cast means skill setup and start handlers ran, even if the skill has no effect. The caster owns the item stat
 	/// unless the skill uses ItemTgtDo. Then the target casts it. An ItemTgtDo proc without a target sends no event.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault. During Pending it restores the game's decision
+	/// before the next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to ProcCastListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2780,8 +2778,8 @@ struct CombatService {
 	/// The retail flags are NativeReflectedResultFlags (0x4021). If damage is zero or less after all listeners, the game
 	/// applies no damage. Later listeners can still change damage that an earlier listener removed.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to ReflectedDamageListenerSize and flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2803,8 +2801,8 @@ struct CombatService {
 	/// and the tooltip mana number. ListenerIncludeCharges adds charge and ammunition events.
 	/// In Payment, Handled stops the remaining listeners and skips the game's payment.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to SkillCostListenerSize and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2826,8 +2824,8 @@ struct CombatService {
 	/// was positive before resistance. This includes hits against immune targets. Set damage in 8.8 fixed-point units.
 	/// A value of 256 is one hit point. Negative damage counts as zero. For a missile hit, attacker is the missile.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event. D2RLoader removes
-	/// the listener after its third fault. If the listener sets a value that is not valid, D2RLoader ignores the change and logs it once.
+	/// If the listener faults, D2RLoader logs the fault and restores the game's damage before the next listener.
+	/// D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to DamageListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2849,9 +2847,8 @@ struct CombatService {
 	/// rolls. The commit point is the roll: nothing of the hit has happened yet. A forced result stops the remaining
 	/// listeners. With no change, the game rolls as usual.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to HitRollListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2877,9 +2874,8 @@ struct CombatService {
 	/// damage build event. Put a change for one target into the mitigation listener or the hit listener. A direct
 	/// effect that does not reach the resistance step gives no damage build event.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// If the listener faults, D2RLoader logs the fault and restores the game's damage before the next listener.
+	/// D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to DamageBuildListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2900,9 +2896,8 @@ struct CombatService {
 	/// The commit point is the resistance step of the type. The changes apply only to this hit. The damage listeners
 	/// then see the amount that results.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to MitigationListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2925,9 +2920,8 @@ struct CombatService {
 	/// and a cancel does not undo them. A cancel removes no life, gives the target no status of this hit (cold, poison,
 	/// burn, freeze, knockback), and shows no hit reaction. It stops the remaining listeners.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to HitListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -2989,7 +2983,9 @@ struct CombatService {
 
 	/// Deals a hit from a source to a target with six damage amounts. The hit passes the hit listeners with HitPlugin.
 	///
-	/// This is the supported way to replay or forward a hit. Do not call it from a combat listener of the same target.
+	/// This is the supported way to replay or forward a hit. During a hit, including Crushing Blow and proc callbacks,
+	/// you can apply damage to a different target. Wait until the callbacks return to hit the same target again.
+	/// For a when-struck proc, the hit target is the item owner. The proc can target the attacker.
 	///
 	/// With resistance, the game uses the missile or skill hit form. ApplyNoResistance uses the melee hit form with
 	/// final amounts, as the game does after melee mitigation. The hit form selects which item events the game sends.
@@ -3020,7 +3016,8 @@ struct CombatService {
 	/// allocation leaves the target unchanged.
 	/// @retval StaleHandle A handle belongs to a game that ended.
 	/// @retval NotFound A unit is not in the game.
-	/// @retval CallbackFault D2RLoader caught a fault while it read request or wrote result.
+	/// @retval CallbackFault D2RLoader could not read the arguments or unit, or write result. It checks the result buffer
+	/// before the hit. If the buffer becomes unwritable during the hit, the final write can fail after damage was dealt.
 	/// @side server
 	/// @thread game
 	/// @when active
@@ -3031,9 +3028,8 @@ struct CombatService {
 	///
 	/// This covers poison, burn, open wounds, and drains. The commit point is the life write of the tick.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to LifeTickListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -3054,9 +3050,8 @@ struct CombatService {
 	/// The commit point is the start of the death: the life is zero, and the death effects and the drop did not run.
 	/// With Spare, the unit lives with event.life (at least one hit point). The remaining listeners do not run.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to UnitDeathListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -3099,11 +3094,11 @@ struct CombatService {
 	///
 	/// If the listener faults, D2RLoader logs the fault. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
-	/// @param listener The listener to copy. Set structSize to TimedStateEndListenerSize, flags and both reserved fields
-	/// to zero, and stateId to one state or AnyState.
+	/// @param listener The listener to copy. Set structSize to TimedStateEndListenerSize, flags to zero, and stateId
+	/// to one state or AnyState.
 	/// @param handle Receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener and wrote its handle.
-	/// @retval Unsupported flags or a reserved field is not zero.
+	/// @retval Unsupported flags is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
 	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
 	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
@@ -3132,7 +3127,8 @@ struct CombatService {
 	/// @retval Unavailable The host game thread has no active game.
 	/// @retval StaleHandle A handle belongs to a game that ended.
 	/// @retval NotFound A unit is not in the game.
-	/// @retval CallbackFault D2RLoader caught a fault while it read request or wrote result.
+	/// @retval CallbackFault D2RLoader could not read the arguments or unit, or write result. It checks the result buffer
+	/// before it applies the state. If the buffer becomes unwritable during the call, the state may already be active.
 	/// @side server
 	/// @thread game
 	/// @when active
@@ -3203,9 +3199,8 @@ struct CombatService {
 
 	/// Registers a listener that can skip the cast of an aura pulse. A skip does not end the aura.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to AuraTickListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success.
@@ -3253,7 +3248,8 @@ struct CombatService {
 	/// @retval Unavailable The host game thread has no active game, or D2RLoader could not add the aura's stat list.
 	/// @retval StaleHandle The unit handle belongs to a game that ended.
 	/// @retval NotFound The unit is not in the game.
-	/// @retval CallbackFault D2RLoader caught a fault while it read or wrote the arguments or read the unit.
+	/// @retval CallbackFault D2RLoader caught a fault while it read or wrote the arguments or read the unit. It checks
+	/// the handle buffer before it starts the aura. If the final write fails, it removes the aura's stat list.
 	/// @side server
 	/// @thread game
 	/// @when active
@@ -3281,9 +3277,8 @@ struct CombatService {
 
 	/// Registers a skill use listener. Its decision applies before the game starts or refuses the skill.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to SkillUseListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle for unregisterListener.
@@ -3304,9 +3299,8 @@ struct CombatService {
 	/// Events are guaranteed only for casts that start after registration.
 	/// A cast that starts earlier can give later events or no events.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to SkillStartListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle for unregisterListener.
@@ -3327,9 +3321,8 @@ struct CombatService {
 	/// Events are guaranteed only for casts that start after registration.
 	/// A cast that starts earlier can give later events or no events.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to SkillDoListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle for unregisterListener.
@@ -3382,7 +3375,8 @@ struct CombatService {
 	/// @retval StaleHandle A unit handle belongs to a different game session.
 	/// @retval NotFound A unit is no longer in the game.
 	/// @retval OwnerInactive The plugin is not active.
-	/// @retval CallbackFault D2RLoader could not read the request or write the result.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. It checks the result buffer before the cast.
+	/// If the final write fails, the game may already have applied the skill.
 	/// @side server
 	/// @thread game
 	/// @when active
@@ -3414,6 +3408,7 @@ struct CombatService {
 	/// @param skillId The Skills.txt row or GlobalSkillCooldown.
 	/// @param frames The duration, from 0 through MaxSkillCooldownFrames.
 	/// @retval Success D2RLoader set the cooldown.
+	/// @retval Refused The player is dead and frames is positive. The cooldown did not change.
 	/// @retval InvalidArgument A handle is invalid, the unit is not a player, the row is unknown, or frames is out of range.
 	/// @retval WrongThread The call came from outside the game and UI threads.
 	/// @retval Unavailable There is no active game or the game could not create the cooldown.
@@ -3429,9 +3424,8 @@ struct CombatService {
 	/// Registers a listener that can change the frames of a cooldown before the game writes it.
 	/// The listener runs on both sides. It does not run when the client applies a host correction.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// If the listener faults, D2RLoader logs the fault and restores the game's duration before the next listener.
+	/// D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to SkillCooldownListenerSize and set flags and reserved to zero.
 	/// @param handle Receives the listener handle on success. Use unregisterListener to remove it.
@@ -3510,7 +3504,8 @@ struct CombatService {
 	/// @retval StaleHandle The player handle belongs to a different game session.
 	/// @retval NotFound The player is no longer in the game.
 	/// @retval OwnerInactive The plugin is not active.
-	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. It writes rank before it changes the skill.
+	/// If the game faults during the change, rank may contain the proposed rank and the change may be incomplete.
 	/// @side server
 	/// @thread game
 	/// @when active
@@ -3520,9 +3515,8 @@ struct CombatService {
 	///
 	/// The first Skip stops the listeners and prevents allocation when SkillEventCanSkip is set. Otherwise Skip has no effect.
 	///
-	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
-	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
-	/// D2RLoader ignores the change and logs it once.
+	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
+	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
 	/// @param listener The listener to copy. Set structSize to MissileCreateListenerSize and reserved to zero.
 	/// @param handle Receives the handle for unregisterListener.
@@ -3555,7 +3549,8 @@ struct CombatService {
 	/// @retval StaleHandle A unit handle belongs to a different game session.
 	/// @retval NotFound The owner or target is no longer in the game.
 	/// @retval OwnerInactive The plugin is not active.
-	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. It checks the handle buffer before creation.
+	/// If the final write fails, the missile may already exist.
 	/// @side server
 	/// @thread game
 	/// @when active
