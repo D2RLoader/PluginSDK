@@ -1031,6 +1031,8 @@ struct PanelService {
 
 	/// Registers a listener for changes to stock panels, plugin panels, and the container view.
 	/// The listener runs only on the UI thread. Its first notice can come after the next UI update.
+	///
+	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param listener The descriptor. Set structSize to UiStateListenerSize and flags and reserved to zero.
 	/// @param handle Receives the listener handle.
@@ -1096,6 +1098,7 @@ struct PanelService {
 	/// Higher priority entries show first. Equal priorities use plugin load order, then registration order. The cancel entry always shows.
 	/// If the stock rows fill the menu, no plugin entry shows. A plugin entry that does not fit in the ten rows does not show.
 	/// D2RLoader logs the overflow one time for the plugin and the NPC.
+	/// D2RLoader removes the registration after three callback faults or when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param registration The descriptor. Set structSize to NpcMenuEntryRegistrationSize.
 	/// @param handle Receives the registration handle.

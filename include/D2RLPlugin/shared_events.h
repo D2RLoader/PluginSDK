@@ -523,7 +523,7 @@ struct InteractCandidateListener {
 	uint32_t                  structSize;
 	/// Listener flags. Set this field to zero.
 	uint32_t                  flags;
-	/// Higher priorities run first. Equal priorities run in registration order.
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	int32_t                   priority;
 	uint32_t                  reserved;
 	/// The function that edits a candidate. It must not be null.
@@ -607,7 +607,7 @@ struct HoverDisplayListener {
 	uint32_t             structSize;
 	/// Listener flags. Set this field to zero.
 	uint32_t             flags;
-	/// Higher priorities run first. Equal priorities run in registration order.
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	int32_t              priority;
 	uint32_t             reserved;
 	/// The function that edits the hover display. It must not be null.
@@ -662,7 +662,7 @@ struct SkillTooltipListener {
 	uint32_t             structSize;
 	/// Listener flags. Set this field to zero.
 	uint32_t             flags;
-	/// Higher priorities run first. Equal priorities run in registration order.
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	int32_t              priority;
 	uint32_t             reserved;
 	/// The function that edits the tooltip. It must not be null.
@@ -776,7 +776,8 @@ struct SharedEventService {
 	///
 	/// Higher priorities run first. Equal priorities run in registration order. At the same display position,
 	/// lower slots appear first. Priority and then registration order break ties. D2RLoader removes the listener
-	/// when the plugin unloads.
+	/// after three callback faults or when the plugin unloads. Changing the buffer pointer or capacity, or returning
+	/// a length that does not point to a null byte inside the buffer, also counts as a fault.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least ItemTooltipListenerSize.
 	/// @param handle Receives the listener handle. It must not be null.
@@ -815,7 +816,8 @@ struct SharedEventService {
 	///
 	/// The listener can receive messages for plugin targets before D2R discards an unknown target. Returning
 	/// Consume stops the remaining listeners and normal panel handling. Higher priorities run first. Equal
-	/// priorities run in registration order. D2RLoader removes the listener when the plugin unloads.
+	/// priorities run in registration order. D2RLoader removes the listener after three callback faults or when the
+	/// plugin unloads. An invalid action also counts as a fault.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least UiMessageListenerSize.
 	/// @param handle Receives the listener handle. It must not be null.
@@ -862,7 +864,7 @@ struct SharedEventService {
 	///
 	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
 	/// valid edit. A fault or invalid edit keeps the preceding text and color. D2RLoader removes the listener
-	/// when the plugin unloads.
+	/// after three callback faults or when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least GroundItemLabelListenerSize.
 	/// @param handle Receives the listener handle. It must not be null.
@@ -911,7 +913,8 @@ struct SharedEventService {
 	/// The text and replacement pointers are valid only during the callback.
 	///
 	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
-	/// valid edit. A fault or invalid edit keeps the preceding text. D2RLoader removes the listener on unload.
+	/// valid edit. A fault or invalid edit keeps the preceding text. D2RLoader removes the listener after three
+	/// callback faults or when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least ItemTooltipEditListenerSize.
 	/// @param handle Receives the listener handle. It must not be null.
@@ -947,6 +950,7 @@ struct SharedEventService {
 	/// The game's type rules still apply. For example, a ground item never replaces a Town Portal as the target,
 	/// regardless of their scores. A changed score decides between candidates that no type rule orders.
 	///
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least InteractCandidateListenerSize.
@@ -980,6 +984,7 @@ struct SharedEventService {
 	SharedEvents::UnregisterInteractCandidateListenerFn unregisterInteractCandidateListener;
 	/// Registers a listener that edits the name, color, or detail lines in a unit hover display.
 	///
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least HoverDisplayListenerSize.
@@ -1013,6 +1018,7 @@ struct SharedEventService {
 	SharedEvents::UnregisterHoverDisplayListenerFn      unregisterHoverDisplayListener;
 	/// Registers a listener that edits the complete text of a skill tooltip.
 	///
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
 	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The settings to copy. Use structSize of at least SkillTooltipListenerSize.

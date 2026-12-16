@@ -988,6 +988,9 @@ struct WidgetService {
 
 	/// Registers a listener for changes to the focus and pointer targets.
 	/// The listener runs only on the UI thread.
+	///
+	/// Higher priorities run first. Equal priorities use plugin load order, then registration order within each plugin.
+	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
 	/// @param context The plugin context.
 	/// @param listener The descriptor. Set structSize to UiFocusListenerSize and flags and reserved to zero.
 	/// @param handle Receives the listener handle.
