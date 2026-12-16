@@ -35,7 +35,7 @@ enum class Result : uint32_t {
 	InvalidArgument  = 1,
 	/// D2RLoader does not support the option or cannot apply the operation to this unit or value.
 	Unsupported      = 2,
-	/// The current thread or callback cannot perform the operation, or D2RLoader encountered an internal error.
+	/// The thread, callback or a pending change prevents the operation, or D2RLoader encountered an internal error.
 	Unavailable      = 3,
 	/// No registered stat rule matches the handle, or the unit or the stat list is not in the copy that the call reads.
 	NotFound         = 4,
@@ -112,6 +112,9 @@ struct StatRuleEvent {
 /// D2RLoader calls higher-priority rules first and calls equal-priority rules in registration order.
 /// D2RLoader ignores edits from a callback that faults. A calculation inside a rule skips plugin stat rules.
 /// Use only the event and readUnitStat to determine the result. Do not change stats or start game actions here.
+/// During item preparation, readUnitStat sees the values prepared so far. A rule can run even if the change
+/// later fails. A notice sent when the game applies the change can arrive after this calculation. Removing a
+/// rule from that notice does not change the value it already supplied.
 /// @param context The context of the plugin that registered the rule.
 /// @param event The current calculation. Set its value field to change the result. It is valid only during this call.
 /// @param userData The pointer supplied with the rule. It may be null.
@@ -387,7 +390,8 @@ struct StatService {
 	/// @retval InvalidArgument rule, handle, or rule.callback is null, or structSize is less than StatRuleRequiredSize.
 	/// A stat ID is above 32,767, dependencyCount is above 8, or a dependency is the stat itself.
 	/// @retval OwnerInactive context is null or unknown, or the plugin is neither loading nor active.
-	/// @retval Unavailable D2RLoader could not create or store the registration.
+	/// @retval Unavailable D2RLoader could not store the rule, or activating it would change a reserved calculation
+	/// or one of its dependencies. In the latter case, wait until the pending change ends before trying again.
 	/// @retval CallbackFault D2RLoader caught a fault during registration, for example while reading rule or writing handle.
 	/// @side shared
 	/// @thread any
@@ -396,6 +400,7 @@ struct StatService {
 	Stats::RegisterStatRuleFn registerStatRule;
 
 	/// Removes a stat rule. The game uses the remaining rules the next time it calculates the stat.
+	/// Removal can also skip a rule selected for a calculation if its callback has not started yet.
 	///
 	/// A rule can remove itself from its callback. Otherwise, this call waits for running callbacks of that rule to finish.
 	/// @param context The plugin context. It cannot be null.
@@ -448,7 +453,8 @@ struct StatService {
 	/// @param statId The ItemStatCost.txt row number, from 0 to 32,767.
 	/// @retval Success D2RLoader recalculated the stat or made no change because the stat has no table row.
 	/// @retval Unsupported unit is not a player or monster, or has no extended stat list.
-	/// @retval Unavailable The call came from a stat rule, or D2RLoader caught an exception during the calculation.
+	/// @retval Unavailable The call came from a stat rule, a pending change blocks the calculation or its effects,
+	/// or D2RLoader caught an exception during the calculation.
 	/// @retval InvalidArgument context or unit is null, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @side shared
@@ -471,7 +477,7 @@ struct StatService {
 	/// @retval Unsupported The unit is a client copy or has no stat list, a game guard blocks the decrease,
 	/// or the requested value would not change the base value.
 	/// @retval Unavailable The call came from a stat rule or outside the server game thread.
-	/// This result also applies if the write threw an exception.
+	/// This also applies if a pending change blocks the write or its effects, or the write threw an exception.
 	/// @retval InvalidArgument context or unit is null, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @side server
@@ -562,8 +568,8 @@ struct StatService {
 	/// @retval InvalidArgument context is null, unit is InvalidUnitHandle or malformed, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
-	/// @retval Unavailable No game session is active in the scope of the call, the call came from a stat rule, or
-	/// D2RLoader caught an exception during the calculation.
+	/// @retval Unavailable No game session is active, the call came from a stat rule, a pending change blocks
+	/// the calculation or its effects, or D2RLoader caught an exception during the calculation.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
 	/// @retval NotFound The unit is not in the read copy.
 	/// @retval CallbackFault D2RLoader caught a fault while it looked up the unit.
@@ -589,7 +595,8 @@ struct StatService {
 	/// @retval InvalidArgument context is null, unit is InvalidUnitHandle or malformed, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
-	/// @retval Unavailable No host game is active, the call came from a stat rule, or the write threw an exception.
+	/// @retval Unavailable No host game is active, the call came from a stat rule, a pending change blocks the
+	/// write or its effects, or the write threw an exception.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
 	/// @retval NotFound The unit is not in the host copy.
 	/// @retval CallbackFault D2RLoader caught a fault while it looked up the unit.
@@ -615,7 +622,8 @@ struct StatService {
 	/// @retval InvalidArgument context is null, unit is InvalidUnitHandle or malformed, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
-	/// @retval Unavailable No host game is active, the call came from a stat rule, or the addition threw an exception.
+	/// @retval Unavailable No host game is active, the call came from a stat rule, a pending change blocks the
+	/// addition or its effects, or the addition threw an exception.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
 	/// @retval NotFound The unit is not in the host copy.
 	/// @retval CallbackFault D2RLoader caught a fault while it looked up the unit or wrote newValue.
