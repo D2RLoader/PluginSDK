@@ -206,6 +206,46 @@ struct EventSubscription {
 	void*         userData;
 };
 
+/// Tells how far the load of a plugin is, in a PluginListEntry.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class PluginState : uint32_t {
+	/// The load function of the plugin runs now, on the thread that calls forEachPlugin.
+	Loading = 1,
+	/// The plugin loaded and runs.
+	Active  = 2,
+	/// The load of the plugin failed, or D2RLoader stopped the plugin after an error.
+	Failed  = 3,
+};
+
+/// Describes one plugin during forEachPlugin. D2RLoader fills it.
+///
+/// The texts come from the PluginInfo of the plugin. They are null-terminated and never null.
+/// @origin d2rloader
+/// @since 0.6.0
+struct PluginListEntry {
+	/// The size of this structure in bytes. D2RLoader sets it to PluginListEntrySize.
+	uint32_t    structSize;
+	/// How far the load of the plugin is.
+	PluginState state;
+	/// The ID of the plugin.
+	const char* id;
+	/// The display name of the plugin.
+	const char* name;
+	/// The version text of the plugin.
+	const char* version;
+};
+
+/// Receives one plugin during forEachPlugin.
+/// @param entry The plugin. The entry and its texts are valid only during the call.
+/// @param userData The pointer that the plugin gave to forEachPlugin.
+/// @return True to continue with the next plugin, false to stop.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using PluginListCallback = bool(__cdecl*)(const PluginListEntry* entry, void* userData) noexcept;
+
 inline constexpr uint32_t PublishServiceRequestSize         = static_cast<uint32_t>(sizeof(PublishServiceRequest));
 inline constexpr uint32_t PublishServiceRequestRequiredSize = PublishServiceRequestSize;
 inline constexpr uint32_t AcquireServiceRequestSize         = static_cast<uint32_t>(sizeof(AcquireServiceRequest));
@@ -218,6 +258,7 @@ inline constexpr uint32_t EventViewSize                     = static_cast<uint32
 inline constexpr uint32_t EventViewRequiredSize             = EventViewSize;
 inline constexpr uint32_t EventSubscriptionSize             = static_cast<uint32_t>(sizeof(EventSubscription));
 inline constexpr uint32_t EventSubscriptionRequiredSize     = EventSubscriptionSize;
+inline constexpr uint32_t PluginListEntrySize               = static_cast<uint32_t>(sizeof(PluginListEntry));
 
 using PublishServiceFn   = Result(__cdecl*)(const PluginContext* context, const PublishServiceRequest* request) noexcept;
 using AcquireServiceFn   = Result(__cdecl*)(const PluginContext* context, const AcquireServiceRequest* request, AcquiredService* acquired) noexcept;
@@ -225,6 +266,7 @@ using ReleaseServiceFn   = Result(__cdecl*)(const PluginContext* context, Servic
 using SubscribeEventFn   = Result(__cdecl*)(const PluginContext* context, const EventSubscription* subscription, SubscriptionHandle* handle) noexcept;
 using UnsubscribeEventFn = Result(__cdecl*)(const PluginContext* context, SubscriptionHandle handle) noexcept;
 using PublishEventFn     = Result(__cdecl*)(const PluginContext* context, const PublishEventRequest* request) noexcept;
+using ForEachPluginFn    = Result(__cdecl*)(const PluginContext* context, PluginListCallback callback, void* userData, uint32_t* count) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<PublishServiceRequest> && std::is_trivially_copyable_v<PublishServiceRequest>);
@@ -239,6 +281,10 @@ static_assert(sizeof(AcquiredService) == 32);
 static_assert(sizeof(PublishEventRequest) == 32);
 static_assert(sizeof(EventView) == 40);
 static_assert(sizeof(EventSubscription) == 48);
+static_assert(sizeof(PluginState) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<PluginListEntry> && std::is_trivially_copyable_v<PluginListEntry>);
+static_assert(sizeof(PluginListEntry) == 32);
+static_assert(offsetof(PluginListEntry, id) == 8);
 
 /// Holds a typed service table and owns its acquisition handle. The SDK fills this lease on a successful Acquire call.
 ///
@@ -445,17 +491,41 @@ struct PluginCommunicationService {
 	/// @when active
 	/// @since 0.3.0
 	PluginCommunication::PublishEventFn     publishEvent;
+	/// Calls a function of the plugin for each plugin that D2RLoader loaded or loads now, in load order.
+	///
+	/// The list has the plugin that calls it. It does not have a plugin that is disabled or that D2RLoader refused
+	/// before its load. The list is complete when each plugin has loaded: during the load of a plugin, the plugins
+	/// that load later are missing. Use it to find a plugin with a duplicate feature without a module scan.
+	/// @param context The plugin context. It must not be null.
+	/// @param callback The function to call for each plugin. Pass null to get only the count.
+	/// @param userData A plugin pointer that D2RLoader passes unchanged to the callback. It can be null.
+	/// @param count Receives the number of plugins in the list, also when the callback stops early. It can be null
+	/// when callback is not null.
+	/// @retval Success D2RLoader set count and called the callback, if any, for each plugin or until it returned false.
+	/// @retval CallbackFault The callback faulted.
+	/// @retval InvalidArgument context is null, callback and count are both null, or D2RLoader caught a fault outside
+	/// the callback.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin from context.
+	/// @retval Unavailable D2RLoader could not prepare the list.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	PluginCommunication::ForEachPluginFn    forEachPlugin;
 };
 
-inline constexpr uint32_t PluginCommunicationServiceSize         = static_cast<uint32_t>(sizeof(PluginCommunicationService));
-inline constexpr uint32_t PluginCommunicationServiceRequiredSize = PluginCommunicationServiceSize;
+inline constexpr uint32_t PluginCommunicationServiceSize                  = static_cast<uint32_t>(sizeof(PluginCommunicationService));
+inline constexpr uint32_t PluginCommunicationServiceRequiredSize          = static_cast<uint32_t>(offsetof(PluginCommunicationService, publishEvent) + sizeof(PluginCommunication::PublishEventFn));
+inline constexpr uint32_t PluginCommunicationServiceForEachPluginFieldEnd = static_cast<uint32_t>(offsetof(PluginCommunicationService, forEachPlugin) + sizeof(PluginCommunication::ForEachPluginFn));
 
 inline auto HasPluginCommunicationServiceField(const PluginCommunicationService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == PluginCommunicationService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<PluginCommunicationService> && std::is_trivially_copyable_v<PluginCommunicationService>);
-static_assert(sizeof(PluginCommunicationService) == 56);
+static_assert(PluginCommunicationServiceRequiredSize == 56);
+static_assert(PluginCommunicationServiceForEachPluginFieldEnd == 64);
+static_assert(sizeof(PluginCommunicationService) == 64);
 
 namespace PluginCommunication {
 
