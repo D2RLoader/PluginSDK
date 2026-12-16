@@ -1886,11 +1886,15 @@ struct ItemService {
 	/// @param item The unit handle of the item.
 	/// @param user The unit handle of the unit that would use the item.
 	/// @param requirements Receives the snapshot. Set structSize to ItemRequirementsSize.
-	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval Success D2RLoader wrote the snapshot. Check usable to see if the user can use the item.
+	/// @retval Unsupported The item handle identifies a different kind of unit, or the user is not a player or mercenary.
+	/// @retval StaleHandle A handle belongs to a different game session.
+	/// @retval NotFound The item or user is not present in the calling scope.
+	/// @retval Unavailable The game session, item data, or base item record is unavailable.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
-	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @retval InvalidArgument A required argument is null, a handle is malformed, or structSize is too small.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault during the read or while writing the snapshot.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -1902,10 +1906,15 @@ struct ItemService {
 	/// @param item The unit handle of the item.
 	/// @param user The unit handle of the unit that would wear the item.
 	/// @param mask Receives 1ULL shifted by each permitted native body location ID, combined as one mask.
-	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval Success D2RLoader wrote the mask. It can be zero, even when the item type or base item record is missing.
+	/// @retval Unsupported The item handle identifies a different kind of unit, or the user is not a player or mercenary.
+	/// @retval StaleHandle A handle belongs to a different game session.
+	/// @retval NotFound The item or user is not present in the calling scope.
+	/// @retval Unavailable The game session or item data is unavailable.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval InvalidArgument A required argument is null or a handle is malformed.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the read or while writing the mask.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
