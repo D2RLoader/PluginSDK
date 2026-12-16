@@ -385,6 +385,12 @@ using SiteHookCallback = void(__cdecl*)(SiteContext* site, void* userData) noexc
 /// instruction, or one that passes through a displaced call instruction, does not reach an exception handler of
 /// the hooked function.
 ///
+/// Two limits apply to each site. D2RLoader does not check them:
+/// - No game code may jump into the middle of the site. D2RLoader writes a 5-byte call at the start of the site and
+///   int3 bytes in the rest of the range, so a jump to a later displaced instruction stops the game.
+/// - The generated code does not support user-mode CET shadow stacks. It enters with a call that does not return
+///   and resumes with ret. D2R.exe does not turn on shadow stacks today.
+///
 /// D2RLoader catches a fault in the callback and writes the plugin ID to the log. After its first fault, the
 /// callback of this registration is not called again. The game continues.
 /// @origin d2rloader
@@ -774,8 +780,9 @@ struct MutationService {
 	/// Stages a site hook. It copies the request and the expected bytes without changing game memory.
 	///
 	/// Commit checks the site: the bytes must match, the range must hold whole instructions that D2RLoader can move,
-	/// and it must be in the code of the game, outside each function that D2RLoader replaced. While the plugin
-	/// loads, call it from the thread that loads the plugin.
+	/// and it must be in the code of the game, outside each function that D2RLoader replaced. Commit does not check
+	/// for a jump into the middle of the site or for shadow stacks: see SiteHookRequest. While the plugin loads, call
+	/// it from the thread that loads the plugin.
 	///
 	/// A plugin can hold up to 256 site hooks, staged or committed.
 	/// @param context The plugin context. The plugin must declare PluginFlags::NativeHooks.
