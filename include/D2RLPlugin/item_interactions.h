@@ -326,7 +326,9 @@ enum class ItemSide : uint32_t {
 /// @origin d2rloader
 /// @since 0.6.0
 enum class ItemChangeKind : uint32_t {
-	/// The game made a new item.
+	/// The game or a plugin made a new item. The host reports this notice with the item's source.
+	/// In D2RLoader 1.4.2 a plugin on a client gets no Created notice. If a client plugin needs to know about a new item,
+	/// the host part of the plugin can send it a message with NetworkService::sendToClient.
 	Created    = 0,
 	/// The item was destroyed. Its unit is still valid during the callback.
 	/// A plugin gets no Destroyed notice for the items of a game that ends.
@@ -1204,10 +1206,12 @@ struct ItemInteractionService {
 	ItemInteractions::RegisterAutoPickupListenerFn      registerAutoPickupListener;
 	/// Registers a notice after an item change completes. The notice cannot change the result.
 	///
-	/// The host game thread reports changes to player and ground items. The client thread reports changes it learns about.
+	/// The host game thread reports changes to player and ground items. Only the host reports Created in D2RLoader 1.4.2.
 	/// Each stock action sends one notice for the change. A plugin action sends the same notice with origin Plugin.
-	/// For updates also used at join or room entry, the client reports only an item it already knows or whose removal it still tracks.
-	/// Direct inventory creation sends no client notice. Removing an item without placing it again sends no client move notice.
+	/// The client thread reports changes it learns about. If an update can also give the client its first copy of an item,
+	/// the client reports it only if it knew the item before the update or still tracks its removal from the old place.
+	/// A new ground item or an item made directly in the inventory gives no client notice when it first arrives.
+	/// Removing an item without placing it again gives no client Moved notice.
 	/// The client can lose a starting place if another item update arrives first or a large transaction removes too many items before placing them.
 	/// A socket insert or runeword insert can send no client notice if the socketed item's starting place is lost.
 	/// Depositing into an existing Advanced Stash counter sends no client Deposited notice. A deposit that makes a new counter can report no starting place.
