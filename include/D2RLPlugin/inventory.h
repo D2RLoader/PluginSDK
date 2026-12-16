@@ -20,40 +20,60 @@ namespace Inventory {
 /// @since 0.2.0
 using PageRegistrationHandle = uint64_t;
 
-inline constexpr uint64_t InvalidHandle = 0;
+inline constexpr uint64_t InvalidHandle                 = 0;
+inline constexpr uint32_t MaxItemHandleRecordsPerPlugin = 16'384;
 
-// Player and item handles belong to the plugin that received them. They are not
-// game pointers. A new game session makes them stale, and every item call checks
-// the runtime unit id and item seed again.
+// Player and item handles belong to the plugin that received them. A new game
+// session makes them stale. Item handles check the runtime ID and seed again and
+// the item owner can change. Each plugin can hold MaxItemHandleRecordsPerPlugin
+// item records per session. Resolving an existing handle does not use a record.
 
 /// Reports the outcome of a call to the inventory service.
 /// @origin d2rloader
 /// @since 0.2.0
 enum class Result : uint32_t {
 	/// D2RLoader completed the call. An enumeration can also end successfully when the callback returns Stop.
-	Success         = 0,
+	Success              = 0,
 	/// A required input is missing or an argument fails validation.
-	InvalidArgument = 1,
+	InvalidArgument      = 1,
 	/// The call requested a feature or value that D2RLoader does not support, such as a page dimension above 16 cells.
-	Unsupported     = 2,
+	Unsupported          = 2,
 	/// D2RLoader could not access required game data, allocate a handle, or complete an internal operation.
-	Unavailable     = 3,
+	Unavailable          = 3,
 	/// The request conflicts with an existing registration, a page limit, or an item placement constraint.
-	Conflict        = 4,
+	Conflict             = 4,
 	/// D2RLoader could not find the requested page or item.
-	NotFound        = 5,
+	NotFound             = 5,
 	/// The required state is not ready for the operation, or the call requires a different thread.
-	Busy            = 6,
+	Busy                 = 6,
 	/// D2RLoader could not obtain access for the plugin in its current phase.
-	OwnerInactive   = 7,
+	OwnerInactive        = 7,
 	/// The handle belongs to a different plugin or load generation.
-	OwnerMismatch   = 8,
+	OwnerMismatch        = 8,
 	/// The player handle no longer resolves, for example because its game session ended.
-	StaleHandle     = 9,
+	StaleHandle          = 9,
 	/// D2RLoader caught a fault during the call or received an invalid callback result.
-	CallbackFault   = 10,
+	CallbackFault        = 10,
 	/// The item policy did not allow the item to enter the page.
-	PolicyRejected  = 11,
+	PolicyRejected       = 11,
+	/// The operation requires a local game or a game hosted by this process.
+	/// @since 0.6.0
+	NotAuthoritative     = 12,
+	/// Kept so that the numbers match Items::Result. No InventoryService function returns it.
+	/// @since 0.6.0
+	BufferTooSmall       = 13,
+	/// The thread has neither host scope nor client scope.
+	/// @since 0.6.0
+	WrongThread          = 14,
+	/// The item does not fit in the requested container or position.
+	/// @since 0.6.0
+	NoSpace              = 15,
+	/// The operation would exceed a limit of the target.
+	/// @since 0.6.0
+	LimitReached         = 16,
+	/// The source has less than the requested quantity.
+	/// @since 0.6.0
+	InsufficientQuantity = 17,
 };
 
 /// Tells D2RLoader whether to visit more items after an ItemCallback call. The plugin returns this value.
@@ -65,6 +85,137 @@ enum class IterationAction : uint32_t {
 	/// End this enumeration and return Success.
 	Stop     = 1,
 };
+
+/// Holds geometry and free space for an item container. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ContainerInfo {
+	/// The size in bytes. Set it to ContainerInfoSize before the call.
+	uint32_t structSize;
+	/// Snapshot flags. Set this field to zero.
+	uint32_t flags;
+	/// The grid width in cells.
+	uint32_t width;
+	/// The grid height in cells.
+	uint32_t height;
+	/// The number of unoccupied grid cells, including cells separated from one another.
+	uint32_t freeCells;
+	/// The number of slots given by the worn belt. Zero for other containers.
+	uint32_t slotCount;
+};
+
+inline constexpr uint32_t WeaponStateTwoHanded  = 1U << 0U;
+inline constexpr uint32_t WeaponStateTwoWeapons = 1U << 1U;
+
+/// Holds the equipped weapons in both weapon sets. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.6.0
+struct WeaponState {
+	/// The size in bytes. Set it to WeaponStateSize before the call.
+	uint32_t   structSize;
+	/// Snapshot flags. Set this field to zero.
+	uint32_t   flags;
+	/// The active set: 0 for primary, or 1 for secondary.
+	uint32_t   activeSet;
+	/// A mask of WeaponStateTwoHanded and WeaponStateTwoWeapons for the active set.
+	uint32_t   stateFlags;
+	/// The right-hand item of the primary set, or zero if empty.
+	UnitHandle primaryRight;
+	/// The left-hand item of the primary set, or zero if empty.
+	UnitHandle primaryLeft;
+	/// The right-hand item of the secondary set, or zero if empty.
+	UnitHandle secondaryRight;
+	/// The left-hand item of the secondary set, or zero if empty.
+	UnitHandle secondaryLeft;
+};
+
+/// Holds the effective gold limits for a player. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.6.0
+struct GoldLimits {
+	/// The size in bytes. Set it to GoldLimitsSize before the call.
+	uint32_t structSize;
+	/// Snapshot flags. Set this field to zero.
+	uint32_t flags;
+	/// The maximum gold the player can carry.
+	uint32_t carried;
+	/// The maximum gold the player can keep in the personal stash.
+	uint32_t personalStash;
+	/// The maximum gold the player can keep in one shared stash tab.
+	uint32_t sharedStashTab;
+	/// Reserved. Set this field to zero.
+	uint32_t reserved;
+};
+
+inline constexpr uint32_t AdvancedStashTabAvailable   = 1U << 0U;
+inline constexpr uint32_t AdvancedStashRemoveOnly     = 1U << 1U;
+inline constexpr uint32_t AdvancedStashPreviousSeason = 1U << 2U;
+
+/// Holds an Advanced Stash count for one item class. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AdvancedStashEntry {
+	/// The size in bytes. Set it to AdvancedStashEntrySize before the call.
+	uint32_t structSize;
+	/// A mask of AdvancedStashTabAvailable, AdvancedStashRemoveOnly, and AdvancedStashPreviousSeason.
+	uint32_t flags;
+	/// The game's base item class that identifies this entry.
+	uint32_t classId;
+	/// The number of items stored for this class.
+	uint32_t count;
+	/// The maximum number of items that the entry can store.
+	uint32_t capacity;
+	/// Reserved. Set this field to zero.
+	uint32_t reserved;
+};
+
+inline constexpr uint32_t ContainerInfoSize      = static_cast<uint32_t>(sizeof(ContainerInfo));
+inline constexpr uint32_t WeaponStateSize        = static_cast<uint32_t>(sizeof(WeaponState));
+inline constexpr uint32_t GoldLimitsSize         = static_cast<uint32_t>(sizeof(GoldLimits));
+inline constexpr uint32_t AdvancedStashEntrySize = static_cast<uint32_t>(sizeof(AdvancedStashEntry));
+
+static_assert(ContainerInfoSize == 24);
+static_assert(offsetof(ContainerInfo, structSize) == 0);
+static_assert(offsetof(ContainerInfo, flags) == 4);
+static_assert(offsetof(ContainerInfo, width) == 8);
+static_assert(offsetof(ContainerInfo, height) == 12);
+static_assert(offsetof(ContainerInfo, freeCells) == 16);
+static_assert(offsetof(ContainerInfo, slotCount) == 20);
+static_assert(WeaponStateSize == 48);
+static_assert(offsetof(WeaponState, structSize) == 0);
+static_assert(offsetof(WeaponState, flags) == 4);
+static_assert(offsetof(WeaponState, activeSet) == 8);
+static_assert(offsetof(WeaponState, stateFlags) == 12);
+static_assert(offsetof(WeaponState, primaryRight) == 16);
+static_assert(offsetof(WeaponState, primaryLeft) == 24);
+static_assert(offsetof(WeaponState, secondaryRight) == 32);
+static_assert(offsetof(WeaponState, secondaryLeft) == 40);
+static_assert(GoldLimitsSize == 24);
+static_assert(offsetof(GoldLimits, structSize) == 0);
+static_assert(offsetof(GoldLimits, flags) == 4);
+static_assert(offsetof(GoldLimits, carried) == 8);
+static_assert(offsetof(GoldLimits, personalStash) == 12);
+static_assert(offsetof(GoldLimits, sharedStashTab) == 16);
+static_assert(offsetof(GoldLimits, reserved) == 20);
+static_assert(AdvancedStashEntrySize == 24);
+static_assert(offsetof(AdvancedStashEntry, structSize) == 0);
+static_assert(offsetof(AdvancedStashEntry, flags) == 4);
+static_assert(offsetof(AdvancedStashEntry, classId) == 8);
+static_assert(offsetof(AdvancedStashEntry, count) == 12);
+static_assert(offsetof(AdvancedStashEntry, capacity) == 16);
+static_assert(offsetof(AdvancedStashEntry, reserved) == 20);
+
+/// Receives one Advanced Stash entry whose count is above zero.
+/// @param context The plugin context from the call.
+/// @param entry The entry snapshot. The pointer is valid only during this callback.
+/// @param userData The pointer from the call, which can be null.
+/// @retval Continue Visit the next entry if there is one.
+/// @retval Stop End the enumeration and return Success.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using AdvancedStashCallback = IterationAction(__cdecl*)(const PluginContext* context, const AdvancedStashEntry* entry, void* userData) noexcept;
 
 /// Describes the state of a page registration, separate from whether its grid is configured.
 /// @origin d2rloader
@@ -494,6 +645,15 @@ using ExecuteLocalPlayerMoveFn         = Result(__cdecl*)(const PluginContext* c
 // Looks up a zero-padded code in the active RotW ItemTypes bank. Success writes
 // true or false to known without exposing a row number or native table pointer.
 using IsItemTypeCodeKnownFn            = Result(__cdecl*)(const PluginContext* context, ItemTypeFourCC itemType, bool* known) noexcept;
+using ForEachItemOfUnitFn              = Result(__cdecl*)(const PluginContext* context, UnitHandle owner, uint32_t containerMask, ItemCallback callback, void* userData, uint32_t* count) noexcept;
+using GetItemAtPlaceFn                 = Result(__cdecl*)(const PluginContext* context, const Items::ItemPlace* place, UnitHandle* item) noexcept;
+using GetContainerInfoFn               = Result(__cdecl*)(const PluginContext* context, const Items::ItemPlace* place, ContainerInfo* info) noexcept;
+using FindPlacementFn                  = Result(__cdecl*)(const PluginContext* context, UnitHandle item, const Items::ItemPlace* place, Items::ItemPlace* result) noexcept;
+using GetWeaponStateFn                 = Result(__cdecl*)(const PluginContext* context, UnitHandle owner, WeaponState* state) noexcept;
+using GetGoldLimitsFn                  = Result(__cdecl*)(const PluginContext* context, UnitHandle player, GoldLimits* limits) noexcept;
+using GetAdvancedStashEntryFn          = Result(__cdecl*)(const PluginContext* context, UnitHandle player, uint32_t classId, AdvancedStashEntry* entry) noexcept;
+using ForEachAdvancedStashEntryFn      = Result(__cdecl*)(const PluginContext* context, UnitHandle player, AdvancedStashCallback callback, void* userData, uint32_t* count) noexcept;
+using GetAdvancedStashClassFn          = Result(__cdecl*)(const PluginContext* context, UnitHandle item, uint32_t* classId) noexcept;
 using ConfigurePlayerPageItemPolicyFn  = Result(__cdecl*)(const PluginContext* context, const PlayerPageItemPolicy* policy) noexcept;
 using ConfigurePlayerPageCharmPolicyFn = Result(__cdecl*)(const PluginContext* context, const PlayerPageCharmPolicyConfiguration* configuration) noexcept;
 using GetLocalPlayerFn                 = Result(__cdecl*)(const PluginContext* context, PlayerHandle* player) noexcept;
@@ -813,7 +973,7 @@ struct InventoryService {
 	/// @retval Success player has the local player handle.
 	/// @retval Unavailable There is no local client player, or the loader could not create a handle.
 	/// @retval InvalidArgument context or player is null.
-	/// @retval Busy The call did not come from the UI thread.
+	/// @retval Busy The call came from neither the UI thread nor the game thread, or a game callback has no local player.
 	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
 	/// @retval CallbackFault The loader caught a fault, for example while writing player.
 	/// @side client
@@ -943,6 +1103,150 @@ struct InventoryService {
 	/// @when active
 	/// @since 0.6.0
 	Inventory::ResendInventoryFn resendInventory;
+
+	/// Lists items directly in a unit's inventory, without allocating item handles.
+	/// @param context The plugin context.
+	/// @param owner The player, monster, or item whose inventory to list.
+	/// @param containerMask A mask of ContainerBit values. AllItemContainers includes all containers. Zero lists nothing.
+	/// @param callback Non-null callback. The snapshot is valid until it returns and has InvalidItemHandle.
+	/// @param userData A pointer passed unchanged to the callback. It can be null.
+	/// @param count Receives the number of callbacks, including one that returns Stop. It can be null.
+	/// @retval Success The enumeration ended, including when there were no matches or the callback returned Stop.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument context or callback is null, or owner is malformed.
+	/// @retval Unsupported The owner kind cannot have an inventory.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The owner is not present in the calling scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session or inventory data is unavailable, or the enumeration could not finish.
+	/// @retval CallbackFault The call faulted or the callback returned an invalid action.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::ForEachItemOfUnitFn forEachItemOfUnit;
+
+	/// Gets the item at a grid cell, body location, belt slot, cursor, or socket.
+	/// @param context The plugin context.
+	/// @param place The place to read, including a grid cell covered by a larger item.
+	/// @param item Receives the unit handle of the item.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required argument or place field is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetItemAtPlaceFn getItemAtPlace;
+
+	/// Reads the size and free space of a grid, or the slot count of the worn belt.
+	/// @param context The plugin context.
+	/// @param place Identifies the container to read.
+	/// @param info Receives the container snapshot. Set structSize to ContainerInfoSize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required argument, place field, or output size is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetContainerInfoFn getContainerInfo;
+
+	/// Finds or checks a position for an item without moving it.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item to fit.
+	/// @param place The requested container and placement mode.
+	/// @param result Receives an Exact place with the cell or slot. Set structSize to ItemPlaceSize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required argument, item handle, place field, or output size is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::FindPlacementFn findPlacement;
+
+	/// Reads the active weapon set and the items equipped in both sets.
+	/// @param context The plugin context.
+	/// @param owner The unit whose equipment to read.
+	/// @param state Receives the weapon state. Set structSize to WeaponStateSize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetWeaponStateFn getWeaponState;
+
+	/// Reads the effective carried gold and stash gold limits for a player.
+	/// @param context The plugin context.
+	/// @param player The unit handle of the player.
+	/// @param limits Receives the gold limits. Set structSize to GoldLimitsSize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetGoldLimitsFn getGoldLimits;
+
+	/// Reads the Advanced Stash entry for one item class.
+	/// @param context The plugin context.
+	/// @param player The unit handle of the player.
+	/// @param classId The game's base item class to look up.
+	/// @param entry Receives the Advanced Stash entry. Set structSize to AdvancedStashEntrySize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetAdvancedStashEntryFn getAdvancedStashEntry;
+
+	/// Lists Advanced Stash entries whose count is above zero.
+	/// @param context The plugin context.
+	/// @param player The unit handle of the player.
+	/// @param callback Non-null function to call for each matching entry.
+	/// @param userData A pointer passed unchanged to callback. It can be null.
+	/// @param count Receives the number of callbacks. It can be null.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required argument is null or the handle is malformed.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::ForEachAdvancedStashEntryFn forEachAdvancedStashEntry;
+
+	/// Gets the item class that the Advanced Stash uses for an item it accepts.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item.
+	/// @param classId Receives the game's base item class used by the Advanced Stash.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval InvalidArgument A required argument is null or the handle is malformed.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::GetAdvancedStashClassFn getAdvancedStashClass;
 };
 
 inline constexpr uint32_t InventoryServiceSize                        = static_cast<uint32_t>(sizeof(InventoryService));
@@ -958,6 +1262,9 @@ inline constexpr uint32_t InventoryServiceConfigurePlayerPageItemPolicyFieldEnd
 inline constexpr uint32_t InventoryServiceConfigurePlayerPageCharmPolicyFieldEnd
     = static_cast<uint32_t>(offsetof(InventoryService, configurePlayerPageCharmPolicy) + sizeof(Inventory::ConfigurePlayerPageCharmPolicyFn));
 inline constexpr uint32_t InventoryServiceResendInventoryFieldEnd = static_cast<uint32_t>(offsetof(InventoryService, resendInventory) + sizeof(Inventory::ResendInventoryFn));
+inline constexpr uint32_t InventoryServiceUnitItemsFieldEnd       = static_cast<uint32_t>(offsetof(InventoryService, forEachItemOfUnit) + sizeof(Inventory::ForEachItemOfUnitFn));
+inline constexpr uint32_t InventoryServicePlacesFieldEnd          = static_cast<uint32_t>(offsetof(InventoryService, getGoldLimits) + sizeof(Inventory::GetGoldLimitsFn));
+inline constexpr uint32_t InventoryServiceAdvancedStashFieldEnd   = static_cast<uint32_t>(offsetof(InventoryService, getAdvancedStashClass) + sizeof(Inventory::GetAdvancedStashClassFn));
 
 inline auto HasInventoryServiceField(const InventoryService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == InventoryService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -989,6 +1296,18 @@ static_assert(offsetof(InventoryService, forEachGroundItem) == 112);
 static_assert(InventoryServiceGroundItemsFieldEnd == 120);
 static_assert(offsetof(InventoryService, resendInventory) == 120);
 static_assert(InventoryServiceResendInventoryFieldEnd == 128);
-static_assert(sizeof(InventoryService) == 128);
+static_assert(offsetof(InventoryService, forEachItemOfUnit) == 128);
+static_assert(offsetof(InventoryService, getItemAtPlace) == 136);
+static_assert(offsetof(InventoryService, getContainerInfo) == 144);
+static_assert(offsetof(InventoryService, findPlacement) == 152);
+static_assert(offsetof(InventoryService, getWeaponState) == 160);
+static_assert(offsetof(InventoryService, getGoldLimits) == 168);
+static_assert(offsetof(InventoryService, getAdvancedStashEntry) == 176);
+static_assert(offsetof(InventoryService, forEachAdvancedStashEntry) == 184);
+static_assert(offsetof(InventoryService, getAdvancedStashClass) == 192);
+static_assert(InventoryServiceUnitItemsFieldEnd == 136);
+static_assert(InventoryServicePlacesFieldEnd == 176);
+static_assert(InventoryServiceAdvancedStashFieldEnd == 200);
+static_assert(sizeof(InventoryService) == 200);
 
 }

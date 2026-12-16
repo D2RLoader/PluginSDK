@@ -265,6 +265,7 @@ struct UiMessageListener {
 /// and palette. To change only the palette, leave replacementLength at zero. The retained text must be valid UTF-8
 /// and fit in replacementCapacity, including the null terminator.
 /// Check structSize against offsetof(GroundItemLabelEvent, hintCapacity) + sizeof(uint32_t) before using the hint fields.
+/// Check structSize against offsetof(GroundItemLabelEvent, suffixCapacity) + sizeof(uint32_t) before using the hidden and suffix fields.
 /// @origin d2rloader
 /// @since 0.5.0
 struct GroundItemLabelEvent {
@@ -294,7 +295,8 @@ struct GroundItemLabelEvent {
 	uint32_t    replacementCapacity;
 	/// The buffer for a UTF-8 hint after the name, for example a button glyph and "Take". Do not change the pointer.
 	/// It contains the preceding valid hint, or an empty string for the first listener. An invalid hint edit leaves it unchanged.
-	/// If the name, space, and hint do not fit together, D2RLoader displays the name alone and retains the hint for later listeners.
+	/// D2RLoader appends a space and the hint after the name and any suffix if the full text fits. Otherwise it keeps
+	/// the hint for later listeners without displaying it.
 	/// @since 0.6.0
 	char*       hint;
 	/// The hint length in bytes, excluding the null terminator. Set it to zero to remove the hint.
@@ -303,9 +305,26 @@ struct GroundItemLabelEvent {
 	/// The hint buffer size in bytes, including the null terminator. D2RLoader sets it to 64. Do not change it.
 	/// @since 0.6.0
 	uint32_t    hintCapacity;
+	/// Set to 1 to request that the label be hidden. Later listeners receive this value and can set it back to zero.
+	/// A hidden label is not drawn and cannot be clicked.
+	/// @since 0.6.0
+	uint32_t    hidden;
+	/// The current suffix length in UTF-8 bytes, excluding the null terminator. Set it to zero to clear the suffix.
+	/// @since 0.6.0
+	uint32_t    suffixLength;
+	/// A writable suffix buffer, initially empty for the first listener. Include any space or separator to append.
+	/// Do not change the pointer. The label and suffix must fit together in replacementCapacity bytes.
+	/// @since 0.6.0
+	char*       suffix;
+	/// The suffix buffer size in bytes, including space for the null terminator. Do not change it.
+	/// @since 0.6.0
+	uint32_t    suffixCapacity;
+	/// Reserved. Leave this field at zero.
+	/// @since 0.6.0
+	uint32_t    reserved;
 };
 
-/// Edits the text, color, or hint of a ground item label before the game measures it.
+/// Edits a ground item label or hides it before the game measures it.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The label event, including the current text and the writable replacement buffer. It is valid only during
 /// the callback.
@@ -394,6 +413,13 @@ struct ItemTooltipEditEvent {
 	/// The replacement buffer size in bytes, including room for the null terminator. D2RLoader sets it for the current part.
 	/// Do not change it.
 	uint32_t            replacementCapacity;
+	/// Set to 1 to remove a Stat, Defense, or WeaponDamage line. D2RLoader ignores this field for Body.
+	/// Check structSize against offsetof(ItemTooltipEditEvent, remove) + sizeof(uint32_t) before using it.
+	/// @since 0.6.0
+	uint32_t            remove;
+	/// Reserved. Leave this field at zero.
+	/// @since 0.6.0
+	uint32_t            reserved;
 };
 
 /// Edits existing tooltip text for the displayed item or its equipped comparison. It does not run for an SDK preview.
@@ -697,14 +723,21 @@ static_assert(sizeof(ItemTooltipListener) == 48);
 static_assert(sizeof(UiMessageListener) == 32);
 static_assert(std::is_standard_layout_v<GroundItemLabelEvent> && std::is_trivially_copyable_v<GroundItemLabelEvent>);
 static_assert(std::is_standard_layout_v<GroundItemLabelListener> && std::is_trivially_copyable_v<GroundItemLabelListener>);
-static_assert(sizeof(GroundItemLabelEvent) == 72);
+static_assert(sizeof(GroundItemLabelEvent) == 96);
 static_assert(offsetof(GroundItemLabelEvent, replacement) == 40);
 static_assert(offsetof(GroundItemLabelEvent, hint) == 56);
+static_assert(offsetof(GroundItemLabelEvent, hidden) == 72);
+static_assert(offsetof(GroundItemLabelEvent, suffixLength) == 76);
+static_assert(offsetof(GroundItemLabelEvent, suffix) == 80);
+static_assert(offsetof(GroundItemLabelEvent, suffixCapacity) == 88);
+static_assert(offsetof(GroundItemLabelEvent, reserved) == 92);
 static_assert(sizeof(GroundItemLabelListener) == 32);
 static_assert(std::is_standard_layout_v<ItemTooltipEditEvent> && std::is_trivially_copyable_v<ItemTooltipEditEvent>);
 static_assert(std::is_standard_layout_v<ItemTooltipEditListener> && std::is_trivially_copyable_v<ItemTooltipEditListener>);
-static_assert(sizeof(ItemTooltipEditEvent) == 72);
+static_assert(sizeof(ItemTooltipEditEvent) == 80);
 static_assert(offsetof(ItemTooltipEditEvent, replacement) == 56);
+static_assert(offsetof(ItemTooltipEditEvent, remove) == 72);
+static_assert(offsetof(ItemTooltipEditEvent, reserved) == 76);
 static_assert(sizeof(ItemTooltipEditListener) == 32);
 static_assert(sizeof(InteractDecision) == 4);
 static_assert(sizeof(HoverDisplayKind) == 4);
@@ -768,6 +801,7 @@ struct SharedEventService {
 	/// @retval OwnerMismatch Another plugin owns the listener.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable An internal exception interrupted listener removal or the wait for its callback.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -806,12 +840,13 @@ struct SharedEventService {
 	/// @retval OwnerMismatch Another plugin owns the listener.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable An internal exception interrupted listener removal or the wait for its callback.
 	/// @side shared
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
 	SharedEvents::UnregisterUiMessageListenerFn         unregisterUiMessageListener;
-	/// Registers a listener that edits the name, color, or hint on a ground item label.
+	/// Registers a listener that edits or hides a ground item label.
 	///
 	/// On the UI thread, before D2R measures the label, the callback receives the localized name without its outer
 	/// color marker, the quality, the ethereal flag, the actual socket count, and the palette index. The item
@@ -822,8 +857,8 @@ struct SharedEventService {
 	/// To change only the color, set palette to a value from 0 to 38. The retained name must be valid UTF-8 and
 	/// fit, including its final null byte. The text and replacement pointers are valid only during the callback.
 	///
-	/// A hint does not affect which name edits are valid. If the name, space, and hint do not fit together,
-	/// D2RLoader displays the name alone and retains the hint for later listeners.
+	/// A hint does not affect which name edits are valid. D2RLoader appends the suffix first, then a space and
+	/// the hint if the full text fits. A hidden label is not drawn and cannot be clicked.
 	///
 	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
 	/// valid edit. A fault or invalid edit keeps the preceding text and color. D2RLoader removes the listener
@@ -852,6 +887,7 @@ struct SharedEventService {
 	/// @retval OwnerMismatch Another plugin owns the listener.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable An internal exception interrupted listener removal or the wait for its callback.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -900,6 +936,7 @@ struct SharedEventService {
 	/// @retval OwnerMismatch Another plugin owns the listener.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable An internal exception interrupted listener removal or the wait for its callback.
 	/// @side shared
 	/// @thread any
 	/// @when any

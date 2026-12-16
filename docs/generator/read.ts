@@ -35,7 +35,7 @@ const descriptionLimit = 255;
 
 type Loc = { file?: string; spellingLoc?: Loc; expansionLoc?: Loc };
 export type Node = {
-	id?: string; kind: string; name?: string; text?: string; param?: string; args?: string[]; value?: string; inner?: Node[];
+	id?: string; previousDecl?: string; kind: string; name?: string; text?: string; param?: string; args?: string[]; value?: string; inner?: Node[];
 	completeDefinition?: boolean; isImplicit?: boolean; tagUsed?: string; loc?: Loc; range?: { begin?: Loc; end?: Loc }; decl?: { id?: string }; referencedDecl?: { name?: string };
 	type?: { qualType: string; desugaredQualType?: string; typeAliasDeclId?: string }; fixedUnderlyingType?: { qualType: string };
 	constexpr?: boolean; access?: string; size?: number; cc?: string; variadic?: boolean;
@@ -98,12 +98,24 @@ const declKinds: Record<string, Decl["kind"]> = { CXXRecordDecl: "struct", EnumD
 export const children = (node: Node, kind: string) => (node.inner ?? []).filter((part) => part.kind === kind);
 
 // input is a source file for clang to read from stdin, with "-" as the last argument.
-export function clangAst(include: string, args: string[], input?: string): Node {
+function clangAstJson(include: string, args: string[], input?: string): string {
 	const common = ["-x", "c++", "-std=c++23", "-fsyntax-only", "-Wno-pragma-once-outside-header", "-fcomment-block-commands=side,thread,when,origin", "-Xclang", "-ast-dump=json", "-I", include];
 	const run = spawnSync("clang", [...common, ...args], { encoding: "utf8", input, maxBuffer: 2 ** 31 - 1 });
 	if (run.error) throw new Error(`clang did not start: ${run.error.message}`);
 	if (run.status !== 0) throw new Error(`clang could not read the SDK headers:\n${run.stderr}`);
-	return JSON.parse(run.stdout);
+	return run.stdout;
+}
+
+export function clangAst(include: string, args: string[], input?: string): Node {
+	return JSON.parse(clangAstJson(include, args, input));
+}
+
+export function clangAstMatches(include: string, args: string[], filter: string, input: string): Node[] {
+	const json = clangAstJson(include, ["-Xclang", `-ast-dump-filter=${filter}`, ...args], input).trim();
+	if (!json) return [];
+
+	// Clang prints each matched root as a separate JSON document.
+	return json.split(/(?<=^\})\r?\n(?=\{)/m).map((root) => JSON.parse(root));
 }
 
 const readAst = (include: string) => clangAst(include, [join(include, "D2RLPlugin", "api.h")]);

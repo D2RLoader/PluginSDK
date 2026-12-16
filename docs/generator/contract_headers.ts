@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { children, clangAst, find, readContractExports, readDecls, readEnumValues, readEvaluatedValues, structFields } from "./read.ts";
+import { children, clangAst, clangAstMatches, find, readContractExports, readDecls, readEnumValues, readEvaluatedValues, structFields } from "./read.ts";
 import type { Decl, ExportEntry, Node } from "./read.ts";
 
 export type Field = { name: string; offset: number; size: number; shape: string };
@@ -34,34 +34,47 @@ function exactNumber(value: bigint, label: string): number {
 	return number;
 }
 
+function readRedeclarations(node: Node, previous: Map<string, string>) {
+	if (node.id && node.previousDecl) previous.set(node.id, node.previousDecl);
+	for (const child of node.inner ?? []) readRedeclarations(child, previous);
+}
+
 // One Clang call evaluates layout and constants, and gives the type AST for each field.
 class Measurements {
 	readonly values = new Map<string, string>();
 	readonly types = new Map<string, string>();
 
-	measure(include: string, headers: string): { value: (key: string) => bigint; type: (key: string) => Node } {
+	measure(include: string, headers: string) {
 		const values = [...this.values].map(([, expression], index) => `v${index} = ${expression}`);
 		const types = [...this.types].map(([, expression], index) => `using t${index} = ${expression};`);
 		const source = `${headers}
 #include <cstddef>
 #include <type_traits>
-namespace D2rlContract {
+namespace D2RLContractMeasurements {
 ${numericHelpers}
 enum class Values : unsigned long long { ${values.join(",\n")} };
 ${types.join("\n")}
 }
 `;
-		const ast = clangAst(include, [target, "-Xclang", "-ast-dump-filter=D2rlContract", "-"], source);
-		const valueEnum = children(ast, "EnumDecl")[0];
+		// Clang can name a forward declaration in a signature and the definition in sizeof.
+		// Read both from the same AST so their declaration IDs can be compared.
+		const roots = clangAstMatches(include, [target, "-"], "D2RL", source);
+		const scope = roots.find((node) => node.name === "D2RLContractMeasurements");
+		if (!scope) throw new Error("Clang did not return the ABI measurement namespace.");
+
+		const valueEnum = children(scope, "EnumDecl")[0];
 		if (!valueEnum) throw new Error("Clang did not return the ABI measurement enum.");
 
 		const evaluated = readEvaluatedValues(valueEnum);
-		const typeNodes = children(ast, "TypeAliasDecl").map((node) => node.inner?.[0]);
+		const typeNodes = children(scope, "TypeAliasDecl").map((node) => node.inner?.[0]);
 		const byValue = indexMeasurements(this.values, evaluated);
 		const byType = indexMeasurements(this.types, typeNodes);
+		const previous = new Map<string, string>();
+		for (const root of roots) readRedeclarations(root, previous);
 		return {
 			value: (key) => getMeasurement(byValue, key),
 			type: (key) => getMeasurement(byType, key),
+			previous,
 		};
 	}
 }
@@ -153,10 +166,25 @@ function canonicalType(node: Node): Node {
 
 class Shapes {
 	readonly named = new Map<string, string>();
+	readonly previous: ReadonlyMap<string, string>;
+
+	constructor(previous: ReadonlyMap<string, string>) {
+		this.previous = previous;
+	}
+
+	declaration(type: Node): string | undefined {
+		let id = type.decl?.id;
+		while (id) {
+			const earlier = this.previous.get(id);
+			if (!earlier) return id;
+			id = earlier;
+		}
+		return undefined;
+	}
 
 	add(key: string, decl: Decl, measure: Measure) {
 		const type = canonicalType(measure.type(key));
-		const id = type.decl?.id;
+		const id = this.declaration(type);
 		if (!id) throw new Error(`${key}: Clang did not identify the type.`);
 
 		const size = measure.value(key);
@@ -177,7 +205,7 @@ class Shapes {
 			case "FunctionProtoType": return this.functionShape(type);
 			case "ConstantArrayType": return `array:${type.size}:${this.of(type.inner![0])}`;
 			case "RecordType": case "EnumType": {
-				const shape = this.named.get(type.decl?.id ?? "");
+				const shape = this.named.get(this.declaration(type) ?? "");
 				if (shape) return shape;
 				break;
 			}
@@ -254,7 +282,7 @@ function readExports(decls: LayoutDeclarations["exports"], measure: Measure): Ex
 function makeContract(decls: LayoutDeclarations, measure: Measure): Contract {
 	const constants = readConstants(decls.constants, measure);
 	const contract: Contract = { schema: 1, structs: {}, services: {}, enums: {}, constants, exports: readExports(decls.exports, measure) };
-	const shapes = new Shapes();
+	const shapes = new Shapes(measure.previous);
 	for (const [key, decl] of decls.records) shapes.add(key, decl, measure);
 	for (const [key, decl] of decls.records) {
 		if (decl.kind === "enum") {

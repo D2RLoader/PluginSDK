@@ -3,6 +3,7 @@
 #include <D2RLPlugin/handles.h>
 #include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -11,6 +12,12 @@
 namespace D2RL {
 
 struct PluginContext;
+
+namespace Inventory {
+
+struct ItemTypeFourCC;
+
+}
 
 namespace Items {
 
@@ -27,34 +34,46 @@ inline constexpr uint32_t NoFailedOperation         = std::numeric_limits<uint32
 /// @since 0.2.0
 enum class Result : uint32_t {
 	/// The service completed the requested operation.
-	Success          = 0,
+	Success              = 0,
 	/// A required argument is missing or an input fails validation.
-	InvalidArgument  = 1,
+	InvalidArgument      = 1,
 	/// The service cannot perform this operation for the requested item, location, or options.
-	Unsupported      = 2,
+	Unsupported          = 2,
 	/// The service could not obtain required game data, resources, or runtime state, or a native step failed.
-	Unavailable      = 3,
+	Unavailable          = 3,
 	/// The requested operation conflicts with the current game state, such as an occupied cursor.
-	Conflict         = 4,
+	Conflict             = 4,
 	/// The item code or registration is unknown, or the item or location could not be found or reached.
-	NotFound         = 5,
+	NotFound             = 5,
 	/// The current thread, game scope, or page state prevents the call.
-	Busy             = 6,
+	Busy                 = 6,
 	/// The plugin is not active or D2RLoader could not obtain access for it.
-	OwnerInactive    = 7,
+	OwnerInactive        = 7,
 	/// The handle does not belong to the calling plugin or the required player.
-	OwnerMismatch    = 8,
+	OwnerMismatch        = 8,
 	/// The handle no longer identifies the same live player or item in the current session.
-	StaleHandle      = 9,
+	StaleHandle          = 9,
 	/// A fault occurred during the call or a callback, for example while reading input or writing output.
-	CallbackFault    = 10,
+	CallbackFault        = 10,
 	/// The custom page policy did not allow the item placement.
-	PolicyRejected   = 11,
+	PolicyRejected       = 11,
 	/// The operation requires a local game or a game hosted by this process.
-	NotAuthoritative = 12,
+	NotAuthoritative     = 12,
 	/// The tooltip buffer is absent or too small for the text and its null terminator.
 	/// @since 0.4.0
-	BufferTooSmall   = 13,
+	BufferTooSmall       = 13,
+	/// The thread has neither host scope nor client scope.
+	/// @since 0.6.0
+	WrongThread          = 14,
+	/// The item does not fit in the requested container or position.
+	/// @since 0.6.0
+	NoSpace              = 15,
+	/// The operation would exceed a limit of the target.
+	/// @since 0.6.0
+	LimitReached         = 16,
+	/// The source has less than the requested quantity.
+	/// @since 0.6.0
+	InsufficientQuantity = 17,
 };
 
 /// Identifies optional operations that D2RLoader advertises in ItemService::capabilities.
@@ -121,6 +140,15 @@ enum class ItemContainer : uint32_t {
 	CustomPage    = 9,
 	/// The item is on the ground in the game world.
 	Ground        = 10,
+	/// A socket in another item.
+	/// @since 0.6.0
+	Socket        = 11,
+	/// The Advanced Stash, which stores a count for each item class.
+	/// @since 0.6.0
+	AdvancedStash = 12,
+	/// A vendor's inventory.
+	/// @since 0.6.0
+	Vendor        = 13,
 };
 
 /// Selects how D2RLoader chooses a position in an ItemDestination.
@@ -132,6 +160,49 @@ enum class Placement : uint32_t {
 	/// Uses the supplied top-left grid cell or ground coordinates.
 	Exact     = 1,
 };
+
+/// Identifies a place that can hold an item. The caller supplies a place for a request, or D2RLoader fills one as a result.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemPlace {
+	/// The size of this structure in bytes. Set it to ItemPlaceSize.
+	uint32_t      structSize;
+	/// Request flags. Set this field to zero.
+	uint32_t      flags;
+	/// The unit that holds the item: a player, a unit with equipment, a socket parent, or a vendor.
+	/// For Ground use zero. Otherwise zero selects the local player in client scope and is invalid in host scope.
+	UnitHandle    owner;
+	/// The kind of container, which determines the meaning of x and y.
+	ItemContainer container;
+	/// Automatic lets the game select the position. Exact uses the supplied position.
+	Placement     placement;
+	/// The page registration handle for CustomPage. It is unused for other containers.
+	uint64_t      customPageHandle;
+	/// The grid column, body location for Equipment, zero-based Belt slot or Socket index, or Ground subtile x.
+	/// Unused for Cursor, AdvancedStash, and Vendor.
+	uint32_t      x;
+	/// The grid row or Ground subtile y. Unused for other containers.
+	uint32_t      y;
+	/// The zero-based SharedStash tab number. Unused for other containers.
+	uint32_t      page;
+	/// Reserved. Set this field to zero.
+	uint32_t      reserved;
+};
+
+inline constexpr uint32_t ItemPlaceSize         = static_cast<uint32_t>(sizeof(ItemPlace));
+inline constexpr uint32_t ItemPlaceRequiredSize = ItemPlaceSize;
+
+static_assert(offsetof(ItemPlace, structSize) == 0);
+static_assert(offsetof(ItemPlace, flags) == 4);
+static_assert(offsetof(ItemPlace, owner) == 8);
+static_assert(offsetof(ItemPlace, container) == 16);
+static_assert(offsetof(ItemPlace, placement) == 20);
+static_assert(offsetof(ItemPlace, customPageHandle) == 24);
+static_assert(offsetof(ItemPlace, x) == 32);
+static_assert(offsetof(ItemPlace, y) == 36);
+static_assert(offsetof(ItemPlace, page) == 40);
+static_assert(offsetof(ItemPlace, reserved) == 44);
+static_assert(ItemPlaceSize == 48);
 
 /// Selects where D2RLoader obtains the seeds for item creation.
 /// @origin d2rloader
@@ -313,15 +384,53 @@ struct ItemCreateSpec {
 	ItemDestination     destination;
 };
 
+inline constexpr uint32_t ItemTraitUsesDurability = 1U << 0U;
+inline constexpr uint32_t ItemTraitStackable      = 1U << 1U;
+
+inline constexpr uint32_t ItemFlagNone                  = 0x00000000;
+inline constexpr uint32_t ItemFlagNewItem               = 0x00000001;
+inline constexpr uint32_t ItemFlagTarget                = 0x00000002;
+inline constexpr uint32_t ItemFlagTargeting             = 0x00000004;
+inline constexpr uint32_t ItemFlagDeleted               = 0x00000008;
+inline constexpr uint32_t ItemFlagIdentified            = 0x00000010;
+inline constexpr uint32_t ItemFlagQuantity              = 0x00000020;
+inline constexpr uint32_t ItemFlagSwitchIn              = 0x00000040;
+inline constexpr uint32_t ItemFlagSwitchOut             = 0x00000080;
+inline constexpr uint32_t ItemFlagBroken                = 0x00000100;
+inline constexpr uint32_t ItemFlagRepaired              = 0x00000200;
+inline constexpr uint32_t ItemFlagUnk1                  = 0x00000400;
+inline constexpr uint32_t ItemFlagSocketed              = 0x00000800;
+inline constexpr uint32_t ItemFlagNoSell                = 0x00001000;
+inline constexpr uint32_t ItemFlagInStore               = 0x00002000;
+inline constexpr uint32_t ItemFlagNoEquip               = 0x00004000;
+inline constexpr uint32_t ItemFlagNamed                 = 0x00008000;
+inline constexpr uint32_t ItemFlagIsEar                 = 0x00010000;
+inline constexpr uint32_t ItemFlagStartItem             = 0x00020000;
+inline constexpr uint32_t ItemFlagUnk2                  = 0x00040000;
+inline constexpr uint32_t ItemFlagInit                  = 0x00080000;
+inline constexpr uint32_t ItemFlagUnk3                  = 0x00100000;
+inline constexpr uint32_t ItemFlagCompactSave           = 0x00200000;
+inline constexpr uint32_t ItemFlagEthereal              = 0x00400000;
+inline constexpr uint32_t ItemFlagJustSaved             = 0x00800000;
+inline constexpr uint32_t ItemFlagPersonalized          = 0x01000000;
+inline constexpr uint32_t ItemFlagLowQuality            = 0x02000000;
+inline constexpr uint32_t ItemFlagRuneword              = 0x04000000;
+inline constexpr uint32_t ItemFlagItem                  = 0x08000000;
+inline constexpr uint32_t ItemFlagChronicleRangeMaximum = 0x10000000;
+inline constexpr uint32_t ItemFlagTooltipRangePreview   = 0x40000000;
+inline constexpr uint32_t ItemFlagChroniclePreview      = 0x80000000;
+
 /// Holds a copy of an item's identity, location, and basic state. D2RLoader fills this snapshot.
+///
+/// The fields from unit to maximumQuantity are present when structSize is at least ItemInfoUnitFieldEnd.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ItemInfo {
-	/// The size of this structure in bytes. Set it to ItemInfoSize before getItemInfo. D2RLoader also writes that size.
+	/// The size in bytes. Set it to ItemInfoSize for a read. D2RLoader writes the size of the snapshot it filled.
 	uint32_t      structSize;
 	/// Snapshot flags. D2RLoader sets this field to zero.
 	uint32_t      flags;
-	/// The item handle that D2RLoader assigned to the calling plugin.
+	/// The item handle that D2RLoader assigned to the calling plugin, or InvalidItemHandle for a read by UnitHandle.
 	ItemHandle    handle;
 	/// The game's four-byte base item code, or zero if the base item row is unavailable.
 	uint32_t      code;
@@ -369,7 +478,91 @@ struct ItemInfo {
 	uint32_t      prefixIds[3];
 	/// Three suffix slots in the same combined ID space as ItemCreateSpec.
 	uint32_t      suffixIds[3];
+	/// The unit handle of the item.
+	/// @since 0.6.0
+	UnitHandle    unit;
+	/// The unit whose inventory holds the item, or zero. For a socket child, this is the owner of the socket parent.
+	/// @since 0.6.0
+	UnitHandle    owner;
+	/// The item that holds this item in a socket, or zero if it is not in a socket.
+	/// @since 0.6.0
+	UnitHandle    socketParent;
+	/// The base item's primary row in ItemTypes.
+	/// @since 0.6.0
+	uint32_t      typeId;
+	/// The base item's width in inventory cells.
+	/// @since 0.6.0
+	uint32_t      width;
+	/// The base item's height in inventory cells.
+	/// @since 0.6.0
+	uint32_t      height;
+	/// The game's inventory graphic index for this item's picture variant.
+	/// @since 0.6.0
+	uint32_t      graphic;
+	/// The game's item format number as stored on the item.
+	/// @since 0.6.0
+	uint32_t      format;
+	/// The full item flag word. Use the ItemFlag constants to test named bits.
+	/// @since 0.6.0
+	uint32_t      nativeFlags;
+	/// A mask of ItemTraitUsesDurability and ItemTraitStackable.
+	/// @since 0.6.0
+	uint32_t      traits;
+	/// The maximum stack quantity, or zero for an item that does not stack.
+	/// @since 0.6.0
+	uint32_t      maximumQuantity;
 };
+
+inline constexpr uint32_t RequirementLevel     = 1U << 0U;
+inline constexpr uint32_t RequirementStrength  = 1U << 1U;
+inline constexpr uint32_t RequirementDexterity = 1U << 2U;
+inline constexpr uint32_t RequirementClass     = 1U << 3U;
+
+/// Holds the requirements to use an item and the game's decision for one unit. D2RLoader fills this snapshot.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemRequirements {
+	/// The size in bytes. Set it to ItemRequirementsSize before the call.
+	uint32_t structSize;
+	/// Snapshot flags. Set this field to zero.
+	uint32_t flags;
+	/// The required character level.
+	uint32_t level;
+	/// The required strength in displayed stat units.
+	uint32_t strength;
+	/// The required dexterity in displayed stat units.
+	uint32_t dexterity;
+	/// The required class ID, or UINT32_MAX if any class can use the item.
+	uint32_t classId;
+	/// A mask of the Requirement bits for the requirements the unit does not meet.
+	uint32_t failedMask;
+	/// The game's final decision for the unit: 1 if it can use the item, or 0 if it cannot.
+	uint32_t usable;
+};
+
+inline constexpr uint32_t ItemRequirementsSize = static_cast<uint32_t>(sizeof(ItemRequirements));
+static_assert(offsetof(ItemRequirements, structSize) == 0);
+static_assert(offsetof(ItemRequirements, flags) == 4);
+static_assert(offsetof(ItemRequirements, level) == 8);
+static_assert(offsetof(ItemRequirements, strength) == 12);
+static_assert(offsetof(ItemRequirements, dexterity) == 16);
+static_assert(offsetof(ItemRequirements, classId) == 20);
+static_assert(offsetof(ItemRequirements, failedMask) == 24);
+static_assert(offsetof(ItemRequirements, usable) == 28);
+static_assert(ItemRequirementsSize == 32);
+
+/// Receives a copy of each socketed item during forEachSocketedItem.
+/// @param context The plugin context from the call.
+/// @param item The item snapshot. The pointer is valid only during this callback.
+/// @param socketIndex The zero-based socket index.
+/// @param userData The pointer from the call, which can be null.
+/// @retval Continue Visit the next socketed item if there is one.
+/// @retval Stop End the enumeration and return Success.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using SocketedItemCallback = Units::Visit(__cdecl*)(const PluginContext* context, const ItemInfo* item, uint32_t socketIndex, void* userData) noexcept;
 
 inline constexpr uint32_t ItemDetailRuneword = 1U << 0U;
 
@@ -878,7 +1071,8 @@ inline constexpr uint32_t ItemCreateSpecSize                           = static_
 inline constexpr uint32_t ItemCreateSpecRequiredSize                   = static_cast<uint32_t>(offsetof(ItemCreateSpec, destination) + ItemDestinationRequiredSize);
 inline constexpr uint32_t ItemCreateSpecSharedStashPageFieldEnd        = static_cast<uint32_t>(offsetof(ItemCreateSpec, destination) + ItemDestinationSharedStashPageFieldEnd);
 inline constexpr uint32_t ItemInfoSize                                 = static_cast<uint32_t>(sizeof(ItemInfo));
-inline constexpr uint32_t ItemInfoRequiredSize                         = ItemInfoSize;
+inline constexpr uint32_t ItemInfoRequiredSize                         = static_cast<uint32_t>(offsetof(ItemInfo, unit));
+inline constexpr uint32_t ItemInfoUnitFieldEnd                         = static_cast<uint32_t>(offsetof(ItemInfo, maximumQuantity) + sizeof(uint32_t));
 inline constexpr uint32_t ItemStatValueSize                            = static_cast<uint32_t>(sizeof(ItemStatValue));
 inline constexpr uint32_t ItemDetailsSize                              = static_cast<uint32_t>(sizeof(ItemDetails));
 inline constexpr uint32_t ItemDetailsRequiredSize                      = ItemDetailsSize;
@@ -909,6 +1103,14 @@ inline constexpr uint32_t AffixAugmentResultSize                       = static_
 inline constexpr uint32_t AffixAugmentResultRequiredSize               = AffixAugmentResultSize;
 
 using GetItemInfoFn                    = Result(__cdecl*)(const PluginContext* context, ItemHandle item, ItemInfo* info) noexcept;
+using GetItemInfoForUnitFn             = Result(__cdecl*)(const PluginContext* context, UnitHandle item, ItemInfo* info) noexcept;
+using IsItemOfTypeFn                   = Result(__cdecl*)(const PluginContext* context, UnitHandle item, Inventory::ItemTypeFourCC type, bool* result) noexcept;
+using IsItemClassOfTypeFn              = Result(__cdecl*)(const PluginContext* context, uint32_t classId, Inventory::ItemTypeFourCC type, bool* result) noexcept;
+using GetItemNameFn                    = Result(__cdecl*)(const PluginContext* context, UnitHandle item, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
+using GetItemTooltipForUnitFn          = GetItemNameFn;
+using ForEachSocketedItemFn            = Result(__cdecl*)(const PluginContext* context, UnitHandle item, SocketedItemCallback callback, void* userData, uint32_t* count) noexcept;
+using GetItemRequirementsFn            = Result(__cdecl*)(const PluginContext* context, UnitHandle item, UnitHandle user, ItemRequirements* requirements) noexcept;
+using GetAllowedBodyLocationsFn        = Result(__cdecl*)(const PluginContext* context, UnitHandle item, UnitHandle user, uint64_t* mask) noexcept;
 // Pass a null stats pointer and zero capacity to read statCount first. A later
 // call with enough capacity copies every entry. If capacity is too small, the
 // call returns InvalidArgument and still writes the required statCount. Both
@@ -984,7 +1186,20 @@ static_assert(sizeof(ItemDestination) == 40);
 static_assert(ItemCreateSpecRequiredSize == 120);
 static_assert(ItemCreateSpecSharedStashPageFieldEnd == 124);
 static_assert(sizeof(ItemCreateSpec) == 128);
-static_assert(sizeof(ItemInfo) == 120);
+static_assert(ItemInfoRequiredSize == 120);
+static_assert(offsetof(ItemInfo, unit) == 120);
+static_assert(offsetof(ItemInfo, owner) == 128);
+static_assert(offsetof(ItemInfo, socketParent) == 136);
+static_assert(offsetof(ItemInfo, typeId) == 144);
+static_assert(offsetof(ItemInfo, width) == 148);
+static_assert(offsetof(ItemInfo, height) == 152);
+static_assert(offsetof(ItemInfo, graphic) == 156);
+static_assert(offsetof(ItemInfo, format) == 160);
+static_assert(offsetof(ItemInfo, nativeFlags) == 164);
+static_assert(offsetof(ItemInfo, traits) == 168);
+static_assert(offsetof(ItemInfo, maximumQuantity) == 172);
+static_assert(ItemInfoUnitFieldEnd == 176);
+static_assert(sizeof(ItemInfo) == 176);
 static_assert(sizeof(ItemStatValue) == 16);
 static_assert(sizeof(ItemDetails) == 24);
 static_assert(sizeof(ItemEdit) == 32);
@@ -1322,7 +1537,7 @@ struct ItemService {
 	/// @retval Success output contains the tooltip.
 	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required byte count.
 	/// @retval OwnerMismatch Another plugin owns the handle, or the handle does not identify an item of the local player.
-	/// @retval InvalidArgument item is InvalidItemHandle.
+	/// @retval InvalidArgument item is InvalidItemHandle. The thread, plugin, and local player checks run first.
 	/// @retval Busy The call is not on the UI thread, or the caller is also in a game callback and has no local player.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1368,6 +1583,7 @@ struct ItemService {
 	/// Get the item handle from InventoryService::forEachGroundItem. The cursor must be empty for both placement modes.
 	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
 	/// Cursor places the item on the cursor.
+	/// If D2R refuses pickup, the item stays on the ground. A fault after D2R accepts pickup does not undo it.
 	/// @param context The plugin context.
 	/// @param request The player, item, placement, and reach. Set structSize to GroundPickupRequestSize.
 	/// Reach is in subtiles. Zero uses 4, and the maximum is 50.
@@ -1390,6 +1606,159 @@ struct ItemService {
 	/// @when active
 	/// @since 0.5.0
 	Items::PickUpGroundItemFn               pickUpGroundItem;
+
+	/// Reads an item snapshot without allocating an item handle.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item.
+	/// @param info Receives the snapshot with InvalidItemHandle. Set structSize to ItemInfoSize.
+	/// @retval Success info contains the snapshot.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument context or info is null, the handle is malformed, or structSize is too small.
+	/// @retval Unsupported The unit is not an item.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The item is not present in the calling scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session or item data is unavailable.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::GetItemInfoForUnitFn getItemInfoForUnit;
+
+	/// Tests whether the item has the given item type or inherits from it.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item.
+	/// @param type The four-byte ItemTypes code to test.
+	/// @param result Receives true for a match, or false for no match, including an unknown type code.
+	/// @retval Success result contains the answer.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument context or result is null, or the handle is malformed.
+	/// @retval Unsupported The unit is not an item.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The item is not present in the calling scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session, item data, or ItemTypes table is unavailable.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::IsItemOfTypeFn isItemOfType;
+
+	/// Tests whether a base item class has the given item type or inherits from it.
+	/// @param context The plugin context.
+	/// @param classId The game's base item class ID in the current game version.
+	/// @param type The four-byte ItemTypes code to test.
+	/// @param result Receives true for a match, or false for no match, including an unknown type code.
+	/// @retval Success result contains the answer.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument context or result is null.
+	/// @retval NotFound The base item class was not found.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session or ItemTypes table is unavailable, or the client has no local player.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::IsItemClassOfTypeFn isItemClassOfType;
+
+	/// Reads the game's displayed item name with color codes removed.
+	/// @param context The plugin context.
+	/// @param item The unit handle of an item in the client copy.
+	/// @param output Receives null-terminated UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The buffer size in bytes, including space for the trailing null.
+	/// @param requiredSize Receives the required byte count, including the trailing null. It can be null.
+	/// @retval Success output contains the item name.
+	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required size.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval Unsupported The call is in host scope or the unit is not an item.
+	/// @retval InvalidArgument context is null or the handle is malformed.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The item is not present in the client copy.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session, item data, or complete name is unavailable.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Items::GetItemNameFn getItemName;
+
+	/// Builds a tooltip snapshot for a live item in the client copy, without allocating an item handle.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item. It does not have to belong to the local player.
+	/// @param output Receives null-terminated UTF-8 text. It can be null to query the required size.
+	/// @param outputSize The buffer size in bytes, including space for the trailing null.
+	/// @param requiredSize Receives the required byte count, including the trailing null. It can be null.
+	/// @retval Success output contains the tooltip.
+	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required size.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval Unsupported The call is in host scope or the unit is not an item.
+	/// @retval InvalidArgument context is null or the handle is malformed.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The item is not present in the client copy.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable D2RLoader could not get the session, item data, or local player, or build the complete text.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Items::GetItemTooltipForUnitFn getItemTooltipForUnit;
+
+	/// Lists the items held in an item's sockets, without allocating item handles.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the socket parent.
+	/// @param callback Non-null function to call with each socket item and its zero-based socket index.
+	/// @param userData A pointer passed unchanged to callback. It can be null.
+	/// @param count Receives the number of callbacks, including one that returns Stop. It can be null.
+	/// @retval Success The enumeration ended, including when there were no socket items or callback returned Stop.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument context or callback is null, or the handle is malformed.
+	/// @retval Unsupported The unit is not an item.
+	/// @retval StaleHandle The handle belongs to a different game session.
+	/// @retval NotFound The item is not present in the calling scope.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval Unavailable The game session, item data, or socket inventory data is unavailable.
+	/// @retval CallbackFault The call faulted or the callback returned an invalid action.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::ForEachSocketedItemFn forEachSocketedItem;
+
+	/// Reads the requirements to use an item and checks them for a player or mercenary.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item.
+	/// @param user The unit handle of the unit that would use the item.
+	/// @param requirements Receives the snapshot. Set structSize to ItemRequirementsSize.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::GetItemRequirementsFn getItemRequirements;
+
+	/// Reads the body locations where a user can wear an item now, without checking if the slot is empty.
+	/// @param context The plugin context.
+	/// @param item The unit handle of the item.
+	/// @param user The unit handle of the unit that would wear the item.
+	/// @param mask Receives 1ULL shifted by each permitted native body location ID, combined as one mask.
+	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval WrongThread The thread has neither host scope nor client scope.
+	/// @retval InvalidArgument A required argument is null or a handle is malformed.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Items::GetAllowedBodyLocationsFn getAllowedBodyLocations;
 };
 
 inline constexpr uint32_t ItemServiceSize                   = static_cast<uint32_t>(sizeof(ItemService));
@@ -1401,6 +1770,8 @@ inline constexpr uint32_t ItemServiceDetailsFieldEnd        = static_cast<uint32
 inline constexpr uint32_t ItemServiceTooltipFieldEnd        = static_cast<uint32_t>(offsetof(ItemService, getItemTooltip) + sizeof(Items::GetItemTooltipFn));
 inline constexpr uint32_t ItemServicePreviewTooltipFieldEnd = static_cast<uint32_t>(offsetof(ItemService, getItemPreviewTooltip) + sizeof(Items::GetItemPreviewTooltipFn));
 inline constexpr uint32_t ItemServiceGroundPickupFieldEnd   = static_cast<uint32_t>(offsetof(ItemService, pickUpGroundItem) + sizeof(Items::PickUpGroundItemFn));
+inline constexpr uint32_t ItemServiceUnitReadsFieldEnd      = static_cast<uint32_t>(offsetof(ItemService, forEachSocketedItem) + sizeof(Items::ForEachSocketedItemFn));
+inline constexpr uint32_t ItemServiceRequirementsFieldEnd   = static_cast<uint32_t>(offsetof(ItemService, getAllowedBodyLocations) + sizeof(Items::GetAllowedBodyLocationsFn));
 
 inline constexpr auto HasItemServiceField(const ItemService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == ItemService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1433,6 +1804,16 @@ static_assert(ItemServiceTooltipFieldEnd == 104);
 static_assert(offsetof(ItemService, getItemPreviewTooltip) == 104);
 static_assert(offsetof(ItemService, pickUpGroundItem) == 112);
 static_assert(ItemServiceGroundPickupFieldEnd == 120);
-static_assert(sizeof(ItemService) == 120);
+static_assert(offsetof(ItemService, getItemInfoForUnit) == 120);
+static_assert(offsetof(ItemService, isItemOfType) == 128);
+static_assert(offsetof(ItemService, isItemClassOfType) == 136);
+static_assert(offsetof(ItemService, getItemName) == 144);
+static_assert(offsetof(ItemService, getItemTooltipForUnit) == 152);
+static_assert(offsetof(ItemService, forEachSocketedItem) == 160);
+static_assert(offsetof(ItemService, getItemRequirements) == 168);
+static_assert(offsetof(ItemService, getAllowedBodyLocations) == 176);
+static_assert(ItemServiceUnitReadsFieldEnd == 168);
+static_assert(ItemServiceRequirementsFieldEnd == 184);
+static_assert(sizeof(ItemService) == 184);
 
 }

@@ -72,7 +72,7 @@ static_assert(D2RL::Items::ItemPreviewSpecSize == 72);
 static_assert(offsetof(D2RL::Items::AffixAugmentRequest, paymentItem) == 24);
 static_assert(offsetof(D2RL::Items::AffixAugmentRequest, affixId) == 44);
 static_assert(offsetof(D2RL::Items::AffixAugmentResult, appliedAffixId) == 16);
-static_assert(D2RL::ItemServiceSize == 120);
+static_assert(D2RL::ItemServiceSize == 184);
 static_assert(D2RL::ItemServiceGroundPickupFieldEnd == 120);
 static_assert(D2RL::Items::GroundPickupRequestSize == 32);
 static_assert(D2RL::Items::GroundPickupResultSize == 24);
@@ -123,7 +123,8 @@ static_assert(D2RL::NetworkServiceRequiredSize == 64);
 static_assert(D2RL::Lifecycle::GameplayEventRequiredSize == 40);
 static_assert(D2RL::SharedEvents::UiMessageEventRequiredSize == 56);
 static_assert(D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem) == 2);
-static_assert(D2RL::Items::AllItemCreateFlags == (D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique) | D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem)));
+static_assert(
+	D2RL::Items::AllItemCreateFlags == (D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique) | D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem)));
 static_assert(static_cast<uint32_t>(D2RL::Lifecycle::GameplayEventKind::PlayerLevelChanged) == 7);
 static_assert(static_cast<uint32_t>(D2RL::Lifecycle::GameplayEventKind::QuestCompleted) == 8);
 static_assert(static_cast<uint32_t>(D2RL::Lifecycle::GameplayEventKind::TownChanged) == 9);
