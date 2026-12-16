@@ -920,6 +920,8 @@ struct WorldService {
 	/// @param bit The bit number, from 0 to 15.
 	/// @param flag The new bit value.
 	/// @retval Success The host wrote the bit and sent the update.
+	/// @retval Busy Another operation has reserved this bit in the player's quest record. A reservation on a
+	/// different bit of the same quest does not block the write.
 	/// @retval InvalidArgument An argument or record index is invalid.
 	/// @retval NotFound The player, client or record is missing.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
