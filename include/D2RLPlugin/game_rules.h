@@ -14,6 +14,28 @@ struct PluginContext;
 
 namespace GameRules {
 
+/// Identifies a game rule configured in the d2rcore.game_rules table.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class Rule : uint32_t {
+	/// hit_chance_min_percent: lowest chance to hit. Range: 0 to 100. Default: 5.
+	HitChanceMinPercent   = 1,
+	/// hit_chance_max_percent: highest chance to hit. Range: 0 to 100. Default: 95.
+	HitChanceMaxPercent   = 2,
+	/// running_block_percent: percent of block chance kept while running. Range: 0 to 100.
+	/// Default: 33, which uses the stock division by three.
+	RunningBlockPercent   = 3,
+	/// running_defense_percent: percent of defense kept while running. Range: 0 to 100.
+	/// Default: 0, which skips the hit roll for a melee attack on a running player.
+	RunningDefensePercent = 4,
+	/// avoid_chance_max_percent: highest chance for Avoid to work. Range: 0 to 100. Default: 100.
+	AvoidChanceMaxPercent = 5,
+	/// dodge_chance_max_percent: highest chance for Dodge to work. Range: 0 to 100. Default: 100.
+	DodgeChanceMaxPercent = 6,
+	/// evade_chance_max_percent: highest chance for Evade to work. Range: 0 to 100. Default: 100.
+	EvadeChanceMaxPercent = 7,
+};
+
 /// Reports the outcome of a GameRuleService call.
 /// @origin d2rloader
 /// @since 0.2.0
@@ -26,7 +48,7 @@ enum class Result : uint32_t {
 	Unsupported     = 2,
 	/// The required game or plugin state is unavailable, or D2RLoader encountered an internal error.
 	Unavailable     = 3,
-	/// No requested skill record or town rule registration exists.
+	/// No requested game rule, skill record, or town rule registration exists.
 	NotFound        = 4,
 	/// The call came from a thread that cannot perform the operation.
 	Busy            = 5,
@@ -42,6 +64,7 @@ using GetMaxSocketsFn           = Result(__cdecl*)(const PluginContext* context,
 using GetTotalMaxStackFn        = Result(__cdecl*)(const PluginContext* context, ItemHandle item, uint32_t* maximum) noexcept;
 using GetRuntimeMaxSkillLevelFn = Result(__cdecl*)(const PluginContext* context, uint32_t skillId, uint32_t* maximum) noexcept;
 using CanAllocateSkillFn        = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, uint32_t skillId, bool* allowed) noexcept;
+using GetGameRuleFn             = Result(__cdecl*)(const PluginContext* context, Rule rule, int32_t* value) noexcept;
 
 // These return the final rules after table data and D2RLoader changes. Ordinary
 // reads run on the UI thread or in a scheduled game-thread callback.
@@ -304,6 +327,21 @@ struct GameRuleService {
 	/// @when load
 	/// @since 0.6.0
 	GameRules::UnregisterTownLevelFn     unregisterTownLevel;
+	/// Reads the game rule in force. A client in a joined game reads the host's rule value.
+	///
+	/// A plugin cannot set a rule value.
+	/// @param context The plugin context. It must not be null.
+	/// @param rule The rule to read.
+	/// @param value Receives the rule value. It must not be null.
+	/// @retval Success D2RLoader wrote the rule value.
+	/// @retval NotFound rule does not identify a game rule. This includes zero.
+	/// @retval InvalidArgument context or value is null.
+	/// @retval CallbackFault D2RLoader could not write to value.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	GameRules::GetGameRuleFn             getGameRule;
 };
 
 inline constexpr uint32_t GameRuleServiceSize                        = static_cast<uint32_t>(sizeof(GameRuleService));
@@ -312,20 +350,23 @@ inline constexpr uint32_t GameRuleServiceRegisterTownLevelFieldEnd   = static_ca
 inline constexpr uint32_t GameRuleServiceRegisterTownRuleFieldEnd    = static_cast<uint32_t>(offsetof(GameRuleService, registerTownRule) + sizeof(GameRules::RegisterTownRuleFn));
 inline constexpr uint32_t GameRuleServiceUnregisterTownRuleFieldEnd  = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownRule) + sizeof(GameRules::UnregisterTownRuleFn));
 inline constexpr uint32_t GameRuleServiceUnregisterTownLevelFieldEnd = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownLevel) + sizeof(GameRules::UnregisterTownLevelFn));
+inline constexpr uint32_t GameRuleServiceGetGameRuleFieldEnd         = static_cast<uint32_t>(offsetof(GameRuleService, getGameRule) + sizeof(GameRules::GetGameRuleFn));
 
 inline auto HasGameRuleServiceField(const GameRuleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == GameRuleService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<GameRuleService> && std::is_trivially_copyable_v<GameRuleService>);
-static_assert(sizeof(GameRuleService) == 72);
+static_assert(sizeof(GameRuleService) == 80);
 static_assert(offsetof(GameRuleService, registerTownLevel) == 40);
 static_assert(offsetof(GameRuleService, registerTownRule) == 48);
 static_assert(offsetof(GameRuleService, unregisterTownRule) == 56);
 static_assert(offsetof(GameRuleService, unregisterTownLevel) == 64);
+static_assert(offsetof(GameRuleService, getGameRule) == 72);
 static_assert(GameRuleServiceRegisterTownLevelFieldEnd == 48);
 static_assert(GameRuleServiceRegisterTownRuleFieldEnd == 56);
 static_assert(GameRuleServiceUnregisterTownRuleFieldEnd == 64);
 static_assert(GameRuleServiceUnregisterTownLevelFieldEnd == 72);
+static_assert(GameRuleServiceGetGameRuleFieldEnd == 80);
 
 }
