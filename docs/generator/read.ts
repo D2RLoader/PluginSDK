@@ -1,9 +1,11 @@
 // Reads the function tables, the types, the exports of D2RCore.dll, and their doc comments from the public SDK headers.
 // Clang reads the headers. This file only arranges and checks what clang reports.
 
+import { constants as bufferLimits } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { readAstInner, readAstValues } from "./ast_json.ts";
 import { callbackThreadLabels, originLabels, sideLabels, threadLabels, whenLabels } from "./tags.ts";
 
 // The tables whose members all have a doc comment.
@@ -98,27 +100,22 @@ const declKinds: Record<string, Decl["kind"]> = { CXXRecordDecl: "struct", EnumD
 export const children = (node: Node, kind: string) => (node.inner ?? []).filter((part) => part.kind === kind);
 
 // input is a source file for clang to read from stdin, with "-" as the last argument.
-function clangAstJson(include: string, args: string[], input?: string): string {
+function clangAstJson(include: string, args: string[], input?: string): Buffer {
 	const common = ["-x", "c++", "-std=c++23", "-fsyntax-only", "-Wno-pragma-once-outside-header", "-fcomment-block-commands=side,thread,when,origin", "-Xclang", "-ast-dump=json", "-I", include];
-	const run = spawnSync("clang", [...common, ...args], { encoding: "utf8", input, maxBuffer: 2 ** 31 - 1 });
+	const run = spawnSync("clang", [...common, ...args], { input, maxBuffer: bufferLimits.MAX_LENGTH });
 	if (run.error) throw new Error(`clang did not start: ${run.error.message}`);
 	if (run.status !== 0) throw new Error(`clang could not read the SDK headers:\n${run.stderr}`);
 	return run.stdout;
 }
 
-export function clangAst(include: string, args: string[], input?: string): Node {
-	return JSON.parse(clangAstJson(include, args, input));
+export function readClangDecls(include: string, args: string[], input?: string, constants?: Map<string, Node>) {
+	return readDecls(readAstInner(clangAstJson(include, args, input)) as Iterable<Node>, constants);
 }
 
 export function clangAstMatches(include: string, args: string[], filter: string, input: string): Node[] {
-	const json = clangAstJson(include, ["-Xclang", `-ast-dump-filter=${filter}`, ...args], input).trim();
-	if (!json) return [];
-
-	// Clang prints each matched root as a separate JSON document.
-	return json.split(/(?<=^\})\r?\n(?=\{)/m).map((root) => JSON.parse(root));
+	const json = clangAstJson(include, ["-Xclang", `-ast-dump-filter=${filter}`, ...args], input);
+	return [...readAstValues(json)] as Node[];
 }
-
-const readAst = (include: string) => clangAst(include, [join(include, "D2RLPlugin", "api.h")]);
 
 export function readEvaluatedValues(node: Node): bigint[] {
 	return children(node, "EnumConstantDecl").map((constant) => BigInt(find(constant, "ConstantExpr")?.value ?? -1));
@@ -128,13 +125,14 @@ export function readEvaluatedValues(node: Node): bigint[] {
 const requiredSizes: Record<string, string> = { PluginApi: "PluginApiV2Size" };
 
 // Clang computes the size constants of the tables, and the end of each table member, as the values of one enum.
-function readLayout(include: string, ast: Node, tables: Decl[], errors: string[]): Pick<Headers, "layout" | "tableLayouts"> {
-	const d2rl = children(ast, "NamespaceDecl").filter((part) => part.name === "D2RL");
+function readLayout(include: string, d2rl: Node[], tables: Decl[], errors: string[]): Pick<Headers, "layout" | "tableLayouts"> {
 	const constants = d2rl.flatMap((part) => children(part, "VarDecl")).map((node) => node.name ?? "").filter((name) => /(FieldEnd|Size)$/.test(name));
 	const members = tables.flatMap((decl) => children(decl.node, "FieldDecl").map((field) => ({ decl, name: field.name ?? "" })));
 	const expressions = [...constants.map((name) => `D2RL::${name}`), ...members.map(({ decl, name }) => `offsetof(${decl.key}, ${name}) + sizeof(${decl.key}::${name})`)];
 	const source = `#include <cstddef>\n#include <D2RLPlugin/api.h>\nenum class D2rlLayout : unsigned long long { ${expressions.map((text, index) => `v${index} = ${text}`).join(", ")} };\n`;
-	const layoutEnum = find(clangAst(include, ["-Xclang", "-ast-dump-filter=D2rlLayout", "-"], source), "EnumDecl");
+	const matches = clangAstMatches(include, ["-"], "D2rlLayout", source);
+	if (matches.length !== 1) throw new Error("Clang did not return one SDK layout declaration.");
+	const layoutEnum = find(matches[0], "EnumDecl");
 	const values = readEvaluatedValues(layoutEnum ?? { kind: "" });
 	if (values.length !== expressions.length) errors.push(`clang computed ${values.length} of ${expressions.length} table sizes`);
 
@@ -195,9 +193,10 @@ function toDecl(node: Node, scope: string[], file: string): Decl | undefined {
 // Lists the structs, enums, and type aliases of the SDK headers by their full names.
 // A using declaration gives a declaration a second full name, and clang writes that declaration again below it. The map then has both names for the one Decl.
 // Clang writes the file of a location only when it differs from the location that it wrote before, so the walk applies each location in order.
-export function readDecls(ast: Node, constants?: Map<string, Node>): Map<string, Decl> {
+function readDecls(nodes: Iterable<Node>, constants?: Map<string, Node>): { byKey: Map<string, Decl>; namespaces: Node[] } {
 	const byId = new Map<string, Decl>();
 	const byKey = new Map<string, Decl>();
+	const namespaces: Node[] = [];
 	let file = "";
 	const apply = (loc?: Loc) => {
 		for (const part of [loc?.spellingLoc, loc?.expansionLoc, loc]) {
@@ -225,12 +224,15 @@ export function readDecls(ast: Node, constants?: Map<string, Node>): Map<string,
 		for (const child of node.inner ?? []) {
 			if (child.kind === "AccessSpecDecl") publicMember = child.access === "public";
 			const namedScope = opensScope && Boolean(node.name);
-			const publicChild = publicScope && publicMember && (namedScope || node === ast);
+			const publicChild = publicScope && publicMember && namedScope;
 			walk(child, inner, publicChild);
 		}
 	};
-	walk(ast, [], true);
-	return byKey;
+	for (const node of nodes) {
+		walk(node, [], true);
+		if (node.kind === "NamespaceDecl" && node.name === "D2RL") namespaces.push(node);
+	}
+	return { byKey, namespaces };
 }
 
 // Finds the SDK type that a type text names. It looks from the inner scope outward, as C++ does.
@@ -464,13 +466,12 @@ function readExport(headers: Headers, list: ExportListName, info: ExportInfo, er
 	};
 }
 
-function namespaceParts(ast: Node, namespace: string): Node[] {
-	const d2rl = children(ast, "NamespaceDecl").filter((part) => part.name === "D2RL");
+function namespaceParts(d2rl: Node[], namespace: string): Node[] {
 	return d2rl.flatMap((part) => children(part, "NamespaceDecl")).filter((part) => part.name === namespace);
 }
 
-function readExportList(ast: Node, list: ExportListName): ExportInfo[] {
-	const infos = namespaceParts(ast, list.namespace).flatMap((part) => children(part, "VarDecl")).filter((node) => node.type?.qualType === "const ExportInfo");
+function readExportList(namespaces: Node[], list: ExportListName): ExportInfo[] {
+	const infos = namespaceParts(namespaces, list.namespace).flatMap((part) => children(part, "VarDecl")).filter((node) => node.type?.qualType === "const ExportInfo");
 	return infos.map((info) => {
 		const values = find(info, "InitListExpr")?.inner ?? [];
 		const name = JSON.parse(find(values[0] ?? info, "StringLiteral")?.value ?? '""');
@@ -481,14 +482,14 @@ function readExportList(ast: Node, list: ExportListName): ExportInfo[] {
 	});
 }
 
-export function readContractExports(ast: Node): (Pick<ExportEntry, "name" | "stability"> & { constant: string })[] {
-	return exportLists.flatMap((list) => readExportList(ast, list).map(({ name, stability, constant }) => ({
+export function readContractExports(namespaces: Node[]): (Pick<ExportEntry, "name" | "stability"> & { constant: string })[] {
+	return exportLists.flatMap((list) => readExportList(namespaces, list).map(({ name, stability, constant }) => ({
 		name, stability, constant: `D2RL::${list.namespace}::${constant}`,
 	})));
 }
 
-function readDocumentedExportList(headers: Headers, ast: Node, list: ExportListName, errors: string[]): ExportList {
-	const infos = readExportList(ast, list);
+function readDocumentedExportList(headers: Headers, namespaces: Node[], list: ExportListName, errors: string[]): ExportList {
+	const infos = readExportList(namespaces, list);
 	if (infos.length === 0) errors.push(`D2RL::${list.namespace}: no ExportInfo constants found`);
 
 	const exports = infos.map((info) => readExport(headers, list, info, errors)).filter((item) => item !== undefined);
@@ -510,8 +511,7 @@ export function readReference(root: string, only?: Only): Reference {
 	const minAbi = /#define D2RL_PLUGIN_MIN_ABI_VERSION\s+(\d+)/.exec(versionHeader)?.[1] ?? "";
 	if (!abi || !minAbi) errors.push("version.h: D2RL_PLUGIN_ABI_VERSION or D2RL_PLUGIN_MIN_ABI_VERSION not found");
 
-	const ast = readAst(include);
-	const byKey = readDecls(ast);
+	const { byKey, namespaces } = readClangDecls(include, [join(include, "D2RLPlugin", "api.h")]);
 	const decls = [...new Set(byKey.values())];
 	const aliases = new Map(decls.filter((decl) => decl.kind === "alias").map((decl) => [decl.node.id ?? "", decl]));
 	const enumValues = new Map(decls.filter((decl) => decl.kind === "enum").map((decl) => [decl.node.id ?? "", children(decl.node, "EnumConstantDecl").map((part) => part.name ?? "")]));
@@ -526,11 +526,11 @@ export function readReference(root: string, only?: Only): Reference {
 		if (!decls.some((decl) => isTable(decl) && decl.node.name === name)) errors.push(`${name}: not found in the SDK headers`);
 	}
 	const tableDecls = decls.filter((decl) => isTable(decl) && tableNames.includes(decl.node.name ?? ""));
-	const headers: Headers = { root, sdkVersion, byKey, enumValues, ...readLayout(include, ast, tableDecls, errors) };
+	const headers: Headers = { root, sdkVersion, byKey, enumValues, ...readLayout(include, namespaces, tableDecls, errors) };
 	const tables = tableDecls.map((decl) => readTable(headers, decl, aliases, errors));
 	tables.sort((a, b) => Number(b.core) - Number(a.core) || a.name.localeCompare(b.name));
 	const groups = headerNames.map((header) => readGroup(headers, header, decls.filter((decl) => decl.header === header && isGroupType(decl)), errors));
-	const lists = only ? [] : exportLists.map((list) => readDocumentedExportList(headers, ast, list, errors));
+	const lists = only ? [] : exportLists.map((list) => readDocumentedExportList(headers, namespaces, list, errors));
 
 	if (errors.length > 0) throw new Error(`${errors.length} problem(s):\n${errors.map((error) => `  ${error}`).join("\n")}`);
 	return { sdkVersion, abi, minAbi, tables, groups, exportLists: lists };

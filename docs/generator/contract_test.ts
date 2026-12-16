@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
+import { readAstInner, readAstValues } from "./ast_json.ts";
 import { checkContracts } from "./contract_compare.ts";
 import type { Baseline, Exception } from "./contract_compare.ts";
 import type { Contract } from "./contract_headers.ts";
+
+const astCases: [label: string, bytes: string, expected: unknown[] | RegExp, filtered?: boolean][] = [
+	["brackets and braces within a string", '{"inner":[{"text":"[{}]"},{"text":"\u00e9"}]}', [{ text: "[{}]" }, { text: "\u00e9" }]],
+	["escaped quote and trailing backslash", String.raw`{"inner":[{"text":"say \"hi\""},{"text":"ends\\"}]}`, [{ text: 'say "hi"' }, { text: "ends\\" }]],
+	["nested inner before root inner", '{"range":{"inner":[0]},"inner":[{"id":1}],"kind":"TranslationUnitDecl"}', [{ id: 1 }]],
+	["empty inner", ' {"inner":[]}\r\n\t', []],
+	["cut stream", '{"inner":[{"id":1}]', /ended before the root/],
+	["root is an array", '[{"inner":[]}]', /one root object/],
+	["missing inner", '{"range":{"inner":[]}}', /one root object/],
+	["inner is not an array", '{"inner":{}}', /one root object/],
+	["duplicate inner", '{"inner":[],"inner":[]}', /one root object/],
+	["trailing bytes", '{"inner":[]} {}', /bytes after the root/],
+	["separate filtered roots", '{"name":"a","inner":[]}\r\n{"name":"b"}\n', [{ name: "a", inner: [] }, { name: "b" }], true],
+];
+
+for (const [label, bytes, expected, filtered = false] of astCases) {
+	const read = filtered ? readAstValues : readAstInner;
+	const result = () => [...read(Buffer.from(bytes))];
+	if (expected instanceof RegExp) assert.throws(result, expected, label);
+	else assert.deepEqual(result(), expected, label);
+}
 
 const table = "D2RL::Table";
 const tableSize = `${table}Size`;

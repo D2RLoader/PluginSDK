@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { children, clangAst, clangAstMatches, find, readContractExports, readDecls, readEnumValues, readEvaluatedValues, structFields } from "./read.ts";
+import { children, clangAstMatches, find, readClangDecls, readContractExports, readEnumValues, readEvaluatedValues, structFields } from "./read.ts";
 import type { Decl, ExportEntry, Node } from "./read.ts";
 
 export type Field = { name: string; offset: number; size: number; shape: string };
@@ -255,11 +255,10 @@ function readService(key: string, decl: Decl, layout: Struct, constants: Contrac
 type LayoutDeclarations = { records: Map<string, Decl>; constants: string[]; exports: ReturnType<typeof readContractExports> };
 
 function readDeclarations(include: string, source: string): LayoutDeclarations {
-	const ast = clangAst(include, [target, "-"], source);
 	const constants = new Map<string, Node>();
-	const decls = readDecls(ast, constants);
-	const records = new Map([...decls].filter(([, decl]) => decl.kind === "enum" || decl.node.tagUsed === "struct" || decl.node.tagUsed === "union"));
-	const exports = readContractExports(ast);
+	const { byKey, namespaces } = readClangDecls(include, [target, "-"], source, constants);
+	const records = new Map([...byKey].filter(([, decl]) => decl.kind === "enum" || decl.node.tagUsed === "struct" || decl.node.tagUsed === "union"));
+	const exports = readContractExports(namespaces);
 	return { records, constants: [...constants.keys(), ...readMacroNames(include)], exports };
 }
 
