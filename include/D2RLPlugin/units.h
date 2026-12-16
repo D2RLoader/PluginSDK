@@ -390,13 +390,15 @@ struct UnitService {
 	/// @param player A PlayerHandle of this plugin.
 	/// @param handle Receives the handle. It cannot be null.
 	/// @retval Success handle has the handle of the player unit.
-	/// @retval InvalidArgument context or handle is null, or player is InvalidPlayerHandle.
-	/// @retval Unavailable No game session is active.
-	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval NotFound The pending player does not belong to the current host game, or the game lists another player
+	/// with the same ID.
 	/// @retval StaleHandle The player handle is unknown, its session ended, or its player is not in the read copy.
 	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval InvalidArgument context or handle is null, or player is InvalidPlayerHandle.
+	/// @retval Unavailable No game session is active, or D2RLoader could not access the player handle table.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
-	/// @retval CallbackFault D2RLoader caught a fault while it read the unit or wrote handle.
+	/// @retval CallbackFault D2RLoader caught a fault while it checked the pending player, read the unit, or wrote handle.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when any
@@ -428,11 +430,14 @@ struct UnitService {
 	/// @param unit The native unit of the callback. It cannot be null.
 	/// @param handle Receives the handle. It cannot be null.
 	/// @retval Success handle has the handle of the unit.
+	/// @retval NotFound The pending player does not belong to the current host game, or the game lists another player
+	/// with the same ID.
+	/// @retval StaleHandle The session changed while D2RLoader checked the pending player.
 	/// @retval InvalidArgument context, unit, or handle is null, or the unit kind is not Player to Tile.
 	/// @retval Unavailable No game session is active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
-	/// @retval CallbackFault D2RLoader caught a fault while it read unit or wrote handle.
+	/// @retval CallbackFault D2RLoader caught a fault while it checked the pending player, read unit, or wrote handle.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when any
