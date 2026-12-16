@@ -321,6 +321,7 @@ struct GameRuleService {
 	/// The first rule sees defaultTown. Each later rule sees the town left by the previous rule. Set town to defaultTown,
 	/// or to a stock or registered town with a Levels.txt row for the act. An invalid choice restores defaultTown and
 	/// logs one warning for the rule. If a rule faults, D2RLoader logs the fault and ignores the change.
+	/// The third fault removes the rule.
 	///
 	/// A rule registered during load can run after the load succeeds. D2RLoader removes the rule when its plugin unloads.
 	/// TownRuleEvent describes the other event fields.

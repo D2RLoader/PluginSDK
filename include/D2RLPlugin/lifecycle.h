@@ -22,6 +22,7 @@ enum class PluginFlags : uint32_t {
 	/// Restricts the plugin to the active mod's plugin folder. D2RLoader rejects it from the global folder.
 	ModScopedOnly = 0x00000001U,
 	/// Declares use of native hooks or native item editing. D2RLoader requires this flag for those operations.
+	/// D2RLoader calls raw inline replacements directly, so a fault has no plugin callback protection and can stop the game.
 	NativeHooks   = 0x00000002U,
 	/// Selects the client role for UI, input, and other behavior local to a client.
 	Client        = 0x00000004U,

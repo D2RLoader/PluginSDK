@@ -927,6 +927,7 @@ struct LifecycleService {
 	///
 	/// Use the callback only to observe the death, and return quickly. The event has copies of the game ID, level ID,
 	/// monster identity, and direct killer identity. D2RLoader removes the listener when the plugin unloads.
+	/// A fault logs the plugin name. The third fault removes the listener.
 	/// @param context The non-null plugin context.
 	/// @param listener A non-null pointer to the listener description. userData may be null.
 	/// @param handle A non-null pointer that receives the listener handle on success.

@@ -375,6 +375,7 @@ struct StatService {
 	///
 	/// The game stores the result. It calls rules when it calculates the stat, including when a listed dependency changes.
 	/// Rules run in priority order, highest first, then in registration order. A fault leaves the previous value unchanged.
+	/// The third fault removes the rule.
 	/// Rules run on the host and on a multiplayer client. Run the plugin on both sides to keep their values consistent.
 	/// A registration made during load starts after load succeeds. D2RLoader removes the rule when the plugin unloads.
 	/// @param context The plugin context. It cannot be null.
