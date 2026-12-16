@@ -85,8 +85,7 @@ enum class Result : uint32_t {
 	/// The call did not come from the thread that the function requires. D2RLoader did nothing.
 	/// @since 0.6.0
 	WrongThread       = 18,
-	/// D2RLoader accepted the command but did not send it. The repeat check of the game or an outgoing wrapper
-	/// stopped it.
+	/// D2RLoader accepted the command but did not send it. The repeat check or the outgoing wrapper chain stopped it.
 	/// @since 0.6.0
 	Dropped           = 19,
 };
@@ -912,37 +911,34 @@ struct ServerCommandWrapperSetRegistration {
 //
 // A one-opcode registration has priority 0. A layer runs the layer below it when it
 // calls `callNext` or `callNextWith` (see OutgoingClientCommandRequest). The base
-// gives the command to the connection. The limits are the limits of the client
-// command wrappers (MaxCommandWrapperSetsPerPlugin and
+// checks any replacement before it sends the command. The limits are the same as
+// for client command wrappers (MaxCommandWrapperSetsPerPlugin and
 // MaxCommandWrapperLayersPerOpcode), counted separately for outgoing commands.
 //
 // What a wrapper sees:
 // - The client commands that the game sends (opcodes with a handler on the host, the
 //   same opcodes as for wrapClientCommand), and the commands that D2RLoader sends in
 //   place of the game (for example the Advanced Stash deposit and the gold pickup).
-// - Not a repeat. The game does not send a command again when its bytes are the same
-//   as the bytes of the last sent command. Such a repeat never reaches a wrapper. A
-//   command that a wrapper stopped does not count as sent, so the same command
-//   reaches the wrappers again when the game sends it again. When a wrapper changes
-//   the bytes with `callNextWith`, the repeat check also runs on the changed bytes
-//   before the base sends them.
-// - Also a command that is never sent. A layer below you can stop it, and the repeat
-//   check can stop the changed bytes of a layer below you. So do not count a command
-//   as sent only because your wrapper saw it.
+// - The sender checks the original bytes before the first wrapper. It normally skips
+//   a repeat of the last command in the same packet generation. Stat changes (0x3A)
+//   can repeat. For vendor subscriptions (0x38), only the 9-byte requests for a vendor
+//   stock refresh (0xD2520001) or the monster HUD (0xD2520002) bypass this check.
+// - A later layer can stop the command. If any layer used `callNextWith`, the base
+//   checks the final bytes for a repeat before it writes them. A stopped command does
+//   not replace the last command in the repeat check. Neither a callback nor its
+//   result proves that the sender wrote the command.
 // - The commands that a plugin sends with sendClientCommand.
 // - A large command (more than 512 bytes, for example a transmute with many items)
 //   whole, before D2RLoader packs it for the connection. A replacement with
 //   `callNextWith` must be 512 bytes or less.
-// - Not the private messages of D2RLoader (for example the plugin channels and the
-//   requests of D2RLoader's own panels), and not the system messages of the game
-//   (opcodes 0x67 and above, for example the join).
+// - Not private plugin channel messages or the system messages of the game (opcodes
+//   0x67 and above, for example the join).
 //
 // Rules that keep plugins compatible with each other:
-// - Return Done or Rejected without `callNext` only when you mean to stop the
-//   command. A command that you stop never reaches the layers below you, and it is
-//   not sent.
-// - PassThrough without `callNext` does not stop the command. D2RLoader then runs
-//   the layers below you and reports their result.
+// - Return Done or Rejected without running the next layer only when you mean to
+//   stop the command. This does not undo a send that already ran.
+// - PassThrough runs the layers below you if neither `callNext` nor `callNextWith`
+//   ran them. It reports their result.
 // - Return an outcome that matches what you did (see OutgoingClientCommandOutcome).
 //   Return Rejected when you stop a command, so that the layer above you can tell.
 // - Return quickly. Do not wait for another thread, a lock, a file, or the network.
@@ -972,17 +968,16 @@ inline constexpr uint32_t MaxOutgoingClientCommandWrappers          = 64;
 // does not look like this value.
 inline constexpr int64_t OutgoingClientCommandCallNextError = INT64_MIN;
 
-/// Selects the result of an outgoing client command wrapper layer. The sender returns no result of its own.
-/// D2RLoader gives the preceding layer a number from callNext so that it can tell what happened.
+/// Selects the result of an outgoing client command wrapper layer. The result does not confirm a send.
+/// A layer can run the next layer with callNext or callNextWith. Its outcome cannot undo a send.
 /// @origin d2rloader
 /// @since 0.5.0
 enum class OutgoingClientCommandOutcome : uint32_t {
-	/// The layer reports 0. If it did not call callNext, the command is not sent.
+	/// The layer reports 0. If it did not run the next layer, the command is not sent.
 	Done        = 1,
-	/// The layer reports 1. Without callNext, the command is not sent. The game can still wait for a reply from the host.
+	/// The layer reports 1. If it did not run the next layer, the command is not sent. The game may still wait for a reply.
 	Rejected    = 2,
-	/// The layer reports the callNext result. Without callNext, D2RLoader runs the layers below this layer and
-	/// reports their result.
+	/// The layer reports the result of the next layer. D2RLoader runs it if this layer did not.
 	/// D2RLoader treats an unknown outgoing wrapper outcome as PassThrough.
 	PassThrough = 3,
 };
@@ -991,9 +986,8 @@ struct OutgoingClientCommandRequest;
 
 /// Runs the next outgoing wrapper layer or the base sender with changed command bytes.
 ///
-/// The layers below this layer and the base sender get the given bytes. D2RLoader copies the bytes before the call
-/// returns. The repeat check of the sender runs on the changed bytes, so a changed command that equals the last sent
-/// command can stay unsent, as in the game.
+/// D2RLoader copies the bytes for the next layer before the call returns. A later layer can replace them again or
+/// stop the command. The base sender checks the final replacement for a repeat before it writes the command.
 /// The call counts as the one callNext of this layer only when D2RLoader runs the next layer.
 /// Call it during the wrapper callback on that callback's thread.
 /// @param request The request received by the current outgoing wrapper. Do not keep it after the callback returns.
@@ -1003,11 +997,12 @@ struct OutgoingClientCommandRequest;
 /// that the length rule of the opcode gives for these bytes. It can be at most 512, also when the original command
 /// is larger (for example a transmute with many items).
 /// @return The result of the next layer, or OutgoingClientCommandCallNextError if D2RLoader did not run it.
+/// The result does not tell you whether the sender wrote the command.
 /// D2RLoader refuses a changed opcode, a wrong size, and a null bytes pointer. After a refused call, the wrapper can
 /// call callNext or callNextWith again. A second call after a run, a request for a different layer, or a call outside
 /// the active callback cannot run the next layer.
 /// @side client
-/// @thread game
+/// @thread ui
 /// @origin d2rloader
 /// @since 0.6.0
 using OutgoingClientCommandCallNextWith = int64_t(__cdecl*)(const OutgoingClientCommandRequest* request, const uint8_t* bytes, uint32_t size) noexcept;
@@ -1016,12 +1011,12 @@ using OutgoingClientCommandCallNextWith = int64_t(__cdecl*)(const OutgoingClient
 ///
 /// Call it during the wrapper callback on that callback's thread.
 /// @param request The request received by the current outgoing wrapper. Do not keep it after the callback returns.
-/// @return 0 for the base sender or a lower layer that reports Done, and 1 for Rejected. The base attempts the send
-/// but its result does not confirm delivery. A lower layer can also pass through its result from callNext.
+/// @return 0 for the base sender or a lower layer that reports Done, and 1 for Rejected. The base also returns 0
+/// when the repeat check stops a replacement. A lower layer can pass through its result from callNext.
 /// OutgoingClientCommandCallNextError means this call did not run the next layer. This includes a second call,
 /// a request for a different layer, or a call outside the active callback.
 /// @side client
-/// @thread game
+/// @thread ui
 /// @origin d2rloader
 /// @since 0.5.0
 using OutgoingClientCommandCallNext = int64_t(__cdecl*)(const OutgoingClientCommandRequest* request) noexcept;
@@ -1040,7 +1035,7 @@ struct OutgoingClientCommandRequest {
 	/// The length of the whole outgoing command in bytes, including its opcode.
 	uint32_t                          size;
 	/// The sending client's local player handle, owned by the plugin. Use it like the result of InventoryService
-	/// getLocalPlayer on the game thread. Do not keep it after the command. Check for InvalidPlayerHandle when
+	/// getLocalPlayer on the UI thread. Do not keep it after the command. Check for InvalidPlayerHandle when
 	/// no local player exists or D2RLoader cannot create a handle, for example because the handle limit was reached.
 	PlayerHandle                      player;
 	/// A read-only view of size bytes before the sender packs the command. Read it with a layout from client_commands.h.
@@ -1064,11 +1059,11 @@ struct OutgoingClientCommandRequest {
 /// @param context The context of the plugin that registered the outgoing wrapper.
 /// @param request The outgoing command at this layer. It cannot be null and is valid only during the call.
 /// @param userData The pointer supplied at wrapper registration. It may be null.
-/// @retval Done D2RLoader reports 0 for this layer. If it did not call callNext, D2RLoader does not send the command.
-/// @retval Rejected D2RLoader reports 1 for this layer. If it did not call callNext, D2RLoader does not send the command.
-/// @retval PassThrough D2RLoader reports the callNext result. Without callNext, it runs the layers below and reports their result.
+/// @retval Done Reports 0. Stops the command if this layer has not run the next layer.
+/// @retval Rejected Reports 1. Stops the command if this layer has not run the next layer.
+/// @retval PassThrough Reports the result of the next layer. D2RLoader runs it if this layer did not.
 /// @side client
-/// @thread game
+/// @thread ui
 /// @origin d2rloader
 /// @since 0.5.0
 using OutgoingClientCommandWrapper = OutgoingClientCommandOutcome(__cdecl*)(const PluginContext* context, const OutgoingClientCommandRequest* request, void* userData) noexcept;
@@ -2012,15 +2007,22 @@ struct NetworkService {
 	/// @since 0.4.0
 	Network::UnwrapServerCommandFn unwrapServerCommand;
 
-	/// Adds a wrapper to one client command on the client that sends it. The wrapper can send or stop the command.
+	/// Adds a wrapper for one outgoing client command. The wrapper can change, stop, or pass the command to the next layer.
 	///
-	/// A stopped command is not sent, but the game does not know this, and the state that it set for the command
-	/// stays. The sending thread (the client's game thread) runs wrappers by priority (this wrapper has priority 0),
-	/// then plugin load order, then registration order, before the command leaves the client. A local game has a
-	/// client, but a dedicated host gets no calls. A wrapper sees only a command that is really sent, and never
-	/// D2RLoader's private messages. The request and its bytes are read-only and valid only during the callback.
-	/// Call callNext or callNextWith at most once and only on that thread. PassThrough without callNext continues
-	/// the chain.
+	/// Before it runs wrappers on the UI thread, the client normally skips a command whose bytes repeat the last
+	/// send in the same packet generation. Stat changes (0x3A) bypass this check. For vendor subscriptions (0x38),
+	/// only the 9-byte requests for a vendor stock refresh (request type 0xD2520001) or the monster HUD
+	/// (0xD2520002) bypass it.
+	///
+	/// A later wrapper can stop the command. If a wrapper replaces the bytes, the sender checks the final bytes
+	/// for a repeat before it writes them. A callback does not prove that the client sent the command. For a call to
+	/// sendClientCommand, check its result. A stop does not undo earlier changes to the game and can leave it
+	/// waiting for a reply.
+	///
+	/// Wrappers run by priority (this wrapper has priority 0), then plugin load order, then registration order.
+	/// A local game has a client. A dedicated host gets no calls. Private plugin channel messages bypass the wrappers.
+	/// The request and its bytes are read-only and valid only during the callback. Run the next layer at most once,
+	/// with callNext or callNextWith on that thread. PassThrough continues the chain if neither ran the next layer.
 	///
 	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
 	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
@@ -2150,8 +2152,9 @@ struct NetworkService {
 
 	/// Sends one game client command from the local client to the host, as the game sends it.
 	///
-	/// The command takes the path of a command that the game sends: the repeat check of the game, the outgoing
-	/// wrappers of all plugins, and the statistics. The host handles it as a command from a client without plugins.
+	/// The client checks for a repeat before it runs outgoing wrappers and again on the final bytes if a wrapper
+	/// replaces them. See wrapOutgoingClientCommand for the repeat exceptions. Only a command that reaches the write
+	/// counts in the send statistics. The host handles it as a command from a client without plugins.
 	/// D2RLoader copies the bytes before the call returns.
 	/// Example: send a stat point for Strength (stat 0).
 	///
@@ -2163,7 +2166,7 @@ struct NetworkService {
 	/// @param size The number of bytes, including the opcode. It must equal the length that the game gives this
 	/// command, and it can be at most 512.
 	/// @retval Success D2RLoader gave the command to the connection. This does not confirm that the host handled it.
-	/// @retval Dropped The repeat check of the game or an outgoing wrapper stopped the command. Nothing was sent.
+	/// @retval Dropped The repeat check or the outgoing wrapper chain stopped the command. Nothing was sent.
 	/// @retval InvalidArgument context or bytes is null, the opcode has no host handler, or size is not the length of
 	/// the command.
 	/// @retval NotConnected There is no game connection or no local player.
