@@ -362,6 +362,7 @@ const tableIcons: Record<string, string> = {
 	OverlayService: "mdi:layers-outline",
 	PanelService: "mdi:dock-window",
 	PluginCommunicationService: "mdi:connection",
+	PluginDataService: "mdi:database-outline",
 	ResourceService: "mdi:folder-zip-outline",
 	SharedEventService: "mdi:broadcast",
 	SkillService: "mdi:star-four-points-outline",
