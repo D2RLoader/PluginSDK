@@ -210,21 +210,21 @@ struct EventSubscription {
 	void*         userData;
 };
 
-/// Tells how far the load of a plugin is, in a PluginListEntry.
+/// Describes the state of a plugin when forEachPlugin copies the live list.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class PluginState : uint32_t {
-	/// The load function of the plugin runs now, on the thread that calls forEachPlugin.
+	/// The plugin is loading. Only the thread that runs D2RLoaderLoadPlugin sees this entry.
 	Loading = 1,
-	/// The plugin loaded and runs.
+	/// D2RLoader recorded a successful load.
 	Active  = 2,
-	/// The load of the plugin failed, or D2RLoader stopped the plugin after an error.
+	/// The load failed or D2RLoader recorded a runtime error. A load can fail before D2RLoaderLoadPlugin runs.
 	Failed  = 3,
 };
 
 /// Describes one plugin during forEachPlugin. D2RLoader fills it.
 ///
-/// The texts come from the PluginInfo of the plugin. They are null-terminated and never null.
+/// The texts are null-terminated and never null. They can be empty if the load failed before D2RLoader read PluginInfo.
 /// @origin d2rloader
 /// @since 0.6.0
 struct PluginListEntry {
@@ -563,11 +563,14 @@ struct PluginCommunicationService {
 	/// @when active
 	/// @since 0.3.0
 	PluginCommunication::PublishEventFn            publishEvent;
-	/// Calls a function of the plugin for each plugin that D2RLoader loaded or loads now, in load order.
+	/// Visits a copy of the live plugin list in record order. Only Active indicates a successful load at that time.
 	///
-	/// The list has the plugin that calls it. It does not have a plugin that is disabled or that D2RLoader refused
-	/// before its load. The list is complete when each plugin has loaded: during the load of a plugin, the plugins
-	/// that load later are missing. Use it to find a plugin with a duplicate feature without a module scan.
+	/// During D2RLoaderLoadPlugin, a call on the load thread includes the loading plugin at the end of the list.
+	/// A call on another thread can succeed without that entry. Plugins that load later are not yet in the list.
+	///
+	/// If Windows cannot load a DLL, the list shows Failed. It omits Disabled and Rejected records. For example,
+	/// D2RLoader rejects a DLL that lacks a required entry point. Use forEachPluginLoadResult for the results that
+	/// D2RLoader saves at the end of loading. Later errors do not change those results.
 	/// @param context The plugin context. It must not be null.
 	/// @param callback The function to call for each plugin. Pass null to get only the count.
 	/// @param userData A plugin pointer that D2RLoader passes unchanged to the callback. It can be null.
