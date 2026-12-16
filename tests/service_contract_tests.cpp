@@ -1410,6 +1410,85 @@ static_assert(static_cast<uint32_t>(D2RL::Sounds::ClassVoice::NotInTown) == 5);
 static_assert(static_cast<uint32_t>(D2RL::Sounds::SoundDecision::Native) == 0);
 static_assert(static_cast<uint32_t>(D2RL::Sounds::SoundDecision::Mute) == 1);
 
+using D2RL::GameFunctionService;
+namespace GameFunctions = D2RL::GameFunctions;
+
+static_assert(static_cast<uint32_t>(GameFunctionService::Id) == 30);
+static_assert(GameFunctionService::AbiVersion == 1);
+static_assert(D2RL::GameFunctionServiceRequiredSize == 152 && alignof(GameFunctionService) == 8);
+static_assert(D2RL::GameFunctionServiceRegisterSkillFunctionFieldEnd == 16);
+static_assert(D2RL::GameFunctionServiceRegisterMissileFunctionFieldEnd == 24);
+static_assert(D2RL::GameFunctionServiceRegisterObjectFunctionFieldEnd == 32);
+static_assert(D2RL::GameFunctionServiceRegisterItemEffectFunctionFieldEnd == 40);
+static_assert(D2RL::GameFunctionServiceRegisterMonsterAiFunctionFieldEnd == 48);
+static_assert(D2RL::GameFunctionServiceRegisterSkillDescriptionFunctionFieldEnd == 56);
+static_assert(D2RL::GameFunctionServiceEvaluateMissileCalcFieldEnd == 64);
+static_assert(D2RL::GameFunctionServiceBindFunctionToRowFieldEnd == 72);
+static_assert(D2RL::GameFunctionServiceCallPreviousFunctionFieldEnd == 80);
+static_assert(D2RL::GameFunctionServiceCallStockFunctionFieldEnd == 88);
+static_assert(D2RL::GameFunctionServiceForEachFunctionFieldEnd == 96);
+static_assert(D2RL::GameFunctionServiceAiAttackFieldEnd == 104);
+static_assert(D2RL::GameFunctionServiceAiUseSkillFieldEnd == 112);
+static_assert(D2RL::GameFunctionServiceAiMoveToFieldEnd == 120);
+static_assert(D2RL::GameFunctionServiceAiFleeFieldEnd == 128);
+static_assert(D2RL::GameFunctionServiceAiIdleFieldEnd == 136);
+static_assert(D2RL::GameFunctionServiceUnbindFunctionFromRowFieldEnd == 144);
+static_assert(D2RL::GameFunctionServiceGetRowBindingInfoFieldEnd == sizeof(GameFunctionService));
+
+static_assert(GameFunctions::SkillFunctionRegistrationSize == 40);
+static_assert(GameFunctions::MissileFunctionRegistrationSize == 40);
+static_assert(GameFunctions::ObjectFunctionRegistrationSize == 40);
+static_assert(GameFunctions::ItemEffectFunctionRegistrationSize == 40);
+static_assert(GameFunctions::MonsterAiFunctionRegistrationSize == 40);
+static_assert(GameFunctions::SkillDescriptionFunctionRegistrationSize == 40);
+static_assert(offsetof(GameFunctions::SkillFunctionRegistration, name) == 16);
+static_assert(offsetof(GameFunctions::SkillFunctionRegistration, callback) == 24);
+static_assert(offsetof(GameFunctions::ObjectFunctionRegistration, initCallback) == 24);
+static_assert(offsetof(GameFunctions::ObjectFunctionRegistration, operateCallback) == 24);
+static_assert(offsetof(GameFunctions::MonsterAiFunctionRegistration, targetSearch) == 12);
+static_assert(GameFunctions::SkillCallSize == 64 && GameFunctions::MissileCallSize == 56);
+static_assert(GameFunctions::ObjectInitCallSize == 32 && GameFunctions::ObjectOperateCallSize == 32);
+static_assert(GameFunctions::ItemEffectCallSize == 48 && GameFunctions::MonsterAiCallSize == 64);
+static_assert(GameFunctions::SkillDescriptionCallSize == 56 && GameFunctions::SkillDescriptionTextCapacity == 1'024);
+static_assert(offsetof(GameFunctions::SkillCall, call) == 8);
+static_assert(offsetof(GameFunctions::SkillCall, castId) == 48);
+static_assert(offsetof(GameFunctions::MissileCall, hitId) == 48);
+static_assert(offsetof(GameFunctions::ItemEffectCall, hitId) == 40);
+
+static_assert(GameFunctions::BindFunctionRequestSize == 32 && GameFunctions::RowBindingInfoSize == 12);
+static_assert(GameFunctions::NoRow == UINT32_MAX);
+static_assert(GameFunctions::InvalidFunctionHandle == 0 && GameFunctions::InvalidRowBindingHandle == 0);
+static_assert(static_cast<uint32_t>(GameFunctions::RowBindingState::Pending) == 0);
+static_assert(static_cast<uint32_t>(GameFunctions::RowBindingState::Active) == 1);
+static_assert(static_cast<uint32_t>(GameFunctions::RowBindingState::RowNotFound) == 2);
+static_assert(static_cast<uint32_t>(GameFunctions::RowBindingState::CellTaken) == 3);
+static_assert(static_cast<uint32_t>(GameFunctions::RowCell::SrvDoFunc) == 0 && static_cast<uint32_t>(GameFunctions::RowCell::CltDoFunc) == 0);
+static_assert(static_cast<uint32_t>(GameFunctions::RowCell::ItemEventFunc1) == 1 && static_cast<uint32_t>(GameFunctions::RowCell::ItemEventFunc2) == 2);
+static_assert(static_cast<uint32_t>(GameFunctions::RowCell::DescLine1) == 1 && static_cast<uint32_t>(GameFunctions::RowCell::DescLine6) == 6);
+static_assert(static_cast<uint32_t>(GameFunctions::RowCell::Dsc2Line1) == 7 && static_cast<uint32_t>(GameFunctions::RowCell::Dsc2Line5) == 11);
+static_assert(static_cast<uint32_t>(GameFunctions::RowCell::Dsc3Line1) == 12 && static_cast<uint32_t>(GameFunctions::RowCell::Dsc3Line7) == 18);
+static_assert(static_cast<uint32_t>(GameFunctions::MonsterAiTargetSearch::None) == 0 && static_cast<uint32_t>(GameFunctions::MonsterAiTargetSearch::Stock) == 2);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::Unsupported) == 2);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::NotFound) == 3);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::OwnerMismatch) == 5);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::AlreadyExists) == 7);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::AlreadyBound) == 8);
+static_assert(static_cast<uint32_t>(GameFunctions::Result::Busy) == 13);
+
+static_assert(std::is_same_v<GameFunctions::CallResult, uint32_t>);
+static_assert(std::is_same_v<GameFunctions::InvocationToken, const GameFunctions::Invocation*>);
+static_assert(!std::is_convertible_v<uint64_t, GameFunctions::InvocationToken>);
+static_assert(std::is_same_v<decltype(GameFunctionService::bindFunctionToRow),
+	GameFunctions::Result(__cdecl*)(const D2RL::PluginContext*, const GameFunctions::BindFunctionRequest*, GameFunctions::RowBindingHandle*) noexcept>);
+static_assert(std::is_same_v<decltype(GameFunctionService::callPreviousFunction), GameFunctions::Result(__cdecl*)(const D2RL::PluginContext*, GameFunctions::InvocationToken, uint32_t*) noexcept>);
+static_assert(
+	std::is_same_v<decltype(GameFunctionService::callStockFunction), GameFunctions::Result(__cdecl*)(const D2RL::PluginContext*, GameFunctions::InvocationToken, uint32_t, uint32_t*) noexcept>);
+static_assert(std::is_same_v<decltype(GameFunctionService::getRowBindingInfo),
+	GameFunctions::Result(__cdecl*)(const D2RL::PluginContext*, GameFunctions::RowBindingHandle, D2RL::DataTables::Bank, GameFunctions::RowBindingInfo*) noexcept>);
+static_assert(std::is_same_v<decltype(GameFunctionService::aiUseSkill),
+	GameFunctions::Result(__cdecl*)(const D2RL::PluginContext*, GameFunctions::InvocationToken, uint32_t, D2RL::UnitHandle, int32_t, int32_t) noexcept>);
+static_assert(std::is_same_v<GameFunctions::SkillDescriptionCallback, bool(__cdecl*)(const D2RL::PluginContext*, GameFunctions::SkillDescriptionCall*, void*) noexcept>);
+
 static_assert(sizeof(D2RL::ThreadService) == 64);
 static_assert(alignof(D2RL::ThreadService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ThreadService::Id) == 13);
@@ -2967,6 +3046,7 @@ auto main() -> int {
 	TestService<D2RL::DataTableService>(8);
 	TestService<D2RL::DiagnosticsService>(10);
 	TestService<D2RL::EncounterService>(18);
+	TestService<D2RL::GameFunctionService>(30);
 	TestService<D2RL::GameRuleService>(11);
 	TestService<D2RL::HttpService>(16);
 	TestService<D2RL::InputService>(7);

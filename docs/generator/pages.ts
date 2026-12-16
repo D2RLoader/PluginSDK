@@ -349,6 +349,7 @@ const tableIcons: Record<string, string> = {
 	DataTableService: "mdi:table-large",
 	DiagnosticsService: "mdi:stethoscope",
 	EncounterService: "mdi:skull-outline",
+	GameFunctionService: "mdi:function-variant",
 	GameRuleService: "mdi:scale-balance",
 	GraphicsService: "mdi:video-outline",
 	HttpService: "mdi:web",

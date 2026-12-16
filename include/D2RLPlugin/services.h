@@ -78,6 +78,9 @@ enum class ServiceId : uint32_t {
 	/// Selects SoundService for playing and listening to game sounds.
 	/// @since 0.6.0
 	Sound               = 29,
+	/// Selects GameFunctionService for registering and binding named row functions.
+	/// @since 0.6.0
+	GameFunction        = 30,
 	/// Selects GraphicsService for device notices and Direct3D 12 drawing.
 	/// @since 0.6.0
 	Graphics            = 31,
