@@ -73,7 +73,8 @@ enum class Result : uint32_t {
 	NotAuthoritative = 11,
 	/// The token is stale, belongs to another thread, or is not the current invocation.
 	OutsideCallback  = 12,
-	/// The plugin is active but the operation requires the load phase, or removing a binding would cause a circular wait.
+	/// The plugin is already active for a load-only call, a binding removal would cause a circular wait,
+	/// a pending change blocks a write, or D2RLoader cannot prepare a replayed effect.
 	Busy             = 13,
 };
 
@@ -915,9 +916,15 @@ struct GameFunctionService {
 	/// For monster AI, this can call a previous plugin function. D2RLoader 1.4.2 cannot call the previous stock AI.
 	/// @param context The context of the running callback.
 	/// @param call The current invocation token from a bound function.
-	/// @param result Receives all 32 result bits. For object init, item effect, and monster AI, it may be null.
-	/// D2RLoader writes zero for those kinds if the pointer is supplied.
-	/// @retval Success D2RLoader called the previous function.
+	/// @param result Required for functions that return a value. For object init, item effect and monster AI,
+	/// it may be null. D2RLoader clears a supplied result before replay. On Success it writes the low 32 bits
+	/// of the return value, or zero for a function without a return value.
+	/// @retval Success The previous function ran. Zero is a valid result. During item preparation you get the
+	/// result immediately, but the game applies the effect only if the item change commits.
+	/// @retval Busy A pending item change blocked a write, or D2RLoader could not prepare the effect. A supplied
+	/// result stays zero. Failed preparation stops the item change even if you ignore Busy. A missing function
+	/// or invalid argument alone does not. A blocked independent replay fails only that call, not the pending
+	/// item change or an enclosing operateObject request.
 	/// @retval Unsupported For SkillDescription, the game formats lines in one function without a callable stock line.
 	/// D2RLoader does not change the line buffer. For MonsterAi, the previous function is stock. D2RLoader runs nothing
 	/// and writes zero to a supplied result.
@@ -941,9 +948,15 @@ struct GameFunctionService {
 	/// @param call The current invocation token.
 	/// @param number The stock function number. Do not pass a plugin function number. For host missile do the stock
 	/// range ends at 52. The reserved numbers 53 and 54 are outside that range.
-	/// @param result Receives all 32 result bits. For object init, item effect, and monster AI, it may be null.
-	/// D2RLoader writes zero for those kinds if the pointer is supplied.
-	/// @retval Success D2RLoader called the stock function.
+	/// @param result Required for functions that return a value. For object init, item effect and monster AI,
+	/// it may be null. D2RLoader clears a supplied result before replay. On Success it writes the low 32 bits
+	/// of the return value, or zero for a function without a return value.
+	/// @retval Success The stock function ran. Zero is a valid result. During item preparation you get the
+	/// result immediately, but the game applies the effect only if the item change commits.
+	/// @retval Busy A pending item change blocked a write, or D2RLoader could not prepare the effect. A supplied
+	/// result stays zero. Failed preparation stops the item change even if you ignore Busy. An empty slot or
+	/// invalid number alone does not. A blocked independent replay fails only that call, not the pending item
+	/// change or an enclosing operateObject request.
 	/// @retval Unsupported For SkillDescription, the game formats lines in one function without a callable stock line.
 	/// D2RLoader does not change the line buffer. For any in-range MonsterAi number, D2RLoader runs nothing and
 	/// writes zero to a supplied result.
@@ -982,6 +995,7 @@ struct GameFunctionService {
 	/// @param target The unit to attack.
 	/// @param attackNumber The monster's first or second attack.
 	/// @retval Success D2RLoader processed the request.
+	/// @retval Busy A pending change reserves this monster's path target. The attack was not requested.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
 	/// @retval OwnerMismatch The current token belongs to another plugin load.
@@ -1000,6 +1014,7 @@ struct GameFunctionService {
 	/// @param targetX The target x coordinate in subtiles for a point target.
 	/// @param targetY The target y coordinate in subtiles for a point target.
 	/// @retval Success D2RLoader processed the request.
+	/// @retval Busy A pending change reserves this monster's path target. The skill was not requested.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
 	/// @retval OwnerMismatch The current token belongs to another plugin load.
@@ -1018,6 +1033,7 @@ struct GameFunctionService {
 	/// @param targetY The destination y coordinate in subtiles for a point destination.
 	/// @param mode The movement request. Use Approach.
 	/// @retval Success D2RLoader processed the request.
+	/// @retval Busy A pending change reserves this monster's path target. The move was not requested.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
 	/// @retval OwnerMismatch The current token belongs to another plugin load.
@@ -1035,6 +1051,7 @@ struct GameFunctionService {
 	/// @param fromY The y coordinate of the point to flee from, in subtiles.
 	/// @param distance The requested distance in subtiles on each axis.
 	/// @retval Success D2RLoader processed the request.
+	/// @retval Busy A pending change reserves this monster's path target. The move was not requested.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
 	/// @retval OwnerMismatch The current token belongs to another plugin load.
@@ -1050,6 +1067,7 @@ struct GameFunctionService {
 	/// @param call The current monster AI invocation token.
 	/// @param frames The delay in game frames.
 	/// @retval Success D2RLoader processed the request.
+	/// @retval Busy The monster is not in neutral mode and a pending change reserves its path target.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
 	/// @retval OwnerMismatch The current token belongs to another plugin load.
