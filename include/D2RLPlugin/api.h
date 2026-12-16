@@ -11,6 +11,7 @@
 #include <D2RLPlugin/diagnostics.h>
 #include <D2RLPlugin/encounters.h>
 #include <D2RLPlugin/game_rules.h>
+#include <D2RLPlugin/graphics.h>
 #include <D2RLPlugin/handles.h>
 #include <D2RLPlugin/hooks.h>
 #include <D2RLPlugin/http.h>

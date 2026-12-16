@@ -350,6 +350,7 @@ const tableIcons: Record<string, string> = {
 	DiagnosticsService: "mdi:stethoscope",
 	EncounterService: "mdi:skull-outline",
 	GameRuleService: "mdi:scale-balance",
+	GraphicsService: "mdi:video-outline",
 	HttpService: "mdi:web",
 	InputService: "mdi:keyboard-outline",
 	InventoryService: "mdi:bag-personal-outline",

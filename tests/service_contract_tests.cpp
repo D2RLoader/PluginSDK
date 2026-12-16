@@ -1552,6 +1552,118 @@ static_assert(D2RL::WidgetServiceSetWidgetEventMessageFieldEnd == 200);
 static_assert(D2RL::WidgetServiceGetWidgetScreenRectFieldEnd == 208);
 static_assert(D2RL::WidgetServiceReleaseHandleFieldEnd == 216);
 
+// Graphics service ABI, including Direct3D pointer types and callback signatures.
+namespace Graphics = D2RL::Graphics;
+using D2RL::GraphicsService;
+
+static_assert(static_cast<uint32_t>(D2RL::ServiceId::Graphics) == 31);
+static_assert(GraphicsService::Id == D2RL::ServiceId::Graphics);
+static_assert(GraphicsService::AbiVersion == 1);
+static_assert(sizeof(GraphicsService) == 40 && alignof(GraphicsService) == 8);
+static_assert(D2RL::GraphicsServiceSize == 40 && D2RL::GraphicsServiceRequiredSize == 40);
+static_assert(offsetof(GraphicsService, serviceSize) == 0);
+static_assert(offsetof(GraphicsService, serviceVersion) == 4);
+static_assert(offsetof(GraphicsService, getDeviceInfo) == 8 && D2RL::GraphicsServiceGetDeviceInfoFieldEnd == 16);
+static_assert(offsetof(GraphicsService, registerDeviceListener) == 16 && D2RL::GraphicsServiceRegisterDeviceListenerFieldEnd == 24);
+static_assert(offsetof(GraphicsService, registerRenderListener) == 24 && D2RL::GraphicsServiceRegisterRenderListenerFieldEnd == 32);
+static_assert(offsetof(GraphicsService, unregisterListener) == 32 && D2RL::GraphicsServiceUnregisterListenerFieldEnd == 40);
+static_assert(std::is_same_v<decltype(GraphicsService::getDeviceInfo), Graphics::Result(__cdecl*)(const D2RL::PluginContext*, Graphics::DeviceInfo*) noexcept>);
+static_assert(std::is_same_v<decltype(GraphicsService::registerDeviceListener),
+	Graphics::Result(__cdecl*)(const D2RL::PluginContext*, const Graphics::DeviceListenerRegistration*, Graphics::ListenerHandle*) noexcept>);
+static_assert(std::is_same_v<decltype(GraphicsService::registerRenderListener),
+	Graphics::Result(__cdecl*)(const D2RL::PluginContext*, const Graphics::RenderListenerRegistration*, Graphics::ListenerHandle*) noexcept>);
+static_assert(std::is_same_v<decltype(GraphicsService::unregisterListener), Graphics::Result(__cdecl*)(const D2RL::PluginContext*, Graphics::ListenerHandle) noexcept>);
+
+static_assert(std::is_same_v<Graphics::ListenerHandle, uint64_t> && Graphics::InvalidListenerHandle == 0);
+static_assert(std::is_same_v<std::underlying_type_t<Graphics::Result>, uint32_t>);
+static_assert(static_cast<uint32_t>(Graphics::Result::Success) == 0);
+static_assert(static_cast<uint32_t>(Graphics::Result::InvalidArgument) == 1);
+static_assert(static_cast<uint32_t>(Graphics::Result::Unsupported) == 2);
+static_assert(static_cast<uint32_t>(Graphics::Result::NotReady) == 3);
+static_assert(static_cast<uint32_t>(Graphics::Result::OwnerInactive) == 4);
+static_assert(static_cast<uint32_t>(Graphics::Result::OwnerMismatch) == 5);
+static_assert(static_cast<uint32_t>(Graphics::Result::NotFound) == 6);
+static_assert(static_cast<uint32_t>(Graphics::Result::WrongThread) == 7);
+static_assert(static_cast<uint32_t>(Graphics::Result::NotAuthoritative) == 8);
+static_assert(static_cast<uint32_t>(Graphics::Result::CallbackFault) == 9);
+static_assert(static_cast<uint32_t>(Graphics::Result::Unavailable) == 10);
+static_assert(std::is_same_v<std::underlying_type_t<Graphics::DeviceChange>, uint32_t>);
+static_assert(static_cast<uint32_t>(Graphics::DeviceChange::DeviceReady) == 0);
+static_assert(static_cast<uint32_t>(Graphics::DeviceChange::BeforeResize) == 1);
+static_assert(static_cast<uint32_t>(Graphics::DeviceChange::AfterResize) == 2);
+static_assert(static_cast<uint32_t>(Graphics::DeviceChange::DeviceClosing) == 3);
+static_assert(std::is_same_v<std::underlying_type_t<Graphics::RenderFrameFlags>, uint32_t>);
+static_assert(static_cast<uint32_t>(Graphics::RenderFrameFlags::BackBuffer) == 1);
+
+static_assert(Graphics::DeviceInfoSize == 48 && alignof(Graphics::DeviceInfo) == 8);
+static_assert(Graphics::DeviceInfoRequiredSize == 48);
+static_assert(offsetof(Graphics::DeviceInfo, structSize) == 0);
+static_assert(offsetof(Graphics::DeviceInfo, flags) == 4);
+static_assert(offsetof(Graphics::DeviceInfo, device) == 8);
+static_assert(offsetof(Graphics::DeviceInfo, queue) == 16);
+static_assert(offsetof(Graphics::DeviceInfo, format) == 24);
+static_assert(offsetof(Graphics::DeviceInfo, colorSpace) == 28);
+static_assert(offsetof(Graphics::DeviceInfo, backBufferCount) == 32);
+static_assert(offsetof(Graphics::DeviceInfo, width) == 36);
+static_assert(offsetof(Graphics::DeviceInfo, height) == 40);
+static_assert(offsetof(Graphics::DeviceInfo, reserved) == 44);
+static_assert(std::is_same_v<decltype(Graphics::DeviceInfo::device), ID3D12Device*>);
+static_assert(std::is_same_v<decltype(Graphics::DeviceInfo::queue), ID3D12CommandQueue*>);
+
+static_assert(Graphics::DeviceEventSize == 72 && alignof(Graphics::DeviceEvent) == 8);
+static_assert(offsetof(Graphics::DeviceEvent, structSize) == 0);
+static_assert(offsetof(Graphics::DeviceEvent, flags) == 4);
+static_assert(offsetof(Graphics::DeviceEvent, listener) == 8);
+static_assert(offsetof(Graphics::DeviceEvent, change) == 16);
+static_assert(offsetof(Graphics::DeviceEvent, reserved) == 20);
+static_assert(offsetof(Graphics::DeviceEvent, info) == 24);
+static_assert(std::is_same_v<decltype(Graphics::DeviceEvent::listener), Graphics::ListenerHandle>);
+static_assert(std::is_same_v<decltype(Graphics::DeviceEvent::change), Graphics::DeviceChange>);
+static_assert(std::is_same_v<decltype(Graphics::DeviceEvent::info), Graphics::DeviceInfo>);
+
+static_assert(Graphics::RenderFrameSize == 64 && alignof(Graphics::RenderFrame) == 8);
+static_assert(offsetof(Graphics::RenderFrame, structSize) == 0);
+static_assert(offsetof(Graphics::RenderFrame, flags) == 4);
+static_assert(offsetof(Graphics::RenderFrame, commandList) == 8);
+static_assert(offsetof(Graphics::RenderFrame, target) == 16);
+static_assert(offsetof(Graphics::RenderFrame, targetView) == 24);
+static_assert(offsetof(Graphics::RenderFrame, format) == 32);
+static_assert(offsetof(Graphics::RenderFrame, width) == 36);
+static_assert(offsetof(Graphics::RenderFrame, height) == 40);
+static_assert(offsetof(Graphics::RenderFrame, backBufferIndex) == 44);
+static_assert(offsetof(Graphics::RenderFrame, frameNumber) == 48);
+static_assert(offsetof(Graphics::RenderFrame, phase) == 56);
+static_assert(offsetof(Graphics::RenderFrame, reserved) == 60);
+static_assert(std::is_same_v<decltype(Graphics::RenderFrame::commandList), ID3D12GraphicsCommandList*>);
+static_assert(std::is_same_v<decltype(Graphics::RenderFrame::target), ID3D12Resource*>);
+static_assert(std::is_same_v<decltype(Graphics::RenderFrame::targetView), uintptr_t>);
+static_assert(std::is_same_v<decltype(Graphics::RenderFrame::phase), D2RL::Overlay::Phase>);
+
+static_assert(Graphics::DeviceListenerRegistrationSize == 32 && alignof(Graphics::DeviceListenerRegistration) == 8);
+static_assert(Graphics::DeviceListenerRegistrationRequiredSize == 32);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, structSize) == 0);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, flags) == 4);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, priority) == 8);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, reserved) == 12);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, callback) == 16);
+static_assert(offsetof(Graphics::DeviceListenerRegistration, userData) == 24);
+static_assert(std::is_same_v<decltype(Graphics::DeviceListenerRegistration::priority), int32_t>);
+static_assert(std::is_same_v<decltype(Graphics::DeviceListenerRegistration::callback), void(__cdecl*)(const D2RL::PluginContext*, const Graphics::DeviceEvent*, void*) noexcept>);
+
+static_assert(Graphics::RenderListenerRegistrationSize == 40 && alignof(Graphics::RenderListenerRegistration) == 8);
+static_assert(Graphics::RenderListenerRegistrationRequiredSize == 40);
+static_assert(offsetof(Graphics::RenderListenerRegistration, structSize) == 0);
+static_assert(offsetof(Graphics::RenderListenerRegistration, flags) == 4);
+static_assert(offsetof(Graphics::RenderListenerRegistration, priority) == 8);
+static_assert(offsetof(Graphics::RenderListenerRegistration, reserved) == 12);
+static_assert(offsetof(Graphics::RenderListenerRegistration, phase) == 16);
+static_assert(offsetof(Graphics::RenderListenerRegistration, reserved2) == 20);
+static_assert(offsetof(Graphics::RenderListenerRegistration, callback) == 24);
+static_assert(offsetof(Graphics::RenderListenerRegistration, userData) == 32);
+static_assert(std::is_same_v<decltype(Graphics::RenderListenerRegistration::priority), int32_t>);
+static_assert(std::is_same_v<decltype(Graphics::RenderListenerRegistration::phase), D2RL::Overlay::Phase>);
+static_assert(std::is_same_v<decltype(Graphics::RenderListenerRegistration::callback), void(__cdecl*)(const D2RL::PluginContext*, const Graphics::RenderFrame*, void*) noexcept>);
+
 // Public reimplemented game functions. Plugins import them by ordinal, so these numbers never change.
 namespace Reimpl = D2RL::Reimplementations;
 static_assert(Reimpl::GetActFromLevelIdInfo.ordinal == 2'008);

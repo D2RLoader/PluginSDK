@@ -78,6 +78,9 @@ enum class ServiceId : uint32_t {
 	/// Selects SoundService for playing and listening to game sounds.
 	/// @since 0.6.0
 	Sound               = 29,
+	/// Selects GraphicsService for device notices and Direct3D 12 drawing.
+	/// @since 0.6.0
+	Graphics            = 31,
 };
 
 /// Reports the outcome of a service query. D2RLoader returns one of these values.
