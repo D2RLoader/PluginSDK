@@ -71,6 +71,9 @@ inline constexpr uint32_t KindMissile = 1U << 3;
 inline constexpr uint32_t KindItem    = 1U << 4;
 inline constexpr uint32_t KindTile    = 1U << 5;
 
+// UnitQuery::flags
+inline constexpr uint32_t SkipPlayerHelpers = 1U << 0;
+
 // UnitInfo::flags
 inline constexpr uint32_t UnitClientCopy  = 1U << 0;
 inline constexpr uint32_t UnitDeadOrDying = 1U << 1;
@@ -191,7 +194,8 @@ struct MonsterInfo {
 struct UnitQuery {
 	/// The size of this structure in bytes. Set it to UnitQuerySize.
 	uint32_t   structSize;
-	/// Query flags. Set this field to zero.
+	/// Zero includes all matching units. SkipPlayerHelpers excludes player units with the player body state (7)
+	/// or the shared stash state (186) in the copy that the call reads. Death alone does not exclude a player.
 	uint32_t   flags;
 	/// KindPlayer, KindMonster, KindObject, KindMissile, KindItem, and KindTile. Zero selects all six kinds.
 	uint32_t   kindMask;
@@ -296,18 +300,18 @@ using GetSessionInfoFn     = Result(__cdecl*)(const PluginContext* context, Sess
 using RollUnitRandomFn     = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t range, uint32_t* value) noexcept;
 using IsMonsterOfTypeFn    = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t type, bool* matches) noexcept;
 
-inline constexpr uint32_t UnitInfoSize            = static_cast<uint32_t>(sizeof(UnitInfo));
-inline constexpr uint32_t UnitInfoRequiredSize    = UnitInfoSize;
-inline constexpr uint32_t PlayerInfoSize          = static_cast<uint32_t>(sizeof(PlayerInfo));
-inline constexpr uint32_t PlayerInfoRequiredSize  = PlayerInfoSize;
-inline constexpr uint32_t MonsterInfoSize         = static_cast<uint32_t>(sizeof(MonsterInfo));
-inline constexpr uint32_t MonsterInfoRequiredSize = 16;
+inline constexpr uint32_t UnitInfoSize                       = static_cast<uint32_t>(sizeof(UnitInfo));
+inline constexpr uint32_t UnitInfoRequiredSize               = UnitInfoSize;
+inline constexpr uint32_t PlayerInfoSize                     = static_cast<uint32_t>(sizeof(PlayerInfo));
+inline constexpr uint32_t PlayerInfoRequiredSize             = PlayerInfoSize;
+inline constexpr uint32_t MonsterInfoSize                    = static_cast<uint32_t>(sizeof(MonsterInfo));
+inline constexpr uint32_t MonsterInfoRequiredSize            = 16;
 inline constexpr uint32_t MonsterInfoUniqueModifiersFieldEnd = static_cast<uint32_t>(offsetof(MonsterInfo, uniqueModifiers) + sizeof(MonsterInfo::uniqueModifiers));
-inline constexpr uint32_t MonsterInfoHirelingActFieldEnd = static_cast<uint32_t>(offsetof(MonsterInfo, hirelingAct) + sizeof(uint32_t));
-inline constexpr uint32_t UnitQuerySize           = static_cast<uint32_t>(sizeof(UnitQuery));
-inline constexpr uint32_t UnitQueryRequiredSize   = UnitQuerySize;
-inline constexpr uint32_t SessionInfoSize         = static_cast<uint32_t>(sizeof(SessionInfo));
-inline constexpr uint32_t SessionInfoRequiredSize = SessionInfoSize;
+inline constexpr uint32_t MonsterInfoHirelingActFieldEnd     = static_cast<uint32_t>(offsetof(MonsterInfo, hirelingAct) + sizeof(uint32_t));
+inline constexpr uint32_t UnitQuerySize                      = static_cast<uint32_t>(sizeof(UnitQuery));
+inline constexpr uint32_t UnitQueryRequiredSize              = UnitQuerySize;
+inline constexpr uint32_t SessionInfoSize                    = static_cast<uint32_t>(sizeof(SessionInfo));
+inline constexpr uint32_t SessionInfoRequiredSize            = SessionInfoSize;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Visit) == sizeof(uint32_t));
@@ -573,14 +577,16 @@ struct UnitService {
 	/// Calls callback one time for each unit of the read copy that matches the query, before it returns.
 	///
 	/// A query with a radius searches only the rooms near the center. callback must not create or remove a unit.
+	/// SkipPlayerHelpers uses the same state check as forEachPlayer on the host. On a client, forEachUnit checks
+	/// local units only. It does not read the roster.
 	/// @param context The plugin context. It cannot be null.
-	/// @param query The filter. Set structSize to UnitQuerySize and flags to zero. It cannot be null.
+	/// @param query The filter. Set structSize to UnitQuerySize and flags to zero or SkipPlayerHelpers. It cannot be null.
 	/// @param callback Receives each unit. It cannot be null.
 	/// @param userData A value that D2RLoader passes to callback unchanged. It can be null.
 	/// @param count Receives the number of visited units. It can be null.
 	/// @retval Success The list ended, also when callback returned Stop.
 	/// @retval InvalidArgument context, query, or callback is null, structSize is less than UnitQueryRequiredSize,
-	/// or flags is not zero.
+	/// or flags contains an unknown bit.
 	/// @retval Unavailable No game session is active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
 	/// @retval StaleHandle query.owner or query.center belongs to a game session that ended.
@@ -665,7 +671,7 @@ inline constexpr uint32_t UnitServiceForEachPlayerFieldEnd      = static_cast<ui
 inline constexpr uint32_t UnitServiceForEachUnitFieldEnd        = static_cast<uint32_t>(offsetof(UnitService, forEachUnit) + sizeof(Units::ForEachUnitFn));
 inline constexpr uint32_t UnitServiceGetSessionInfoFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, getSessionInfo) + sizeof(Units::GetSessionInfoFn));
 inline constexpr uint32_t UnitServiceRollUnitRandomFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, rollUnitRandom) + sizeof(Units::RollUnitRandomFn));
-inline constexpr uint32_t UnitServiceIsMonsterOfTypeFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, isMonsterOfType) + sizeof(Units::IsMonsterOfTypeFn));
+inline constexpr uint32_t UnitServiceIsMonsterOfTypeFieldEnd    = static_cast<uint32_t>(offsetof(UnitService, isMonsterOfType) + sizeof(Units::IsMonsterOfTypeFn));
 
 inline auto HasUnitServiceField(const UnitService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == UnitService::AbiVersion && service->serviceSize >= fieldEndOffset;

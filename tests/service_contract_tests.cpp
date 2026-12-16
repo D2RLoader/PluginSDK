@@ -1578,6 +1578,8 @@ static_assert(D2RL::Units::MonsterInfoUniqueModifiersFieldEnd == 25);
 static_assert(D2RL::Units::MonsterInfoHirelingActFieldEnd == 32);
 static_assert(D2RL::Units::MonsterInfoSize == 32);
 static_assert(D2RL::Units::UnitQuerySize == 48);
+static_assert(offsetof(D2RL::Units::UnitQuery, flags) == 4);
+static_assert(D2RL::Units::SkipPlayerHelpers == 0x01U);
 static_assert(D2RL::Units::SessionInfoSize == 40);
 static_assert(static_cast<uint32_t>(D2RL::Units::Result::WrongThread) == 3);
 static_assert(static_cast<uint32_t>(D2RL::Units::Result::StaleHandle) == 4);
