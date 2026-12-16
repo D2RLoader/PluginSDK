@@ -21,6 +21,12 @@ copies and logs its rows. It also reads the RotW `Levels` and compiled
 `TreasureClasses` tables. It does not use D2RLoader's internal `DataTables`
 object.
 
+This sample reads the tables after the load. To edit a supported column, call
+`writeColumn` inside a table edit callback, before `DataTablesLoadedEvent`.
+`TreasureClasses` has a row view but no editable columns.
+Unloading the plugin stops future callbacks. A value already written stays
+until another write replaces it or the tables load again.
+
 Build it with:
 
 ```powershell
@@ -34,6 +40,11 @@ becoming ready, initial and later act/area changes, character-level changes,
 quest completion, resurrection, and monster deaths with their direct killers.
 It logs each event. It also shows when handles from the previous game stop being
 valid.
+
+For client startup, `StartupComplete` follows the first title screen or a
+direct launch into a game. A dedicated server (`-server`) does not send it.
+Plugin discovery ends separately. It does not mean that a server is running.
+Use `HostGameStarted` for the start of a host game.
 
 Build it with:
 
@@ -89,6 +100,20 @@ Build it with:
 
 ```powershell
 cmake --build build --target D2RLNetworkPingSamplePlugin
+```
+
+## Chat command plugin
+
+`chat-command` registers `/mymod` on the client and replies in local chat.
+A headless host gets the `ChatCommandService` table, but `registerCommand`,
+`unregisterCommand`, `reply`, and `postLocalLine` return `Unavailable` there.
+On the game thread of a running host game, use `sendChatLine` for system
+chat or `showUnitSpeech` for text above a unit.
+
+Build it with:
+
+```powershell
+cmake --build build --target D2RLChatCommandSamplePlugin
 ```
 
 ## Client commands plugin
@@ -268,11 +293,15 @@ cmake --build build --target D2RLSharedEventsSamplePlugin
 ## Config file plugin
 
 `config-file` embeds its default TOML file with `d2rlplugin_embed_config`.
-D2RLoader creates the user's config if it is missing. The example also shows:
+D2RLoader creates the user's config if it is missing. The sample reads that
+file with `ReadConfig`. Allow the reserved `[d2rl]` table if you parse it.
 
-* `ReadConfig`
-* `WriteConfig`
-* `d2rl.match` for Shared-plugin settings that must match between players
+This Shared plugin lists `config-file-sample.enabled` in `match` in its
+embedded defaults. The TCP/IP host and client must agree on `enabled`.
+They can use different `message` values. Changing the list in the user's file
+does not change the comparison. An invalid embedded list does not stop the
+plugin from loading. D2RLoader logs a warning when it checks compatibility
+and leaves the comparison unverified.
 
 Build it with:
 
@@ -339,6 +368,7 @@ feature needs both.
 | Localization | `widget-localization` |
 | Item | `item-transaction` |
 | Item Interaction | `item-interactions` |
+| Chat Command | `chat-command` |
 
 ## Plugin manifest
 

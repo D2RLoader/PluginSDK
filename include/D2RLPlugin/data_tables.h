@@ -744,7 +744,9 @@ struct DataTableService {
 	/// @since 0.6.0
 	DataTables::GetInventoryRecordIdFn getInventoryRecordId;
 	/// Registers a callback that can edit the compiled data tables. D2RLoader removes it after its third fault.
+	///
 	/// Callbacks run in plugin load order after custom tables load and before D2RLoader publishes the new revision.
+	/// Unloading the plugin stops future calls. It does not undo changes to the current revision. See writeColumn.
 	/// @param context The plugin context.
 	/// @param listener The callback and its options.
 	/// @param handle Receives the registration handle.
@@ -776,7 +778,13 @@ struct DataTableService {
 	/// @since 0.6.0
 	DataTables::UnregisterTableEditListenerFn unregisterTableEditListener;
 	/// Writes a compiled column before the load revision is published.
-	/// A link value must identify a row in its target table in the same bank. D2RLoader includes successful writes in multiplayer compatibility checks.
+	///
+	/// A link value must identify a row in its target table in the same bank. D2RLoader includes successful writes
+	/// in multiplayer compatibility checks. Use getColumnInfo to check support. A readable table does not always
+	/// have editable columns. For example, TreasureClasses has none.
+	///
+	/// A value stays in the current revision until another write replaces it or the tables load again. Removing the
+	/// listener or unloading the plugin does not restore the previous value.
 	/// @param context The plugin context.
 	/// @param row The current row view from this edit callback.
 	/// @param column The description from getColumnInfo.

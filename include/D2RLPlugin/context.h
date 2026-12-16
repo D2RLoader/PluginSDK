@@ -92,6 +92,9 @@ struct PluginApi {
 	EnsureConfigFn           ensureConfig;
 	/// Reads the plugin config file as text. D2RLoader requires two consecutive reads to match.
 	///
+	/// If you validate the whole file, allow the reserved [d2rl] table. D2RLoader reads the list of settings to
+	/// compare in TCP/IP games from the embedded defaults, not from this copy of the file.
+	///
 	/// To ask for the buffer size, pass null for output and provide requiredSize. This first call returns false.
 	/// @param ctx The plugin context. It must contain a config path and must not be null.
 	/// @param output Receives the file text and a final null character. It may be null to ask for the size.
@@ -325,6 +328,14 @@ struct PluginApi {
 	/// @since 0.6.0
 	Storage::GetPathFn getStoragePath;
 	/// Reads one typed value from the plugin's TOML file.
+	///
+	/// D2RLoader reserves the [d2rl] table. In a Shared plugin's embedded defaults, set match to an array of up to
+	/// 64 unique, case-sensitive paths to settings in those defaults. For example, match = ["rules.enabled"] makes
+	/// D2RLoader compare the value of rules.enabled on the TCP/IP host and client. It does not copy the value.
+	/// A missing list selects no settings. An invalid list does not prevent the plugin from loading. When D2RLoader
+	/// checks compatibility, it logs a warning and leaves the comparison unverified.
+	///
+	/// This call reads the file without hiding [d2rl]. A match array in the file gives TypeMismatch for every scalar type.
 	/// @param context The plugin context. It must not be null.
 	/// @param key A null-terminated dotted key of fewer than 1 MiB. Use bare TOML keys for each part. A single part addresses the root.
 	/// @param type The requested type. Number accepts a TOML float or integer.

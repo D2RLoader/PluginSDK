@@ -318,7 +318,7 @@ struct CharacterCreatedListener {
 	void*                    userData;
 };
 
-/// Names a notice of the host game, of a player in the host game, or of the start-up.
+/// Names a notice about the host game, a player in that game, or client startup.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class HostEventKind : uint32_t {
@@ -339,7 +339,8 @@ enum class HostEventKind : uint32_t {
 	/// A player leaves the game. The game did not remove the player unit yet. When the game saves the player (a normal
 	/// exit or the end of the host), the notice runs before the save. A lost connection does not save the player.
 	PlayerLeaving   = 5,
-	/// The start-up of the game is complete.
+	/// The client opened the title screen for the first time or prepared a direct launch into a game.
+	/// A dedicated server (-server) does not send this notice.
 	StartupComplete = 6,
 	/// The host finished the stock restart of a dead player in town.
 	/// @since 0.6.0
@@ -476,7 +477,7 @@ struct HostPlayerListener {
 	void*              userData;
 };
 
-/// Reports the end of the start-up. D2RLoader fills it for the listener.
+/// Reports the end of client startup. D2RLoader fills it for the listener.
 /// The event pointer is valid only until the listener returns.
 /// @origin d2rloader
 /// @since 0.6.0
@@ -491,11 +492,11 @@ struct StartupEvent {
 	uint32_t      reserved;
 };
 
-/// Receives the end of the start-up, one time for each listener.
+/// Receives StartupComplete once for each listener.
 ///
-/// D2RLoader calls the listener on the client thread when the title screen opens the first time, or at the same point
-/// of a direct launch into a game. A listener that registers after that point gets the notice one time at the next
-/// client update.
+/// The client marks startup complete when the title screen first opens or when it prepares a direct launch into a game.
+/// D2RLoader calls the listener on the next client update, also for a listener that registers after startup.
+/// A dedicated server (-server) does not send this notice.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The notice. The event pointer is valid only during the call.
 /// @param userData The pointer supplied in StartupListener. It may be null.
@@ -505,7 +506,7 @@ struct StartupEvent {
 /// @since 0.6.0
 using StartupCallback = void(__cdecl*)(const PluginContext* context, const StartupEvent* event, void* userData) noexcept;
 
-/// Describes a listener for the end of the start-up. The plugin fills it and gives it to registerStartupListener.
+/// Describes a listener for the end of client startup. The plugin fills it and gives it to registerStartupListener.
 /// @origin d2rloader
 /// @since 0.6.0
 struct StartupListener {
@@ -1066,12 +1067,14 @@ struct LifecycleService {
 	/// @when any
 	/// @since 0.6.0
 	Lifecycle::UnregisterListenerFn                 unregisterListener;
-	/// Registers a listener for the end of the start-up.
+	/// Registers a listener for StartupComplete on the client.
 	///
-	/// The listener runs one time, on the client thread, when the title screen opens the first time, or at the same point
-	/// of a direct launch into a game. A listener that registers after that point gets the notice one time at the next
-	/// client update. D2RLoader removes the listener after the notice, and when the plugin unloads. A fault in the
-	/// listener writes a log line.
+	/// The listener runs once on the next client update after the title screen first opens or the client prepares a
+	/// direct launch into a game. A late listener runs on the next client update after registration. D2RLoader removes
+	/// the listener after the notice or when the plugin unloads. It logs a fault in the listener.
+	///
+	/// A dedicated server (-server) does not send StartupComplete. Plugin discovery ends with a separate notice.
+	/// Neither notice means that a server is running. For the start of a host game, use registerHostGameListener.
 	/// @param context The non-null plugin context.
 	/// @param listener A non-null pointer to the listener description. userData may be null.
 	/// @param handle A non-null pointer that receives the listener handle on success.
