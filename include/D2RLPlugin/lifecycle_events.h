@@ -327,8 +327,11 @@ enum class HostEventKind : uint32_t {
 	/// The host game ends. Its units are still valid.
 	HostGameEnding  = 2,
 	/// The game applied the stats, the skills, and the items of the character to the player unit. The saved pets are not
-	/// made yet, and the player is not in the world. A character with a save from before version 1.09 of the original
-	/// game (save version 0x5B or lower) gets no PlayerLoaded notice. Its PlayerJoined and PlayerLeaving notices come.
+	/// made yet, and the player is not in the world. This notice runs one time for each player in a game, before
+	/// PlayerJoined. A new character also gets it: the event has the flag HostPlayerNewCharacter, and the start stats,
+	/// the start skills, and the start items of the class are applied. A character with a save from before version 1.09
+	/// of the original game (save version 0x5B or lower) gets no PlayerLoaded notice. Its PlayerJoined and PlayerLeaving
+	/// notices come.
 	PlayerLoaded    = 3,
 	/// The player is in the world, with the equipment bonuses and the saved pets. This notice runs one time for each
 	/// player in a game, at the first spawn. It does not run again when the player changes act.
