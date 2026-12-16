@@ -587,6 +587,7 @@ struct WorldService {
 	World::UnregisterTreasureRollListenerFn unregisterTreasureRollListener;
 
 	/// Rolls one loaded treasure class and places its items with stock placement.
+	/// Items from this roll have ItemSource::Plugin in the item generation event and the Created notice.
 	/// This call does not promise a particular random seed.
 	/// @param context The plugin context.
 	/// @param request The player, class and source. Set structSize to TreasureRollRequestSize.
