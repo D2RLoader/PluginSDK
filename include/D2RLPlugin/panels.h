@@ -1123,6 +1123,7 @@ struct PanelService {
 	/// @retval NotFound The entry no longer exists.
 	/// @retval OwnerMismatch The entry belongs to a different plugin.
 	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader caught an exception while removing the entry.
 	/// @side client
 	/// @thread ui
 	/// @when any
