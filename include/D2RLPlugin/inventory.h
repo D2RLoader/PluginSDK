@@ -50,7 +50,7 @@ enum class Result : uint32_t {
 	OwnerInactive        = 7,
 	/// The handle belongs to a different plugin or load generation.
 	OwnerMismatch        = 8,
-	/// The player handle no longer resolves, for example because its game session ended.
+	/// A player or item handle no longer resolves, or a unit handle belongs to a game session that ended.
 	StaleHandle          = 9,
 	/// D2RLoader caught a fault during the call or received an invalid callback result.
 	CallbackFault        = 10,
@@ -62,7 +62,7 @@ enum class Result : uint32_t {
 	/// Kept so that the numbers match Items::Result. No InventoryService function returns it.
 	/// @since 0.6.0
 	BufferTooSmall       = 13,
-	/// The thread has neither host scope nor client scope.
+	/// The call came from a thread that this function does not accept.
 	/// @since 0.6.0
 	WrongThread          = 14,
 	/// The item does not fit in the requested container or position.
