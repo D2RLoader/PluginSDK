@@ -315,10 +315,12 @@ struct SiteContext {
 	uint32_t   flags;
 	/// The address of the hooked instruction, as a byte offset from the base of D2R.exe. A change has no effect.
 	uint64_t   rva;
-	/// Zero when the callback starts. Then the displaced instructions run and the game continues after them. Set
-	/// it to the RVA of an instruction of the same function to continue there. Then the displaced instructions do
-	/// not run. It must not be inside the displaced bytes after their first byte. D2RLoader ignores a value that
-	/// breaks these rules. The value of the last callback that sets it wins.
+	/// Zero before the first callback. Each later callback sees the previous choice and can replace it or clear it
+	/// to zero. D2RLoader checks only the final value. Zero or a rejected value runs the displaced instructions.
+	/// An accepted nonzero value skips them and resumes at that RVA. It must be in the same unwind fragment as the site,
+	/// from its start up to but not including its end. Without a fragment, only zero works. Of the displaced bytes,
+	/// only the first is in range. Choosing the site itself can enter the hook again. D2RLoader checks these ranges
+	/// only. The plugin must verify that the destination starts an instruction.
 	uint64_t   resumeRva;
 	/// The RFLAGS value at the site. D2RLoader loads only the status flags CF, PF, AF, ZF, SF, and OF from it.
 	uint64_t   rflags;
