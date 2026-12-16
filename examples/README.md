@@ -39,7 +39,29 @@ cmake --build build --target D2RLDataTablesSamplePlugin
 becoming ready, initial and later act/area changes, character-level changes,
 quest completion, resurrection, and monster deaths with their direct killers.
 It logs each event. It also shows when handles from the previous game stop being
-valid.
+valid. With D2RLoader 1.4.2, it also counts the loaded plugins when the load pass
+ends on a client or dedicated server.
+
+### Read the final plugin load results
+
+In `D2RLoaderLoadPlugin`, use `LifecycleService.registerPluginLoadCompleteListener`.
+The notice runs once on the loading thread before the game or server starts.
+`StartupComplete` comes later on the client only. Check each service field with
+its `FieldEnd` constant and check its function pointer before you call it.
+See [the sample](gameplay-lifecycle/gameplay_lifecycle_sample_plugin.cpp).
+
+Use `PluginCommunicationService.forEachPluginLoadResult` in the notice or later.
+Before the notice, `NotReady` leaves the count unchanged. `Success` with zero
+records means that the load pass ended with an empty list. Pass a null visitor
+for the count only. Returning false stops a visit and keeps the full count.
+
+Copy the result during the visit if you need it later. Keep each record in
+order. IDs can repeat or be empty. A disabled folder supplies only the file
+name, scope and `Disabled` status. A skipped duplicate can have an ID.
+`Rejected` means the loader refused the plugin. `Failed` means a load step
+failed. `Errored` means the plugin loaded and had a runtime error before the
+pass ended. Later errors do not change `Loaded` in this list. Use `forEachPlugin`
+for the live list. Check `d2rloader.log` for the reason a plugin did not load.
 
 For client startup, `StartupComplete` follows the first title screen or a
 direct launch into a game. A dedicated server (`-server`) does not send it.
@@ -351,6 +373,7 @@ feature needs both.
 | Service | Public example |
 |---|---|
 | Lifecycle | `data-tables`, `gameplay-lifecycle` |
+| Plugin communication | `gameplay-lifecycle` |
 | Resource | `data-tables`, `ui-panel`, `widget-localization` |
 | Custom Table | `data-tables` |
 | Panel | `ui-panel`, `widget-localization` |

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/lifecycle.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -55,10 +56,13 @@ enum class Result : uint32_t {
 	OwnerInactive      = 9,
 	/// The handle belongs to a different plugin instance.
 	OwnerMismatch      = 10,
-	/// A subscriber callback faulted during event dispatch.
+	/// An event subscriber or a plugin list callback faulted.
 	CallbackFault      = 11,
-	/// D2RLoader skipped a subscriber because 64 event callbacks were already nested on the publishing thread.
+	/// The thread reached the nesting limit for event callbacks or plugin load result callbacks.
 	LimitExceeded      = 12,
+	/// D2RLoader has not finished loading plugins. No final results are available yet.
+	/// @since 0.6.0
+	NotReady           = 13,
 };
 
 /// Describes a service table that a plugin wants to publish. The calling plugin fills this request and owns the table.
@@ -246,6 +250,60 @@ struct PluginListEntry {
 /// @since 0.6.0
 using PluginListCallback = bool(__cdecl*)(const PluginListEntry* entry, void* userData) noexcept;
 
+/// Describes one loader record at the end of plugin loading. Later changes to a plugin do not change this value.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class PluginLoadStatus : uint32_t {
+	/// D2RLoader loaded the plugin successfully.
+	Loaded   = 1,
+	/// D2RLoader skipped this file, for example because its folder was disabled or a mod supplied the same plugin.
+	Disabled = 2,
+	/// D2RLoader refused the plugin, for example because of an incompatible ABI or a duplicate ID.
+	Rejected = 3,
+	/// The plugin failed to load or to finish registration.
+	Failed   = 4,
+	/// The plugin loaded, but D2RLoader recorded a runtime error before loading finished.
+	Errored  = 5,
+};
+
+/// Contains the final result for one plugin file. D2RLoader copies the recorded fields without reading the file again.
+///
+/// Texts end with a null byte. Missing texts and texts with a slash, backslash or ASCII control byte are empty.
+/// A disabled folder gives only file names, scope and status. A skipped duplicate can have more information.
+/// IDs can be empty or repeated. Keep each row, even when another row has the same ID or file name.
+/// @origin d2rloader
+/// @since 0.6.0
+struct PluginLoadResult {
+	/// Size in bytes. D2RLoader sets it to PluginLoadResultSize.
+	uint32_t         structSize;
+	/// The outcome for this file at completion.
+	PluginLoadStatus status;
+	/// The folder of the active mod or the global folder.
+	LoadScope        scope;
+	/// The normalized role and flags, or None when absent. A rejected plugin can have invalid bits.
+	PluginFlags      flags;
+	/// The plugin ABI from PluginInfo, or zero when absent.
+	uint32_t         abiVersion;
+	/// The DLL file name only, up to 127 bytes. A conversion failure gives the loader's unknown file marker.
+	char             fileName[128];
+	/// The recorded ID, up to 127 bytes. An early failure can have no ID.
+	char             id[128];
+	/// The recorded display name, up to 127 bytes.
+	char             name[128];
+	/// The version from the loader record, up to 63 bytes. D2RLoader uses invalid for a malformed version.
+	char             version[64];
+};
+
+/// Receives a copy of one final result during forEachPluginLoadResult.
+/// @param entry The result. This pointer is valid only during the call.
+/// @param userData The pointer supplied to forEachPluginLoadResult. It can be null.
+/// @return True to continue or false to stop successfully.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using PluginLoadResultCallback = bool(__cdecl*)(const PluginLoadResult* entry, void* userData) noexcept;
+
 inline constexpr uint32_t PublishServiceRequestSize         = static_cast<uint32_t>(sizeof(PublishServiceRequest));
 inline constexpr uint32_t PublishServiceRequestRequiredSize = PublishServiceRequestSize;
 inline constexpr uint32_t AcquireServiceRequestSize         = static_cast<uint32_t>(sizeof(AcquireServiceRequest));
@@ -259,14 +317,16 @@ inline constexpr uint32_t EventViewRequiredSize             = EventViewSize;
 inline constexpr uint32_t EventSubscriptionSize             = static_cast<uint32_t>(sizeof(EventSubscription));
 inline constexpr uint32_t EventSubscriptionRequiredSize     = EventSubscriptionSize;
 inline constexpr uint32_t PluginListEntrySize               = static_cast<uint32_t>(sizeof(PluginListEntry));
+inline constexpr uint32_t PluginLoadResultSize              = static_cast<uint32_t>(sizeof(PluginLoadResult));
 
-using PublishServiceFn   = Result(__cdecl*)(const PluginContext* context, const PublishServiceRequest* request) noexcept;
-using AcquireServiceFn   = Result(__cdecl*)(const PluginContext* context, const AcquireServiceRequest* request, AcquiredService* acquired) noexcept;
-using ReleaseServiceFn   = Result(__cdecl*)(const PluginContext* context, ServiceHandle handle) noexcept;
-using SubscribeEventFn   = Result(__cdecl*)(const PluginContext* context, const EventSubscription* subscription, SubscriptionHandle* handle) noexcept;
-using UnsubscribeEventFn = Result(__cdecl*)(const PluginContext* context, SubscriptionHandle handle) noexcept;
-using PublishEventFn     = Result(__cdecl*)(const PluginContext* context, const PublishEventRequest* request) noexcept;
-using ForEachPluginFn    = Result(__cdecl*)(const PluginContext* context, PluginListCallback callback, void* userData, uint32_t* count) noexcept;
+using PublishServiceFn          = Result(__cdecl*)(const PluginContext* context, const PublishServiceRequest* request) noexcept;
+using AcquireServiceFn          = Result(__cdecl*)(const PluginContext* context, const AcquireServiceRequest* request, AcquiredService* acquired) noexcept;
+using ReleaseServiceFn          = Result(__cdecl*)(const PluginContext* context, ServiceHandle handle) noexcept;
+using SubscribeEventFn          = Result(__cdecl*)(const PluginContext* context, const EventSubscription* subscription, SubscriptionHandle* handle) noexcept;
+using UnsubscribeEventFn        = Result(__cdecl*)(const PluginContext* context, SubscriptionHandle handle) noexcept;
+using PublishEventFn            = Result(__cdecl*)(const PluginContext* context, const PublishEventRequest* request) noexcept;
+using ForEachPluginFn           = Result(__cdecl*)(const PluginContext* context, PluginListCallback callback, void* userData, uint32_t* count) noexcept;
+using ForEachPluginLoadResultFn = Result(__cdecl*)(const PluginContext* context, PluginLoadResultCallback callback, void* userData, uint32_t* count) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<PublishServiceRequest> && std::is_trivially_copyable_v<PublishServiceRequest>);
@@ -285,6 +345,18 @@ static_assert(sizeof(PluginState) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<PluginListEntry> && std::is_trivially_copyable_v<PluginListEntry>);
 static_assert(sizeof(PluginListEntry) == 32);
 static_assert(offsetof(PluginListEntry, id) == 8);
+static_assert(sizeof(PluginLoadStatus) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<PluginLoadResult> && std::is_trivially_copyable_v<PluginLoadResult>);
+static_assert(offsetof(PluginLoadResult, structSize) == 0);
+static_assert(offsetof(PluginLoadResult, status) == 4);
+static_assert(offsetof(PluginLoadResult, scope) == 8);
+static_assert(offsetof(PluginLoadResult, flags) == 12);
+static_assert(offsetof(PluginLoadResult, abiVersion) == 16);
+static_assert(offsetof(PluginLoadResult, fileName) == 20);
+static_assert(offsetof(PluginLoadResult, id) == 148);
+static_assert(offsetof(PluginLoadResult, name) == 276);
+static_assert(offsetof(PluginLoadResult, version) == 404);
+static_assert(PluginLoadResultSize == 468);
 
 /// Holds a typed service table and owns its acquisition handle. The SDK fills this lease on a successful Acquire call.
 ///
@@ -370,8 +442,8 @@ struct PluginCommunicationService {
 	static constexpr ServiceId Id         = ServiceId::PluginCommunication;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                serviceSize;
-	uint32_t                                serviceVersion;
+	uint32_t                                       serviceSize;
+	uint32_t                                       serviceVersion;
 	/// Publishes a named function table for other plugins. The calling plugin is the provider.
 	///
 	/// Other plugins can use the same name for their own services. A service published during loading becomes
@@ -390,7 +462,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	PluginCommunication::PublishServiceFn   publishService;
+	PluginCommunication::PublishServiceFn          publishService;
 	/// Acquires a function table from another plugin by provider plugin ID and service name.
 	///
 	/// Keep the handle until the last call through the table finishes. While the handle is held, the consumer unloads
@@ -414,7 +486,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	PluginCommunication::AcquireServiceFn   acquireService;
+	PluginCommunication::AcquireServiceFn          acquireService;
 	/// Releases a handle from acquireService. Release the handle only after the last call through the table finishes.
 	///
 	/// Release removes the unload order between consumer and provider for this acquisition. The call also accepts
@@ -431,7 +503,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	PluginCommunication::ReleaseServiceFn   releaseService;
+	PluginCommunication::ReleaseServiceFn          releaseService;
 	/// Registers a callback for events from a named publisher. The publisher does not have to be loaded yet.
 	///
 	/// The subscriber must be active before its callback can run. The callback runs on the thread that calls
@@ -451,7 +523,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	PluginCommunication::SubscribeEventFn   subscribeEvent;
+	PluginCommunication::SubscribeEventFn          subscribeEvent;
 	/// Removes a subscription created by subscribeEvent.
 	///
 	/// The call can wait for callbacks for this subscription on other threads. The call also accepts faulted or
@@ -468,7 +540,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.3.0
-	PluginCommunication::UnsubscribeEventFn unsubscribeEvent;
+	PluginCommunication::UnsubscribeEventFn        unsubscribeEvent;
 	/// Sends an event from the calling plugin to matching subscribers in the same process.
 	///
 	/// D2RLoader copies the data, then calls the subscribers on the calling thread before the function returns. The event
@@ -490,7 +562,7 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when active
 	/// @since 0.3.0
-	PluginCommunication::PublishEventFn     publishEvent;
+	PluginCommunication::PublishEventFn            publishEvent;
 	/// Calls a function of the plugin for each plugin that D2RLoader loaded or loads now, in load order.
 	///
 	/// The list has the plugin that calls it. It does not have a plugin that is disabled or that D2RLoader refused
@@ -511,12 +583,35 @@ struct PluginCommunicationService {
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
-	PluginCommunication::ForEachPluginFn    forEachPlugin;
+	PluginCommunication::ForEachPluginFn           forEachPlugin;
+	/// Lists the final results of plugin loading in the order that D2RLoader recorded them, including skipped files.
+	///
+	/// The snapshot is available at the PluginLoadComplete notice and afterwards. It stays the same even if a plugin
+	/// later faults. Use forEachPlugin for the current list. A successful count of zero means loading finished with
+	/// no records. Before completion, the call leaves count unchanged and calls no visitor.
+	/// @param context The non-null plugin context.
+	/// @param callback Receives each result. Pass null for the count only.
+	/// @param userData A pointer for callback. It can be null.
+	/// @param count Receives the total before the first callback, even if it stops early. Optional with a callback.
+	/// @retval Success D2RLoader returned the count or visited the results until the end or until callback returned false.
+	/// @retval NotReady Plugin loading has not finished.
+	/// @retval CallbackFault The visitor faulted. D2RLoader stops this call and logs the first such fault per plugin.
+	/// @retval LimitExceeded This thread already has 32 nested plugin load result callbacks.
+	/// @retval InvalidArgument context is null, both callback and count are null, or D2RLoader could not write count.
+	/// @retval OwnerInactive The plugin is not loading or active, or it lost access before a callback.
+	/// @retval Unavailable D2RLoader could not save the snapshot or represent its count.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	PluginCommunication::ForEachPluginLoadResultFn forEachPluginLoadResult;
 };
 
 inline constexpr uint32_t PluginCommunicationServiceSize                  = static_cast<uint32_t>(sizeof(PluginCommunicationService));
 inline constexpr uint32_t PluginCommunicationServiceRequiredSize          = static_cast<uint32_t>(offsetof(PluginCommunicationService, publishEvent) + sizeof(PluginCommunication::PublishEventFn));
 inline constexpr uint32_t PluginCommunicationServiceForEachPluginFieldEnd = static_cast<uint32_t>(offsetof(PluginCommunicationService, forEachPlugin) + sizeof(PluginCommunication::ForEachPluginFn));
+inline constexpr uint32_t PluginCommunicationServiceForEachPluginLoadResultFieldEnd
+    = offsetof(PluginCommunicationService, forEachPluginLoadResult) + sizeof(PluginCommunication::ForEachPluginLoadResultFn);
 
 inline auto HasPluginCommunicationServiceField(const PluginCommunicationService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == PluginCommunicationService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -525,7 +620,9 @@ inline auto HasPluginCommunicationServiceField(const PluginCommunicationService*
 static_assert(std::is_standard_layout_v<PluginCommunicationService> && std::is_trivially_copyable_v<PluginCommunicationService>);
 static_assert(PluginCommunicationServiceRequiredSize == 56);
 static_assert(PluginCommunicationServiceForEachPluginFieldEnd == 64);
-static_assert(sizeof(PluginCommunicationService) == 64);
+static_assert(offsetof(PluginCommunicationService, forEachPluginLoadResult) == 64);
+static_assert(PluginCommunicationServiceForEachPluginLoadResultFieldEnd == 72);
+static_assert(sizeof(PluginCommunicationService) == 72);
 
 namespace PluginCommunication {
 

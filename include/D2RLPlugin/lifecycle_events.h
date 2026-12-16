@@ -36,7 +36,7 @@ enum class Result : uint32_t {
 	Conflict        = 4,
 	/// No registration of the requested listener type matches the handle.
 	NotFound        = 5,
-	/// The plugin is already active. Register listeners during D2RLoaderLoadPlugin.
+	/// Registration is too late. Register the listener during D2RLoaderLoadPlugin.
 	Busy            = 6,
 	/// D2RLoader could not obtain access to the plugin for this operation.
 	OwnerInactive   = 7,
@@ -323,28 +323,31 @@ struct CharacterCreatedListener {
 /// @since 0.6.0
 enum class HostEventKind : uint32_t {
 	/// A new host game is ready, and no player is in it yet.
-	HostGameStarted = 1,
+	HostGameStarted    = 1,
 	/// The host game ends. Its units are still valid.
-	HostGameEnding  = 2,
+	HostGameEnding     = 2,
 	/// The game applied the stats, the skills, and the items of the character to the player unit. The saved pets are not
 	/// made yet, and the player is not in the world. This notice runs one time for each player in a game, before
 	/// PlayerJoined. A new character also gets it: the event has the flag HostPlayerNewCharacter, and the start stats,
 	/// the start skills, and the start items of the class are applied. A character with a save from before version 1.09
 	/// of the original game (save version 0x5B or lower) gets no PlayerLoaded notice. Its PlayerJoined and PlayerLeaving
 	/// notices come.
-	PlayerLoaded    = 3,
+	PlayerLoaded       = 3,
 	/// The player is in the world, with the equipment bonuses and the saved pets. This notice runs one time for each
 	/// player in a game, at the first spawn. It does not run again when the player changes act.
-	PlayerJoined    = 4,
+	PlayerJoined       = 4,
 	/// A player leaves the game. The game did not remove the player unit yet. When the game saves the player (a normal
 	/// exit or the end of the host), the notice runs before the save. A lost connection does not save the player.
-	PlayerLeaving   = 5,
+	PlayerLeaving      = 5,
 	/// The client opened the title screen for the first time or prepared a direct launch into a game.
 	/// A dedicated server (-server) does not send this notice.
-	StartupComplete = 6,
+	StartupComplete    = 6,
 	/// The host finished the stock restart of a dead player in town.
 	/// @since 0.6.0
-	PlayerResurrected = 7,
+	PlayerResurrected  = 7,
+	/// D2RLoader finished loading plugins in this process, before client or dedicated server initialization.
+	/// @since 0.6.0
+	PluginLoadComplete = 8,
 };
 
 /// Gives the bit of kind in the events field of a host game or host player listener.
@@ -530,6 +533,52 @@ inline constexpr uint32_t HostPlayerEventSize    = static_cast<uint32_t>(sizeof(
 inline constexpr uint32_t HostPlayerListenerSize = static_cast<uint32_t>(sizeof(HostPlayerListener));
 inline constexpr uint32_t StartupEventSize       = static_cast<uint32_t>(sizeof(StartupEvent));
 inline constexpr uint32_t StartupListenerSize    = static_cast<uint32_t>(sizeof(StartupListener));
+
+/// Reports the end of plugin loading. D2RLoader sends this notice before the game or server starts.
+/// @origin d2rloader
+/// @since 0.6.0
+struct PluginLoadCompleteEvent {
+	/// Size in bytes. D2RLoader sets it to PluginLoadCompleteEventSize.
+	uint32_t      structSize;
+	/// Event flags. D2RLoader sets this field to zero.
+	uint32_t      flags;
+	/// PluginLoadComplete.
+	HostEventKind kind;
+	/// Reserved. D2RLoader sets this field to zero.
+	uint32_t      reserved;
+};
+
+/// Receives the notice once on the thread that loaded the plugins. Use PluginCommunicationService.forEachPluginLoadResult
+/// to read the final results here or later. This notice does not mean that a game or the UI is ready.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The pointer is valid only during this call.
+/// @param userData The pointer from PluginLoadCompleteListener. It can be null.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.6.0
+using PluginLoadCompleteCallback = void(__cdecl*)(const PluginContext* context, const PluginLoadCompleteEvent* event, void* userData) noexcept;
+
+/// Describes a listener that the plugin supplies to registerPluginLoadCompleteListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct PluginLoadCompleteListener {
+	/// Size in bytes. Set it to PluginLoadCompleteListenerSize.
+	uint32_t                   structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t                   flags;
+	/// Higher values run first. Equal values run in plugin load order, then registration order.
+	int32_t                    priority;
+	/// Reserved. Set this field to zero.
+	uint32_t                   reserved;
+	/// The function to call. It cannot be null.
+	PluginLoadCompleteCallback callback;
+	/// D2RLoader passes this pointer to callback unchanged. It can be null.
+	void*                      userData;
+};
+
+inline constexpr uint32_t PluginLoadCompleteEventSize    = static_cast<uint32_t>(sizeof(PluginLoadCompleteEvent));
+inline constexpr uint32_t PluginLoadCompleteListenerSize = static_cast<uint32_t>(sizeof(PluginLoadCompleteListener));
 
 /// Describes why the client removed its copy of a unit.
 /// @origin d2rloader
@@ -762,6 +811,7 @@ using RegisterStartupListenerFn            = Result(__cdecl*)(const PluginContex
 using RegisterUnitAppearedListenerFn       = Result(__cdecl*)(const PluginContext* context, const UnitAppearedListener* listener, ListenerHandle* handle) noexcept;
 using RegisterUnitRemovedListenerFn        = Result(__cdecl*)(const PluginContext* context, const UnitRemovedListener* listener, ListenerHandle* handle) noexcept;
 using RegisterMonsterDropListenerFn        = Result(__cdecl*)(const PluginContext* context, const MonsterDropListener* listener, ListenerHandle* handle) noexcept;
+using RegisterPluginLoadCompleteListenerFn = Result(__cdecl*)(const PluginContext* context, const PluginLoadCompleteListener* listener, ListenerHandle* handle) noexcept;
 
 static_assert(sizeof(HostEventKind) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<HostGameEvent> && std::is_trivially_copyable_v<HostGameEvent>);
@@ -795,6 +845,20 @@ static_assert(offsetof(StartupListener, priority) == 8);
 static_assert(offsetof(StartupListener, callback) == 16);
 static_assert(offsetof(StartupListener, userData) == 24);
 static_assert(sizeof(StartupListener) == 32);
+static_assert(std::is_standard_layout_v<PluginLoadCompleteEvent> && std::is_trivially_copyable_v<PluginLoadCompleteEvent>);
+static_assert(offsetof(PluginLoadCompleteEvent, structSize) == 0);
+static_assert(offsetof(PluginLoadCompleteEvent, flags) == 4);
+static_assert(offsetof(PluginLoadCompleteEvent, kind) == 8);
+static_assert(offsetof(PluginLoadCompleteEvent, reserved) == 12);
+static_assert(PluginLoadCompleteEventSize == 16);
+static_assert(std::is_standard_layout_v<PluginLoadCompleteListener> && std::is_trivially_copyable_v<PluginLoadCompleteListener>);
+static_assert(offsetof(PluginLoadCompleteListener, structSize) == 0);
+static_assert(offsetof(PluginLoadCompleteListener, flags) == 4);
+static_assert(offsetof(PluginLoadCompleteListener, priority) == 8);
+static_assert(offsetof(PluginLoadCompleteListener, reserved) == 12);
+static_assert(offsetof(PluginLoadCompleteListener, callback) == 16);
+static_assert(offsetof(PluginLoadCompleteListener, userData) == 24);
+static_assert(PluginLoadCompleteListenerSize == 32);
 
 static_assert(sizeof(ListenerHandle) == sizeof(uint64_t));
 static_assert(sizeof(Result) == sizeof(uint32_t));
@@ -1161,7 +1225,28 @@ struct LifecycleService {
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
-	Lifecycle::RegisterHostPlayerListenerFn registerPlayerResurrectedListener;
+	Lifecycle::RegisterHostPlayerListenerFn         registerPlayerResurrectedListener;
+	/// Registers a one-time notice when D2RLoader finishes the plugin load pass on a client or dedicated server.
+	///
+	/// Register in D2RLoaderLoadPlugin or while active before the notice. A listener starts when its plugin becomes
+	/// active. Use unregisterListener to cancel it. D2RLoader skips inactive owners. It logs the first listener fault
+	/// per plugin and continues. It removes each listener after delivery or on unload. There is no replay.
+	/// For a late query, use PluginCommunicationService.forEachPluginLoadResult.
+	/// @param context The non-null plugin context.
+	/// @param listener The non-null listener description. D2RLoader copies it.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote the handle.
+	/// @retval Busy The notice has already started or finished.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below PluginLoadCompleteListenerSize.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval CallbackFault D2RLoader could not read listener or write handle.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterPluginLoadCompleteListenerFn registerPluginLoadCompleteListener;
 };
 
 inline constexpr uint32_t LifecycleServiceSize         = static_cast<uint32_t>(sizeof(LifecycleService));
@@ -1214,6 +1299,10 @@ static_assert(LifecycleServiceRegisterUnitAppearedListenerFieldEnd == 112);
 static_assert(LifecycleServiceRegisterUnitRemovedListenerFieldEnd == 120);
 static_assert(LifecycleServiceRegisterMonsterDropListenerFieldEnd == 128);
 inline constexpr uint32_t LifecycleServiceRegisterPlayerResurrectedListenerFieldEnd = offsetof(LifecycleService, registerPlayerResurrectedListener) + sizeof(Lifecycle::RegisterHostPlayerListenerFn);
-static_assert(sizeof(LifecycleService) == 136);
+inline constexpr uint32_t LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd
+    = offsetof(LifecycleService, registerPluginLoadCompleteListener) + sizeof(Lifecycle::RegisterPluginLoadCompleteListenerFn);
+static_assert(offsetof(LifecycleService, registerPluginLoadCompleteListener) == 136);
+static_assert(LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd == 144);
+static_assert(sizeof(LifecycleService) == 144);
 
 }

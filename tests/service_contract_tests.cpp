@@ -784,7 +784,7 @@ static_assert(static_cast<uint32_t>(D2RL::Overlay::FrameResult::Drawn) == 0);
 static_assert(static_cast<uint32_t>(D2RL::Overlay::FrameResult::KeepPrevious) == 1);
 static_assert(static_cast<uint32_t>(D2RL::Overlay::FrameResult::Nothing) == 2);
 
-static_assert(sizeof(D2RL::PluginCommunicationService) == 64);
+static_assert(sizeof(D2RL::PluginCommunicationService) == 72);
 static_assert(alignof(D2RL::PluginCommunicationService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::PluginCommunicationService::Id) == 21);
 static_assert(D2RL::PluginCommunicationService::AbiVersion == 1);
@@ -799,6 +799,19 @@ static_assert(offsetof(D2RL::PluginCommunicationService, publishEvent) == 48);
 static_assert(D2RL::PluginCommunicationServiceRequiredSize == 56);
 static_assert(offsetof(D2RL::PluginCommunicationService, forEachPlugin) == 56);
 static_assert(D2RL::PluginCommunicationServiceForEachPluginFieldEnd == 64);
+static_assert(offsetof(D2RL::PluginCommunicationService, forEachPluginLoadResult) == 64);
+static_assert(D2RL::PluginCommunicationServiceForEachPluginLoadResultFieldEnd == 72);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::Result::NotReady) == 13);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::PluginLoadStatus::Loaded) == 1);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::PluginLoadStatus::Disabled) == 2);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::PluginLoadStatus::Rejected) == 3);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::PluginLoadStatus::Failed) == 4);
+static_assert(static_cast<uint32_t>(D2RL::PluginCommunication::PluginLoadStatus::Errored) == 5);
+static_assert(D2RL::PluginCommunication::PluginLoadResultSize == 468);
+static_assert(alignof(D2RL::PluginCommunication::PluginLoadResult) == 4);
+static_assert(std::is_same_v<D2RL::PluginCommunication::PluginLoadResultCallback, bool(__cdecl*)(const D2RL::PluginCommunication::PluginLoadResult*, void*) noexcept>);
+static_assert(std::is_same_v<decltype(D2RL::PluginCommunicationService::forEachPluginLoadResult),
+	D2RL::PluginCommunication::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::PluginCommunication::PluginLoadResultCallback, void*, uint32_t*) noexcept>);
 static_assert(sizeof(D2RL::PluginCommunication::PublishServiceRequest) == 32);
 static_assert(sizeof(D2RL::PluginCommunication::AcquireServiceRequest) == 32);
 static_assert(sizeof(D2RL::PluginCommunication::AcquiredService) == 32);
@@ -838,8 +851,17 @@ static_assert(sizeof(D2RL::Overlay::MeasureTextRequest) == 40);
 static_assert(sizeof(D2RL::Overlay::TextMetrics) == 16);
 static_assert(sizeof(D2RL::Overlay::ClipRequest) == 32);
 
-static_assert(sizeof(D2RL::LifecycleService) == 136);
+static_assert(sizeof(D2RL::LifecycleService) == 144);
 static_assert(D2RL::LifecycleServiceRegisterPlayerResurrectedListenerFieldEnd == 136);
+static_assert(offsetof(D2RL::LifecycleService, registerPlayerResurrectedListener) == 128);
+static_assert(offsetof(D2RL::LifecycleService, registerPluginLoadCompleteListener) == 136);
+static_assert(D2RL::LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd == 144);
+static_assert(static_cast<uint32_t>(D2RL::Lifecycle::HostEventKind::PluginLoadComplete) == 8);
+static_assert(D2RL::Lifecycle::PluginLoadCompleteEventSize == 16 && alignof(D2RL::Lifecycle::PluginLoadCompleteEvent) == 4);
+static_assert(D2RL::Lifecycle::PluginLoadCompleteListenerSize == 32 && alignof(D2RL::Lifecycle::PluginLoadCompleteListener) == 8);
+static_assert(std::is_same_v<D2RL::Lifecycle::PluginLoadCompleteCallback, void(__cdecl*)(const D2RL::PluginContext*, const D2RL::Lifecycle::PluginLoadCompleteEvent*, void*) noexcept>);
+static_assert(std::is_same_v<decltype(D2RL::LifecycleService::registerPluginLoadCompleteListener),
+	D2RL::Lifecycle::Result(__cdecl*)(const D2RL::PluginContext*, const D2RL::Lifecycle::PluginLoadCompleteListener*, D2RL::Lifecycle::ListenerHandle*) noexcept>);
 static_assert(alignof(D2RL::LifecycleService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::LifecycleService::Id) == 1);
 static_assert(D2RL::LifecycleService::AbiVersion == 1);
@@ -3072,7 +3094,22 @@ static void TestLoaderVersion() {
 	Check(D2RL::GetLoaderVersionNumber(nullptr) == 0 && D2RL::GetLoaderVersion(nullptr) == nullptr, "A null context gives 0 and null");
 }
 
+static void TestPluginLoadServiceGrowth() {
+	D2RL::PluginCommunicationService list { .serviceSize = 64, .serviceVersion = D2RL::PluginCommunicationService::AbiVersion };
+	Check(D2RL::HasPluginCommunicationServiceField(&list, D2RL::PluginCommunicationServiceForEachPluginFieldEnd), "The earlier table still has the live list");
+	Check(!D2RL::HasPluginCommunicationServiceField(&list, D2RL::PluginCommunicationServiceForEachPluginLoadResultFieldEnd), "The earlier table has no final results");
+	list.serviceSize = D2RL::PluginCommunicationServiceSize;
+	Check(D2RL::HasPluginCommunicationServiceField(&list, D2RL::PluginCommunicationServiceForEachPluginLoadResultFieldEnd), "The new table has the final results");
+
+	D2RL::LifecycleService events { .serviceSize = 136, .serviceVersion = D2RL::LifecycleService::AbiVersion };
+	Check(D2RL::HasLifecycleServiceField(&events, D2RL::LifecycleServiceRegisterPlayerResurrectedListenerFieldEnd), "The earlier table still has player resurrection");
+	Check(!D2RL::HasLifecycleServiceField(&events, D2RL::LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd), "The earlier table has no plugin load notice");
+	events.serviceSize = D2RL::LifecycleServiceSize;
+	Check(D2RL::HasLifecycleServiceField(&events, D2RL::LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd), "The new table has the plugin load notice");
+}
+
 auto main() -> int {
+	TestPluginLoadServiceGrowth();
 	TestLoaderVersion();
 	TestNetworkServiceGrowth();
 	TestWrapperTypes();

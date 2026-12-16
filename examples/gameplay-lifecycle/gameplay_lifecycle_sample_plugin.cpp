@@ -13,6 +13,45 @@ static constexpr D2RL::PluginInfo GameplayLifecyclePluginInfo {
 	.flags       = D2RL::PluginFlags::Shared,
 };
 
+static auto __cdecl CountLoaded(const D2RL::PluginCommunication::PluginLoadResult* entry, void* data) noexcept -> bool {
+	if (entry->structSize < D2RL::PluginCommunication::PluginLoadResultSize) return false;
+	if (entry->status == D2RL::PluginCommunication::PluginLoadStatus::Loaded) ++*static_cast<uint32_t*>(data);
+	return true;
+}
+
+static void __cdecl OnPluginLoadComplete(const D2RL::PluginContext* context, const D2RL::Lifecycle::PluginLoadCompleteEvent* event, void*) noexcept {
+	if (event->structSize < D2RL::Lifecycle::PluginLoadCompleteEventSize) return;
+	const D2RL::PluginCommunicationService* plugins = nullptr;
+	if (context->QueryService(&plugins) != D2RL::ServiceQueryResult::Success) return;
+	if (!D2RL::HasPluginCommunicationServiceField(plugins, D2RL::PluginCommunicationServiceForEachPluginLoadResultFieldEnd)) return;
+	if (plugins->forEachPluginLoadResult == nullptr) return;
+
+	uint32_t   loaded = 0;
+	uint32_t   total  = 0;
+	const auto result = plugins->forEachPluginLoadResult(context, CountLoaded, &loaded, &total);
+	if (result != D2RL::PluginCommunication::Result::Success) {
+		context->LogWarn("Could not read the final plugin load results.");
+		return;
+	}
+
+	char message[128] {};
+	std::snprintf(message, sizeof(message), "Plugin loading finished: %u loaded in %u records.", loaded, total);
+	context->LogInfo(message);
+}
+
+static void ObservePluginLoading(const D2RL::PluginContext* context, const D2RL::LifecycleService* lifecycle) noexcept {
+	if (!D2RL::HasLifecycleServiceField(lifecycle, D2RL::LifecycleServiceRegisterPluginLoadCompleteListenerFieldEnd)) return;
+	if (lifecycle->registerPluginLoadCompleteListener == nullptr) return;
+
+	const D2RL::Lifecycle::PluginLoadCompleteListener listener {
+		.structSize = D2RL::Lifecycle::PluginLoadCompleteListenerSize,
+		.callback   = OnPluginLoadComplete,
+	};
+	D2RL::Lifecycle::ListenerHandle handle = D2RL::Lifecycle::InvalidHandle;
+	const auto                      result = lifecycle->registerPluginLoadCompleteListener(context, &listener, &handle);
+	if (result != D2RL::Lifecycle::Result::Success) context->LogWarn("Could not register the plugin load completion listener.");
+}
+
 static auto EventName(D2RL::Lifecycle::GameplayEventKind kind) noexcept -> const char* {
 	switch (kind) {
 		case D2RL::Lifecycle::GameplayEventKind::GameJoined:         return "game joined";
@@ -99,6 +138,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		return false;
 	}
 
+	ObservePluginLoading(context, lifecycle);
 	static constexpr std::array Kinds {
 		D2RL::Lifecycle::GameplayEventKind::GameJoined,
 		D2RL::Lifecycle::GameplayEventKind::GameLeft,
