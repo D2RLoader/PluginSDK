@@ -25,7 +25,7 @@ enum class Result : uint32_t {
 	Success          = 0,
 	/// A required argument is missing, a structSize is too small, or an input fails validation.
 	InvalidArgument  = 1,
-	/// No game session is active in the scope of the call.
+	/// The session or required data is unavailable, or a pending change prevents a random roll.
 	Unavailable      = 2,
 	/// The call came from a thread that is neither the host game thread nor the UI thread. D2RLoader read nothing.
 	WrongThread      = 3,
@@ -369,6 +369,7 @@ struct UnitService {
 	///
 	/// D2RLoader looks the unit up in the copy of the calling scope. It checks the class ID unless it is InvalidUnitId.
 	/// Units::Identity(type, id) makes an identity without a class ID.
+	/// A later lookup by ID can find a different unit. Keep the handle if the exact unit matters.
 	/// @param context The plugin context. It cannot be null.
 	/// @param identity The unit kind, the unit ID, and the class ID or InvalidUnitId. It cannot be null.
 	/// @param handle Receives the handle. It cannot be null.
@@ -391,7 +392,7 @@ struct UnitService {
 	/// @param handle Receives the handle. It cannot be null.
 	/// @retval Success handle has the handle of the player unit.
 	/// @retval NotFound The pending player does not belong to the current host game, or the game lists another player
-	/// with the same ID.
+	/// with the same ID. This also applies when the current item change hides the player.
 	/// @retval StaleHandle The player handle is unknown, its session ended, or its player is not in the read copy.
 	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
 	/// @retval InvalidArgument context or handle is null, or player is InvalidPlayerHandle.
@@ -413,7 +414,9 @@ struct UnitService {
 	/// @retval InvalidArgument context or handle is null, or item is InvalidItemHandle.
 	/// @retval Unavailable No game session is active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
-	/// @retval StaleHandle The item handle is unknown, its session ended, or its item is not in the read copy.
+	/// @retval NotFound The item is hidden during preparation or a tracked gold pile is absent from the read copy.
+	/// @retval StaleHandle The item record is missing, its session ended, its seeds no longer match or an ordinary
+	/// item is absent. Discarding a prepared pile removes its ItemHandle record.
 	/// @retval OwnerMismatch The item handle belongs to a different plugin or load generation.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the unit or wrote handle.
@@ -431,7 +434,7 @@ struct UnitService {
 	/// @param handle Receives the handle. It cannot be null.
 	/// @retval Success handle has the handle of the unit.
 	/// @retval NotFound The pending player does not belong to the current host game, or the game lists another player
-	/// with the same ID.
+	/// with the same ID. This also applies to a hidden unit or an unmatched prepared pile or missile.
 	/// @retval StaleHandle The session changed while D2RLoader checked the pending player.
 	/// @retval InvalidArgument context, unit, or handle is null, or the unit kind is not Player to Tile.
 	/// @retval Unavailable No game session is active.
@@ -466,6 +469,8 @@ struct UnitService {
 	/// Gives an ItemHandle of this plugin for an item unit, for the functions of the other services.
 	///
 	/// The ItemHandle checks the seed of the item as the other item handles do.
+	/// For a new gold pile, a handle issued during preparation stays valid when that pile enters the game.
+	/// If D2RLoader discards the pile, the ItemHandle becomes stale. A new pile needs a new handle.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit The handle of an item unit.
 	/// @param item Receives the ItemHandle. It cannot be null.
@@ -485,6 +490,12 @@ struct UnitService {
 	Units::ToItemHandleFn toItemHandle;
 
 	/// Copies the state of a unit: identity, mode, flags, position, level, act, owner, data bank, and cast ID.
+	///
+	/// A host callback can read a new gold pile or missile while D2RLoader prepares an item change. Until the
+	/// unit enters the game, only matching reads can see it. When published, it keeps the UnitHandle you received.
+	/// If the unit is discarded, this call gives NotFound in this game and StaleHandle in a later game.
+	/// A local client can use the same handle only while it has a matching copy. Reuse of a unit ID does not
+	/// make a discarded handle valid again.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit The handle of the unit.
 	/// @param info Receives the copy. Set structSize to UnitInfoSize. It cannot be null.
@@ -626,7 +637,8 @@ struct UnitService {
 	/// @param value Receives the value. It cannot be null.
 	/// @retval Success value has the roll, and the seed of the unit advanced.
 	/// @retval InvalidArgument context or value is null, unit is InvalidUnitHandle, or range is zero.
-	/// @retval Unavailable No game session is active.
+	/// @retval Unavailable No game session is active, or a pending change reserves this unit's seed. In the
+	/// second case, value is zero and the seed did not advance.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
 	/// @retval NotAuthoritative The call came from the UI thread. The seed did not change.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
