@@ -1275,8 +1275,8 @@ using UnobserveClientCommandsFn = Result(__cdecl*)(const PluginContext* context,
 // of your plugin, then by registration order. D2RLoader removes the wrappers of a
 // plugin when the plugin unloads.
 //
-// When you add or remove a wrapper, D2RLoader writes one Info line to its log that
-// shows the chain of that opcode. Example:
+// When you add or remove a wrapper, D2RLoader tries to log the chain of that opcode.
+// A logging failure does not change the result. Example:
 //   Client command 0x47: wrappers plugin-a -> plugin-b -> D2RLoader handler
 //
 // Only the host sees client commands. In a game that you join as a client, the
@@ -1295,14 +1295,12 @@ using UnobserveClientCommandsFn = Result(__cdecl*)(const PluginContext* context,
 // this opcode (a set registration does not count), LimitReached when a limit is
 // used up, and OwnerInactive when the plugin is unloading.
 using WrapClientCommandFn   = Result(__cdecl*)(const PluginContext* context, const ClientCommandWrapperRegistration* registration, ClientCommandWrapperHandle* handle) noexcept;
-// Removes a wrapper. When it returns, the callback is not running and is never
-// called again. If another thread is inside the callback, the call waits until that
-// callback returns. So do not call it while you hold a lock that the callback also
-// takes. A callback may remove its own wrapper: the call then returns at once, and
-// the callback finishes normally. A command that is already running keeps the
-// layers that it started with, except for a layer that was removed. D2RLoader
-// does not call a removed layer again. Returns NotFound for a handle that is not registered (for
-// example, after a second call) and OwnerMismatch for a handle of another plugin.
+// Removes a wrapper. After Success, no new call can start, even for a command
+// already in progress. Removal waits for calls on other threads. Do not hold
+// a lock that the callback needs. A callback can remove its own wrapper. Keep
+// userData until all calls on this thread return. NotFound means the handle
+// is absent, not that a concurrent removal has finished. OwnerMismatch means
+// the wrapper belongs to another plugin.
 using UnwrapClientCommandFn = Result(__cdecl*)(const PluginContext* context, ClientCommandWrapperHandle handle) noexcept;
 
 // Starts to observe the server commands whose opcodes are in the registration. The
@@ -1339,8 +1337,8 @@ using UnobserveServerCommandsFn = Result(__cdecl*)(const PluginContext* context,
 // your plugin, then by registration order. D2RLoader removes the wrappers of a plugin
 // when the plugin unloads.
 //
-// When you add or remove a wrapper, D2RLoader writes one Info line to its log that
-// shows the chain of that opcode. Example:
+// When you add or remove a wrapper, D2RLoader tries to log the chain of that opcode.
+// A logging failure does not change the result. Example:
 //   Server command 0x2B: wrappers plugin-a -> plugin-b -> D2RLoader handler
 //
 // Only a client sees server commands. In a game that you host without a local player
@@ -1356,14 +1354,12 @@ using UnobserveServerCommandsFn = Result(__cdecl*)(const PluginContext* context,
 // opcode (a set registration does not count), LimitReached when a limit is used up,
 // and OwnerInactive when the plugin is unloading.
 using WrapServerCommandFn   = Result(__cdecl*)(const PluginContext* context, const ServerCommandWrapperRegistration* registration, ServerCommandWrapperHandle* handle) noexcept;
-// Removes a wrapper. When it returns, the callback is not running and is never called
-// again. If another thread is inside the callback, the call waits until that callback
-// returns. So do not call it while you hold a lock that the callback also takes. A
-// callback may remove its own wrapper: the call then returns at once, and the
-// callback finishes normally. A command that is already running keeps the layers that
-// it started with, except for a layer that was removed. D2RLoader does not call a
-// removed layer again. Returns NotFound for a handle that is not registered (for
-// example, after a second call) and OwnerMismatch for a handle of another plugin.
+// Removes a wrapper. After Success, no new call can start, even for a command
+// already in progress. Removal waits for calls on other threads. Do not hold
+// a lock that the callback needs. A callback can remove its own wrapper. Keep
+// userData until all calls on this thread return. NotFound means the handle
+// is absent, not that a concurrent removal has finished. OwnerMismatch means
+// the wrapper belongs to another plugin.
 using UnwrapServerCommandFn = Result(__cdecl*)(const PluginContext* context, ServerCommandWrapperHandle handle) noexcept;
 
 // Adds your wrapper to the chain of one opcode of the outgoing client commands. The
@@ -1373,8 +1369,8 @@ using UnwrapServerCommandFn = Result(__cdecl*)(const PluginContext* context, Ser
 // priority, it takes its place by the load order of your plugin, then by registration
 // order. D2RLoader removes the wrappers of a plugin when the plugin unloads.
 //
-// When you add or remove a wrapper, D2RLoader writes one Info line to its log that
-// shows the chain of that opcode. Example:
+// When you add or remove a wrapper, D2RLoader tries to log the chain of that opcode.
+// A logging failure does not change the result. Example:
 //   Outgoing client command 0x63: wrappers plugin-a -> plugin-b -> sender
 //
 // Only a client sends client commands. In a game that you host without a local player
@@ -1390,14 +1386,12 @@ using UnwrapServerCommandFn = Result(__cdecl*)(const PluginContext* context, Ser
 // this opcode (a set registration does not count), LimitReached when a limit is used
 // up, and OwnerInactive when the plugin is unloading.
 using WrapOutgoingClientCommandFn   = Result(__cdecl*)(const PluginContext* context, const OutgoingClientCommandWrapperRegistration* registration, OutgoingClientCommandWrapperHandle* handle) noexcept;
-// Removes a wrapper. When it returns, the callback is not running and is never called
-// again. If another thread is inside the callback, the call waits until that callback
-// returns. So do not call it while you hold a lock that the callback also takes. A
-// callback may remove its own wrapper: the call then returns at once, and the
-// callback finishes normally. A command that is already running keeps the layers that
-// it started with, except for a layer that was removed. D2RLoader does not call a
-// removed layer again. Returns NotFound for a handle that is not registered (for
-// example, after a second call) and OwnerMismatch for a handle of another plugin.
+// Removes a wrapper. After Success, no new call can start, even for a command
+// already in progress. Removal waits for calls on other threads. Do not hold
+// a lock that the callback needs. A callback can remove its own wrapper. Keep
+// userData until all calls on this thread return. NotFound means the handle
+// is absent, not that a concurrent removal has finished. OwnerMismatch means
+// the wrapper belongs to another plugin.
 using UnwrapOutgoingClientCommandFn = Result(__cdecl*)(const PluginContext* context, OutgoingClientCommandWrapperHandle handle) noexcept;
 
 using WrapClientCommandSetFn = Result(__cdecl*)(const PluginContext* context, const ClientCommandWrapperSetRegistration* registration, ClientCommandWrapperHandle* handle) noexcept;
@@ -1878,8 +1872,8 @@ struct NetworkService {
 	/// again.
 	///
 	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
-	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
-	/// added or removed.
+	/// D2RLoader removes it when the plugin unloads. A failed call adds no wrapper. D2RLoader tries to log the
+	/// chain when a wrapper is added or removed. A logging failure does not change the result.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to ClientCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
@@ -1900,12 +1894,13 @@ struct NetworkService {
 
 	/// Removes a client command wrapper and waits for its callback to finish if it runs on another thread.
 	///
-	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// Do not hold a lock that the callback needs. Removal does not wait for calls on this thread. After Success,
+	/// you can release this wrapper's userData once all its calls on this thread return.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
-	/// @retval NotFound No wrapper has this handle.
+	/// @retval NotFound No wrapper has this handle. Another removal may still be waiting for a callback.
 	/// @retval OwnerMismatch The wrapper belongs to another plugin.
 	/// @retval InvalidArgument context is null or handle is InvalidClientCommandWrapperHandle.
 	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
@@ -1968,8 +1963,8 @@ struct NetworkService {
 	/// and only on that thread. PassThrough without callNext continues the chain.
 	///
 	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
-	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
-	/// added or removed.
+	/// D2RLoader removes it when the plugin unloads. A failed call adds no wrapper. D2RLoader tries to log the
+	/// chain when a wrapper is added or removed. A logging failure does not change the result.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to ServerCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
@@ -1990,12 +1985,13 @@ struct NetworkService {
 
 	/// Removes a server command wrapper and waits for its callback to finish if it runs on another thread.
 	///
-	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// Do not hold a lock that the callback needs. Removal does not wait for calls on this thread. After Success,
+	/// you can release this wrapper's userData once all its calls on this thread return.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
-	/// @retval NotFound No wrapper has this handle.
+	/// @retval NotFound No wrapper has this handle. Another removal may still be waiting for a callback.
 	/// @retval OwnerMismatch The wrapper belongs to another plugin.
 	/// @retval InvalidArgument context is null or handle is InvalidServerCommandWrapperHandle.
 	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
@@ -2025,8 +2021,8 @@ struct NetworkService {
 	/// with callNext or callNextWith on that thread. PassThrough continues the chain if neither ran the next layer.
 	///
 	/// Return quickly, without waiting. A wrapper registered during load starts after the plugin loads, and
-	/// D2RLoader removes it when the plugin unloads. D2RLoader logs the chain for the opcode when a wrapper is
-	/// added or removed.
+	/// D2RLoader removes it when the plugin unloads. A failed call adds no wrapper. D2RLoader tries to log the
+	/// chain when a wrapper is added or removed. A logging failure does not change the result.
 	/// @param context The plugin context.
 	/// @param registration The opcode and callback. Set structSize to OutgoingClientCommandWrapperRegistrationSize.
 	/// @param handle Receives the wrapper handle.
@@ -2047,12 +2043,13 @@ struct NetworkService {
 
 	/// Removes an outgoing client command wrapper and waits for its callback to finish if it runs on another thread.
 	///
-	/// Do not hold a lock that the callback needs. A callback can remove itself without waiting.
+	/// Do not hold a lock that the callback needs. Removal does not wait for calls on this thread. After Success,
+	/// you can release this wrapper's userData once all its calls on this thread return.
 	/// A command already in progress keeps its chain, but skips the removed wrapper if it has not started.
 	/// @param context The plugin context.
 	/// @param handle The wrapper to remove.
 	/// @retval Success D2RLoader removed the wrapper. It will not call it again.
-	/// @retval NotFound No wrapper has this handle.
+	/// @retval NotFound No wrapper has this handle. Another removal may still be waiting for a callback.
 	/// @retval OwnerMismatch The wrapper belongs to another plugin.
 	/// @retval InvalidArgument context is null or handle is InvalidOutgoingClientCommandWrapperHandle.
 	/// @retval OwnerInactive D2RLoader could not get a cleanup lease for the plugin.
@@ -2068,7 +2065,8 @@ struct NetworkService {
 	///
 	/// The callback, the request, and the outcomes are those of wrapClientCommand. Remove the wrapper with
 	/// unwrapClientCommand. A wrapper registered during load starts after the plugin loads, and D2RLoader removes it
-	/// when the plugin unloads. D2RLoader logs the chain of each selected opcode when a wrapper is added or removed.
+	/// when the plugin unloads. A failed call adds no layer. D2RLoader tries to log each selected chain on registration
+	/// and removal. A logging failure does not change the result.
 	/// As for wrapClientCommand, D2RLoader catches a structured exception in the callback, logs it, and runs the layers
 	/// below. After the third fault, counted over all opcodes of the set, it removes the whole registration.
 	/// Example: wrap all host commands with priority 10.
@@ -2101,7 +2099,8 @@ struct NetworkService {
 	///
 	/// The callback, the request, and the outcomes are those of wrapServerCommand. Remove the wrapper with
 	/// unwrapServerCommand. A wrapper registered during load starts after the plugin loads, and D2RLoader removes it
-	/// when the plugin unloads. D2RLoader logs the chain of each selected opcode when a wrapper is added or removed.
+	/// when the plugin unloads. A failed call adds no layer. D2RLoader tries to log each selected chain on registration
+	/// and removal. A logging failure does not change the result.
 	/// As for wrapServerCommand, D2RLoader catches a structured exception in the callback, logs it, and runs the layers
 	/// below. After the third fault, counted over all opcodes of the set, it removes the whole registration.
 	/// Read the WARNING above the server command wrapper types before you stop a command.
@@ -2127,8 +2126,9 @@ struct NetworkService {
 	///
 	/// The callback, the request, and the outcomes are those of wrapOutgoingClientCommand. Remove the wrapper with
 	/// unwrapOutgoingClientCommand. A wrapper registered during load starts after the plugin loads, and D2RLoader
-	/// removes it when the plugin unloads. D2RLoader logs the chain of each selected opcode when a wrapper is added or
-	/// removed. As for wrapOutgoingClientCommand, D2RLoader catches a structured exception in the callback, logs it, and
+	/// removes it when the plugin unloads. A failed call adds no layer. D2RLoader tries to log each selected chain on
+	/// registration and removal. A logging failure does not change the result.
+	/// As for wrapOutgoingClientCommand, D2RLoader catches a structured exception in the callback, logs it, and
 	/// runs the layers below. After the third fault, counted over all opcodes of the set, it removes the whole
 	/// registration.
 	/// @param context The plugin context.
