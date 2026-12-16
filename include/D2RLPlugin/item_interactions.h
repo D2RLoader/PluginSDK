@@ -1205,6 +1205,13 @@ struct ItemInteractionService {
 	///
 	/// The host game thread reports changes to player and ground items. The client thread reports changes it learns about.
 	/// Each stock action sends one notice for the change. A plugin action sends the same notice with origin Plugin.
+	/// For updates also used at join or room entry, the client reports only an item it already knows or whose removal it still tracks.
+	/// Direct inventory creation sends no client notice. Removing an item without placing it again sends no client move notice.
+	/// The client can lose a starting place if another item update arrives first or a large transaction removes too many items before placing them.
+	/// A socket insert or runeword insert can send no client notice if the socketed item's starting place is lost.
+	/// Depositing into an existing Advanced Stash counter sends no client Deposited notice. A deposit that makes a new counter can report no starting place.
+	/// A drop can report no starting place. If the client has lost that place and no longer knows the item, the drop can send no client notice.
+	/// An item already on the ground sends no notice when it comes into view.
 	/// See ItemChangeEvent for when an item is still readable and when the game sends no notice.
 	///
 	/// D2RLoader logs a callback fault with the plugin name and the game continues. It removes the listener after its
