@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/units.h>
@@ -467,6 +468,13 @@ struct InteractCandidateEvent {
 	float            score;
 	/// The candidate handle for this plugin, or InvalidUnitHandle if no handle is available.
 	UnitHandle       handle;
+	/// The buttons held for this controller Interact candidate scan, as a mask of Input::ControllerButton bits.
+	/// A mouse hover gives no event. If the input mode is not controller, this field is zero.
+	/// Test InteractCandidateEventHeldButtonsFieldEnd before reading this field.
+	/// @since 0.6.0
+	uint32_t         heldButtons;
+	/// Reserved for future use. D2RLoader sets this field to zero.
+	uint32_t         reserved1;
 };
 
 /// Edits the score or decision only for a controller Interact candidate. A mouse hover does not call this listener.
@@ -637,24 +645,25 @@ struct SkillTooltipListener {
 	void*                userData;
 };
 
-inline constexpr uint32_t ItemTooltipEventSize            = static_cast<uint32_t>(sizeof(ItemTooltipEvent));
-inline constexpr uint32_t ItemTooltipEventRequiredSize    = ItemTooltipEventSize;
-inline constexpr uint32_t UiMessageEventSize              = static_cast<uint32_t>(sizeof(UiMessageEvent));
-inline constexpr uint32_t UiMessageEventRequiredSize      = UiMessageEventSize;
-inline constexpr uint32_t ItemTooltipListenerSize         = static_cast<uint32_t>(sizeof(ItemTooltipListener));
-inline constexpr uint32_t ItemTooltipListenerRequiredSize = ItemTooltipListenerSize;
-inline constexpr uint32_t UiMessageListenerSize           = static_cast<uint32_t>(sizeof(UiMessageListener));
-inline constexpr uint32_t UiMessageListenerRequiredSize   = UiMessageListenerSize;
-inline constexpr uint32_t GroundItemLabelEventSize        = static_cast<uint32_t>(sizeof(GroundItemLabelEvent));
-inline constexpr uint32_t GroundItemLabelListenerSize     = static_cast<uint32_t>(sizeof(GroundItemLabelListener));
-inline constexpr uint32_t ItemTooltipEditEventSize        = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
-inline constexpr uint32_t ItemTooltipEditListenerSize     = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
-inline constexpr uint32_t InteractCandidateEventSize      = static_cast<uint32_t>(sizeof(InteractCandidateEvent));
-inline constexpr uint32_t InteractCandidateListenerSize   = static_cast<uint32_t>(sizeof(InteractCandidateListener));
-inline constexpr uint32_t HoverDisplayEventSize           = static_cast<uint32_t>(sizeof(HoverDisplayEvent));
-inline constexpr uint32_t HoverDisplayListenerSize        = static_cast<uint32_t>(sizeof(HoverDisplayListener));
-inline constexpr uint32_t SkillTooltipEventSize           = static_cast<uint32_t>(sizeof(SkillTooltipEvent));
-inline constexpr uint32_t SkillTooltipListenerSize        = static_cast<uint32_t>(sizeof(SkillTooltipListener));
+inline constexpr uint32_t ItemTooltipEventSize                      = static_cast<uint32_t>(sizeof(ItemTooltipEvent));
+inline constexpr uint32_t ItemTooltipEventRequiredSize              = ItemTooltipEventSize;
+inline constexpr uint32_t UiMessageEventSize                        = static_cast<uint32_t>(sizeof(UiMessageEvent));
+inline constexpr uint32_t UiMessageEventRequiredSize                = UiMessageEventSize;
+inline constexpr uint32_t ItemTooltipListenerSize                   = static_cast<uint32_t>(sizeof(ItemTooltipListener));
+inline constexpr uint32_t ItemTooltipListenerRequiredSize           = ItemTooltipListenerSize;
+inline constexpr uint32_t UiMessageListenerSize                     = static_cast<uint32_t>(sizeof(UiMessageListener));
+inline constexpr uint32_t UiMessageListenerRequiredSize             = UiMessageListenerSize;
+inline constexpr uint32_t GroundItemLabelEventSize                  = static_cast<uint32_t>(sizeof(GroundItemLabelEvent));
+inline constexpr uint32_t GroundItemLabelListenerSize               = static_cast<uint32_t>(sizeof(GroundItemLabelListener));
+inline constexpr uint32_t ItemTooltipEditEventSize                  = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
+inline constexpr uint32_t ItemTooltipEditListenerSize               = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
+inline constexpr uint32_t InteractCandidateEventSize                = static_cast<uint32_t>(sizeof(InteractCandidateEvent));
+inline constexpr uint32_t InteractCandidateEventHeldButtonsFieldEnd = static_cast<uint32_t>(offsetof(InteractCandidateEvent, heldButtons) + sizeof(uint32_t));
+inline constexpr uint32_t InteractCandidateListenerSize             = static_cast<uint32_t>(sizeof(InteractCandidateListener));
+inline constexpr uint32_t HoverDisplayEventSize                     = static_cast<uint32_t>(sizeof(HoverDisplayEvent));
+inline constexpr uint32_t HoverDisplayListenerSize                  = static_cast<uint32_t>(sizeof(HoverDisplayListener));
+inline constexpr uint32_t SkillTooltipEventSize                     = static_cast<uint32_t>(sizeof(SkillTooltipEvent));
+inline constexpr uint32_t SkillTooltipListenerSize                  = static_cast<uint32_t>(sizeof(SkillTooltipListener));
 
 using RegisterItemTooltipListenerFn         = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterItemTooltipListenerFn       = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
@@ -705,7 +714,8 @@ static_assert(std::is_standard_layout_v<SkillTooltipEvent> && std::is_trivially_
 static_assert(std::is_standard_layout_v<InteractCandidateListener> && std::is_trivially_copyable_v<InteractCandidateListener>);
 static_assert(std::is_standard_layout_v<HoverDisplayListener> && std::is_trivially_copyable_v<HoverDisplayListener>);
 static_assert(std::is_standard_layout_v<SkillTooltipListener> && std::is_trivially_copyable_v<SkillTooltipListener>);
-static_assert(sizeof(InteractCandidateEvent) == 104);
+static_assert(offsetof(InteractCandidateEvent, heldButtons) == 104 && InteractCandidateEventHeldButtonsFieldEnd == 108);
+static_assert(offsetof(InteractCandidateEvent, reserved1) == 108 && sizeof(InteractCandidateEvent) == 112);
 static_assert(sizeof(HoverDisplayEvent) == 152);
 static_assert(sizeof(SkillTooltipEvent) == 48);
 static_assert(sizeof(InteractCandidateListener) == 32);
@@ -718,8 +728,8 @@ struct SharedEventService {
 	static constexpr ServiceId Id         = ServiceId::SharedEvent;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                                          serviceSize;
-	uint32_t                                          serviceVersion;
+	uint32_t                                            serviceSize;
+	uint32_t                                            serviceVersion;
 	/// Registers a listener that adds text to a displayed item tooltip.
 	///
 	/// Choose Description, Attributes, or ActionFooter. Top and Bottom require anchor None and fallback Omit.
@@ -747,7 +757,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::RegisterItemTooltipListenerFn       registerItemTooltipListener;
+	SharedEvents::RegisterItemTooltipListenerFn         registerItemTooltipListener;
 	/// Removes a listener that adds text to item tooltips.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -762,7 +772,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::UnregisterItemTooltipListenerFn     unregisterItemTooltipListener;
+	SharedEvents::UnregisterItemTooltipListenerFn       unregisterItemTooltipListener;
 	/// Registers a listener for UI messages before normal panel handling.
 	///
 	/// On the UI thread, the callback receives copies of target, command, and any available text. If no text
@@ -785,7 +795,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::RegisterUiMessageListenerFn         registerUiMessageListener;
+	SharedEvents::RegisterUiMessageListenerFn           registerUiMessageListener;
 	/// Removes a listener for UI messages.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -800,7 +810,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	SharedEvents::UnregisterUiMessageListenerFn       unregisterUiMessageListener;
+	SharedEvents::UnregisterUiMessageListenerFn         unregisterUiMessageListener;
 	/// Registers a listener that edits the name, color, or hint on a ground item label.
 	///
 	/// On the UI thread, before D2R measures the label, the callback receives the localized name without its outer
@@ -831,7 +841,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	SharedEvents::RegisterGroundItemLabelListenerFn   registerGroundItemLabelListener;
+	SharedEvents::RegisterGroundItemLabelListenerFn     registerGroundItemLabelListener;
 	/// Removes a listener that edits ground item labels.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -846,7 +856,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	SharedEvents::UnregisterGroundItemLabelListenerFn unregisterGroundItemLabelListener;
+	SharedEvents::UnregisterGroundItemLabelListenerFn   unregisterGroundItemLabelListener;
 	/// Registers a listener that edits existing item tooltip text.
 	///
 	/// The callback runs on the UI thread for the displayed item and the item in its equipped comparison.
@@ -879,7 +889,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	SharedEvents::RegisterItemTooltipEditListenerFn   registerItemTooltipEditListener;
+	SharedEvents::RegisterItemTooltipEditListenerFn     registerItemTooltipEditListener;
 	/// Removes a listener that edits existing item tooltip text.
 	///
 	/// A listener can remove itself. Otherwise this call waits for any running callback of that listener to finish.
@@ -894,7 +904,7 @@ struct SharedEventService {
 	/// @thread any
 	/// @when any
 	/// @since 0.5.0
-	SharedEvents::UnregisterItemTooltipEditListenerFn unregisterItemTooltipEditListener;
+	SharedEvents::UnregisterItemTooltipEditListenerFn   unregisterItemTooltipEditListener;
 	/// Registers a listener that scores or rejects candidates only for controller Interact. A mouse hover gives no event.
 	///
 	/// The game's type rules still apply. For example, a ground item never replaces a Town Portal as the target,

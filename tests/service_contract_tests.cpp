@@ -1104,9 +1104,12 @@ static_assert(D2RL::SharedEvents::GroundItemLabelEventSize == 72);
 static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hint) == 56);
 static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hintLength) == 64);
 static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hintCapacity) == 68);
-static_assert(D2RL::SharedEvents::InteractCandidateEventSize == 104);
+static_assert(D2RL::SharedEvents::InteractCandidateEventSize == 112);
 static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, score) == 88);
 static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, handle) == 96);
+static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, heldButtons) == 104);
+static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, reserved1) == 108);
+static_assert(D2RL::SharedEvents::InteractCandidateEventHeldButtonsFieldEnd == 108);
 static_assert(D2RL::SharedEvents::HoverDisplayEventSize == 152);
 static_assert(offsetof(D2RL::SharedEvents::HoverDisplayEvent, linesReplacement) == 136);
 static_assert(D2RL::SharedEvents::SkillTooltipEventSize == 48);
@@ -1277,7 +1280,11 @@ static_assert(static_cast<uint32_t>(D2RL::Stats::Result::NotAuthoritative) == 9)
 static_assert(static_cast<uint32_t>(D2RL::Stats::Result::StaleHandle) == 10);
 static_assert(D2RL::Stats::AllStatLists == 0xFFFFFFFFU && D2RL::Stats::NoState == 0xFFFFFFFFU);
 
-static_assert(sizeof(D2RL::WidgetService) == 344);
+static_assert(offsetof(D2RL::WidgetService, getGlyphText) == 344 && D2RL::WidgetServiceGetGlyphTextFieldEnd == 352);
+static_assert(offsetof(D2RL::WidgetService, setActionPrompt) == 352 && D2RL::WidgetServiceSetActionPromptFieldEnd == 360);
+static_assert(sizeof(D2RL::WidgetService) == 360);
+static_assert(D2RL::Widgets::ActionPromptDescriptorSize == 24);
+static_assert(static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::None) == 0 && static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::Show) == 1);
 static_assert(D2RL::Widgets::FocusEntryRequiredSize == 288);
 static_assert(D2RL::Widgets::UiFocusRequiredSize == 584);
 static_assert(D2RL::Widgets::UiFocusEventRequiredSize == 16);

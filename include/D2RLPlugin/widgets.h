@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/input.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/units.h>
 #include <cstddef>
@@ -322,6 +323,40 @@ static_assert(offsetof(LayoutRect, x) == 8 && offsetof(LayoutRect, y) == 12 && o
 static_assert(offsetof(LayoutRect, scale) == 24 && offsetof(LayoutRect, reserved2) == 28 && sizeof(LayoutRect) == 32);
 static_assert(offsetof(Point, x) == 0 && offsetof(Point, y) == 4 && sizeof(Point) == 8);
 
+/// Selects whether D2RLoader shows or removes an action prompt.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ActionPromptFlag : uint32_t {
+	/// Removes the prompt for the action.
+	None = 0,
+	/// Shows the prompt for the action when its controller binding is active.
+	Show = 1,
+};
+
+/// Describes a prompt that the plugin adds to the controller button legend.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ActionPromptDescriptor {
+	/// Set this to ActionPromptDescriptorSize.
+	uint32_t    structSize;
+	/// A mask of ActionPromptFlag bits.
+	uint32_t    flags;
+	/// The localized label key in the same format as NpcMenuEntryRegistration::labelKey. Required with Show.
+	/// D2RLoader copies the key before the call returns.
+	const char* labelKey;
+	/// The width limit in layout pixels at the 1080p HD layout scale. Zero means no limit.
+	/// D2RLoader shortens a longer label at a character boundary.
+	uint32_t    maxWidth;
+	/// Set this to zero.
+	uint32_t    reserved;
+};
+
+inline constexpr uint32_t ActionPromptDescriptorSize = sizeof(ActionPromptDescriptor);
+static_assert(std::is_standard_layout_v<ActionPromptDescriptor> && std::is_trivially_copyable_v<ActionPromptDescriptor>);
+static_assert(offsetof(ActionPromptDescriptor, structSize) == 0 && offsetof(ActionPromptDescriptor, flags) == 4);
+static_assert(offsetof(ActionPromptDescriptor, labelKey) == 8 && offsetof(ActionPromptDescriptor, maxWidth) == 16);
+static_assert(offsetof(ActionPromptDescriptor, reserved) == 20 && sizeof(ActionPromptDescriptor) == 24);
+
 using FindPanelFn                 = Result(__cdecl*)(const PluginContext* context, const char* name, WidgetHandle* handle) noexcept;
 using FindWidgetFn                = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, const char* name, WidgetHandle* handle) noexcept;
 using GetWidgetRectFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, Rect* rect) noexcept;
@@ -364,6 +399,8 @@ using RemoveChildLayoutFn         = Result(__cdecl*)(const PluginContext* contex
 using GetSliderRangeFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t* minimum, int32_t* maximum) noexcept;
 using GetDropdownItemCountFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t* count) noexcept;
 using ClearFocusFn                = Result(__cdecl*)(const PluginContext* context) noexcept;
+using GetGlyphTextFn              = Result(__cdecl*)(const PluginContext* context, Input::ControllerButton button, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
+using SetActionPromptFn           = Result(__cdecl*)(const PluginContext* context, Input::ActionHandle action, const ActionPromptDescriptor* descriptor) noexcept;
 
 // Use ThreadService::runOnUiThread for calls that require the UI thread.
 // The comment on each WidgetService member
@@ -1210,6 +1247,53 @@ struct WidgetService {
 	/// @when active
 	/// @since 0.6.0
 	Widgets::ClearFocusFn clearFocus;
+
+	/// Writes UTF-8 text that game fonts draw as a controller button picture. The text stays the same when the device changes.
+	/// @param context The plugin context.
+	/// @param button One known controller button bit.
+	/// @param output The buffer for the null-terminated text. Null queries the size only.
+	/// @param outputSize The buffer size in bytes.
+	/// @param requiredSize Receives the byte count including the null terminator on Success and BufferTooSmall. Can be null.
+	/// @retval Success D2RLoader wrote the glyph text and its terminator.
+	/// @retval Unsupported Classic graphics are active and draw no button picture.
+	/// @retval NotFound The button has no glyph.
+	/// @retval BufferTooSmall output is null or too small.
+	/// @retval InvalidArgument button is not one known bit.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval OwnerInactive context is null, or D2RLoader could not obtain access for the active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	/// @origin d2rloader
+	Widgets::GetGlyphTextFn getGlyphText;
+
+	/// Adds, replaces, or removes the prompt for a plugin action in the controller button legend.
+	///
+	/// The legend shows the label and current controller binding while the controller and action context are active and
+	/// the action has a controller binding. Binding changes appear on the next frame. Prompts also work in classic graphics.
+	/// D2RLoader adds prompts after the stock entries, up to eight entries in the legend. A stock entry with the same
+	/// button chord takes priority. D2RLoader skips an entry with the same glyph and text.
+	/// The prompt goes away when the action is unregistered or the plugin unloads.
+	/// @param context The plugin context.
+	/// @param action The plugin's registered action.
+	/// @param descriptor The prompt settings. Without Show, D2RLoader removes the prompt.
+	/// @retval Success D2RLoader added, replaced, or removed the prompt. Removing an absent prompt also succeeds.
+	/// @retval NotFound action does not identify a registered action.
+	/// @retval OwnerMismatch The action belongs to a different plugin.
+	/// @retval LimitReached The plugin has eight prompts or all plugins have 32 prompts in total.
+	/// @retval InvalidArgument descriptor is null, structSize is too small, flags has unknown bits, reserved is not zero,
+	/// or Show is set and labelKey is null or invalid.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval OwnerInactive context is null, or D2RLoader could not obtain access for the active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call, for example while it read descriptor.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	/// @origin d2rloader
+	Widgets::SetActionPromptFn setActionPrompt;
 };
 
 inline constexpr uint32_t WidgetServiceSize                              = static_cast<uint32_t>(sizeof(WidgetService));
@@ -1249,6 +1333,8 @@ inline constexpr uint32_t WidgetServiceRemoveChildLayoutFieldEnd         = stati
 inline constexpr uint32_t WidgetServiceGetSliderRangeFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, getSliderRange) + sizeof(Widgets::GetSliderRangeFn));
 inline constexpr uint32_t WidgetServiceGetDropdownItemCountFieldEnd      = static_cast<uint32_t>(offsetof(WidgetService, getDropdownItemCount) + sizeof(Widgets::GetDropdownItemCountFn));
 inline constexpr uint32_t WidgetServiceClearFocusFieldEnd                = static_cast<uint32_t>(offsetof(WidgetService, clearFocus) + sizeof(Widgets::ClearFocusFn));
+inline constexpr uint32_t WidgetServiceGetGlyphTextFieldEnd              = static_cast<uint32_t>(offsetof(WidgetService, getGlyphText) + sizeof(Widgets::GetGlyphTextFn));
+inline constexpr uint32_t WidgetServiceSetActionPromptFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setActionPrompt) + sizeof(Widgets::SetActionPromptFn));
 
 inline auto HasWidgetServiceField(const WidgetService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == WidgetService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1279,6 +1365,8 @@ static_assert(WidgetServiceRemoveChildLayoutFieldEnd == 320);
 static_assert(WidgetServiceGetSliderRangeFieldEnd == 328);
 static_assert(WidgetServiceGetDropdownItemCountFieldEnd == 336);
 static_assert(WidgetServiceClearFocusFieldEnd == 344);
-static_assert(sizeof(WidgetService) == 344);
+static_assert(offsetof(WidgetService, getGlyphText) == 344 && WidgetServiceGetGlyphTextFieldEnd == 352);
+static_assert(offsetof(WidgetService, setActionPrompt) == 352 && WidgetServiceSetActionPromptFieldEnd == 360);
+static_assert(sizeof(WidgetService) == 360);
 
 }
