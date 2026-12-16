@@ -45,7 +45,8 @@ enum class Result : uint32_t {
 	Conflict             = 4,
 	/// The item code or registration is unknown, or the item or location could not be found or reached.
 	NotFound             = 5,
-	/// The current thread, game scope, or page state prevents the call.
+	/// The thread, game scope, page state or a pending operation prevents the call. After that operation ends,
+	/// check the current items and places before trying again.
 	Busy                 = 6,
 	/// The plugin is not active or D2RLoader could not obtain access for it.
 	OwnerInactive        = 7,
@@ -343,7 +344,8 @@ struct ItemDestination {
 ///
 /// Affix slots use one-based IDs in the game's combined MagicSuffix, MagicPrefix, and AutoMagic table.
 /// For example, with 10 suffix rows, MagicPrefix table-local ID 1 has combined ID 11.
-/// The game's once-per-game rule for each Unique row applies unless the plugin sets AllowDuplicateUnique.
+/// For a forced Unique, D2RLoader checks the game's record for rows 0 through 4095 unless you set AllowDuplicateUnique.
+/// Do not rely on this check for higher rows.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ItemCreateSpec {
@@ -754,10 +756,13 @@ enum class ExistingItemOperationKind : uint32_t {
 	/// Uses move to place the same item in a storage grid.
 	Move                = 3,
 	/// Uses place to move the same item to the specified destination.
-	/// An insert into a socket happens after the other operations of the batch.
-	/// A transaction completes a runeword where the game can make one: for an equipped parent, or for a parent
-	/// on the pages that the game's socket command reaches. A batch can have one runeword insert, and it runs
-	/// last. A second one gives Unsupported. The game saves the players during a runeword insert.
+	/// Socket inserts follow the other moves. Direct inserts run in request order, then at most one insert uses
+	/// the game's socket command. D2RLoader selects that command in request order, using the original socket count.
+	/// It selects an already flagged runeword or a matching, allowed recipe that fills the last socket and has no
+	/// runeword stat list yet. Actual activation uses the socket count after the filler takes effect on either path.
+	/// A direct insert can activate a runeword without a retry. Exact must name the next slot in execution order.
+	/// Only a command whose first insert leaves the runeword flag set saves the players and retries the insert.
+	/// Both passes belong to the same operation.
 	/// @since 0.6.0
 	Place               = 4,
 	/// Uses stashChange to change a material count without an input item.
@@ -917,14 +922,14 @@ struct SplitStackResult {
 	uint32_t   reserved;
 };
 
-/// Selects where pickUpGroundItem puts the item. Both choices require an empty cursor.
+/// Selects where pickUpGroundItem puts the item. Automatic and Cursor require an empty cursor.
 /// @origin d2rloader
 /// @since 0.5.0
 enum class GroundPickupPlacement : uint32_t {
 	/// Uses the game's normal click placement. A scroll tries a matching tome, then the belt,
 	/// then the first free inventory cell.
 	Automatic = 0,
-	/// Puts the item on the player's empty cursor.
+	/// Puts the item on the player's empty cursor. Gold is collected as for Automatic.
 	Cursor    = 1,
 	/// Uses the request's place. The cursor can hold another item.
 	/// @since 0.6.0
@@ -1396,6 +1401,7 @@ struct ItemService {
 	/// @retval Busy The call did not come from the UI thread or a game callback.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the handle.
+	/// @retval NotFound The item is hidden during preparation, or the tracked gold pile is absent from this copy.
 	/// @retval StaleHandle The handle no longer identifies the same live item in this session.
 	/// @retval Unavailable D2RLoader could not read or store the item handle.
 	/// @retval CallbackFault D2RLoader caught a fault, for example while reading or writing info.
@@ -1412,7 +1418,8 @@ struct ItemService {
 	/// Use the current sizes for both spec and its destination when writing to a shared-stash tab.
 	///
 	/// Forced affix IDs are one-based in the combined table. Set and Unique row numbers start at zero.
-	/// RandomQualityRecord lets D2R choose a row. AllowDuplicateUnique opts out of the once-per-game rule for Uniques.
+	/// RandomQualityRecord lets D2R choose a row. AllowDuplicateUnique skips the duplicate check for a forced Unique.
+	/// The game has one bit per row for rows 0 through 4095 only.
 	/// Both seeds must be zero in Random mode. Deterministic mode checks that D2R kept both requested seeds.
 	/// Extra properties use numeric Properties.txt IDs and roll ranges, as in cube recipes.
 	/// @param context The plugin context.
@@ -1427,9 +1434,8 @@ struct ItemService {
 	/// @retval Unsupported The destination or its grid is unsupported, or D2R did not produce the requested item.
 	/// @retval PolicyRejected The custom page does not allow the item.
 	/// @retval InvalidArgument A required pointer is null, the player handle is invalid, or a size or spec value is invalid.
-	/// @retval Busy The call is outside a game callback, or the custom-page policy registration is not active. A
-	/// nested transaction on the same thread, for example from a callback that runs during another item
-	/// transaction, also returns Busy.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, the custom page is
+	/// inactive or changed, or a pending operation blocks creation, placement or growth of the destination grid.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns the player handle.
 	/// @retval StaleHandle The player handle no longer identifies a live player in this session.
@@ -1455,8 +1461,8 @@ struct ItemService {
 	/// @retval Unsupported The item is not stored or on the cursor, or it cannot take the requested stack, socket, or
 	/// ethereal change. If socket application fails, an earlier ethereal change can remain.
 	/// @retval InvalidArgument context or edit is null, a handle is invalid, or a size, flag, field, or value is invalid.
-	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
-	/// for example from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending change
+	/// blocks the edit.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1479,8 +1485,8 @@ struct ItemService {
 	/// @retval Conflict The item has socket contents and the policy is RejectIfNotEmpty.
 	/// @retval Unsupported The item is in another inventory, such as shared stash, or its location cannot be detached.
 	/// @retval InvalidArgument context is null, a handle is invalid, or socketedItemPolicy is not recognized.
-	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
-	/// for example from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending change
+	/// needs the item, its contents or its place.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1511,9 +1517,8 @@ struct ItemService {
 	/// @retval PolicyRejected A custom page does not allow an output item.
 	/// @retval InvalidArgument A pointer, size, handle, flag, quantity, or output spec is invalid. An input handle is
 	/// repeated, or the output buffer has too few slots.
-	/// @retval Busy The call is outside a game callback, or a custom-page policy registration is not active. A nested
-	/// transaction on the same thread, for example from a callback that runs during another item transaction, also
-	/// returns Busy.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, a custom page is
+	/// inactive or changed, or a pending operation blocks an input change, creation or placement.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or a custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns a handle, or an input belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1538,7 +1543,9 @@ struct ItemService {
 	/// @retval Success The callback returned.
 	/// @retval Unsupported The plugin did not declare Native Hooks, or D2RLoader could not find its plugin record.
 	/// @retval InvalidArgument context or callback is null, or item is InvalidItemHandle.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call is outside a game callback, or a pending operation protects the item or its inventory
+	/// links. D2RLoader did not call the edit callback.
+	/// @retval NotFound The item is hidden or the pile is not yet available for a native edit.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the handle.
 	/// @retval StaleHandle The handle no longer identifies the same live server item in this session.
@@ -1556,9 +1563,13 @@ struct ItemService {
 	/// Move accepts inventory, Cube, personal stash, active normal shared-stash tabs, and the current custom page.
 	/// Check SharedStashWrite for moves that use shared stash. Tab numbers start at zero.
 	///
-	/// A batch with Place or AdvancedStashChange checks each operation against the result of the earlier operations.
+	/// A batch with Place or AdvancedStashChange plans moves in request order. See Place for socket insert order.
 	/// A batch with only Debit, Edit, or Move still plans moves together, so items can swap cells.
-	/// If a move or edit fails after changes begin, D2RLoader tries to restore the original items and locations.
+	/// In a socket batch, callbacks can read the changes prepared so far. Decisions and stat rules run then.
+	/// If preparation fails, D2RLoader discards the batch. Otherwise it applies the changes and sends notices in
+	/// order. A notice can follow a later decision. D2RLoader does not repeat that decision or undo plugin actions.
+	/// For a batch without socket inserts, D2RLoader tries to restore the items if a move or edit fails.
+	/// A failure index refers to the original request, even for a socket retry.
 	/// @param context The plugin context.
 	/// @param transaction The batch. Pass 1 to 4,096 operations with the same structSize for every operation.
 	/// Set structSize to ExistingItemTransactionSize.
@@ -1566,21 +1577,25 @@ struct ItemService {
 	/// Set structSize to ExistingItemTransactionResultSize. On a reported failure, the committed count is zero and
 	/// failureIndex is NoFailedOperation if no operation could be identified.
 	/// @retval Success Every operation committed. failureIndex is NoFailedOperation.
-	/// @retval Conflict An item does not fit, or the operations use incompatible grids or custom pages.
-	/// @retval NoSpace The item does not fit at its place, or the material count would exceed capacity.
+	/// @retval Conflict A Move does not fit, grids or custom pages conflict, or another entry changes a socket parent.
+	/// @retval NoSpace A Place does not fit, the material count would exceed capacity, the socket index is wrong,
+	/// or the socket command needs the cursor and it holds a different item after the other moves.
 	/// @retval InsufficientQuantity The material count is smaller than the requested debit.
 	/// @retval Unsupported A debit would consume the whole item, or the batch uses an unsupported location or grid.
+	/// A second socket command, a command parent neither equipped nor on pages 0 to 4, or a disallowed filler also
+	/// gives this result. Do not mix a restricted filler on an equipped parent with an equipment move.
 	/// @retval NotFound A shared-stash tab or custom-page policy registration was not found.
 	/// @retval PolicyRejected The custom page does not allow the item.
 	/// @retval InvalidArgument A required pointer, size, handle, flag, operation, or value is invalid. This also covers
 	/// repeated handles.
-	/// @retval Busy The call is outside a game callback, or the custom-page registration is not active or current. A
-	/// nested transaction on the same thread, for example from a callback that runs during the batch, also returns Busy.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, a custom page is inactive
+	/// or changed, or a pending operation blocks a required change. This can happen after decisions have run.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns a handle, or an item belongs to a different player.
-	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval StaleHandle A unit no longer matches, or a required seed or creation ID changed during preparation.
 	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
-	/// @retval Unavailable D2RLoader could not prepare the batch, read required data, finish a change, or restore an item.
+	/// @retval Unavailable The batch could not be prepared, verified, applied or restored, or a socket command
+	/// reached a dead, dying or uninterruptable player.
 	/// @retval CallbackFault D2RLoader caught a fault or the page policy gave an invalid decision. The result write can
 	/// fail after the batch commits.
 	/// @side server
@@ -1601,8 +1616,8 @@ struct ItemService {
 	/// @retval Unsupported The item is not stored in the player's own inventory, is not a stack, is gold, or has contents
 	/// in its sockets.
 	/// @retval InvalidArgument A required pointer, size, handle, or flag is invalid, or the quantity is zero or too large.
-	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
-	/// for example from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending change
+	/// blocks the split or reserves the cursor.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the source belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1637,8 +1652,8 @@ struct ItemService {
 	/// socket contents.
 	/// @retval Unsupported The target cannot be augmented, or the target or payment is in an unsupported location.
 	/// @retval InvalidArgument A required pointer, size, flag, handle, affix selection, ID, limit, or payment is invalid.
-	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
-	/// for example from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending change
+	/// blocks the affix change or its payment.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the target or payment belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1666,6 +1681,7 @@ struct ItemService {
 	/// @retval Busy The call did not come from the UI thread or a game callback.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the handle.
+	/// @retval NotFound The item is hidden during preparation, or the tracked gold pile is absent from this copy.
 	/// @retval StaleHandle The handle no longer identifies the same live item in this session.
 	/// @retval Unavailable D2RLoader could not read the handle, item data, stat entries, or required game tables.
 	/// @retval CallbackFault D2RLoader caught a fault, for example while reading or writing details or writing stats.
@@ -1688,6 +1704,7 @@ struct ItemService {
 	/// @retval InvalidArgument item is InvalidItemHandle. The thread, plugin, and local player checks run first.
 	/// @retval Busy The call is not on the UI thread, or the caller is also in a game callback and has no local player.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval NotFound The item is hidden, or the tracked gold pile is not available in the current game copy.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
 	/// @retval Unavailable D2RLoader could not resolve the local player, read a handle, or build the tooltip, or the text
 	/// exceeds 16,382 bytes before the trailing null.
@@ -1730,9 +1747,12 @@ struct ItemService {
 	///
 	/// Get the item handle from InventoryService::forEachGroundItem. Automatic and Cursor require an empty cursor.
 	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
-	/// Cursor places the item on the cursor.
-	/// Place uses the specified container and allows an occupied cursor.
-	/// If D2R refuses pickup, the item stays on the ground. A fault after D2R accepts pickup does not undo it.
+	/// Cursor places the item on the cursor. Both modes collect gold and can leave excess gold in new piles.
+	/// Place uses the specified inventory, belt or Cube of the player. It allows an occupied cursor but not gold.
+	/// An automatic pickup can fill existing stacks before the rest fails to fit. Conflict with refusal NoSpace
+	/// leaves the remainder on the ground. Check both quantities before trying again.
+	/// A fault after pickup does not undo it. The result describes the original item, not a new pile.
+	/// Check the return value first. A refusal of None does not mean the pickup succeeded.
 	/// @param context The plugin context.
 	/// @param request The player, item, placement, and reach. Set structSize to GroundPickupRequestSize.
 	/// Reach is in subtiles. Zero uses 4, and the maximum is 50.
@@ -1745,13 +1765,15 @@ struct ItemService {
 	/// @retval NoSpace The item does not fit at the requested place.
 	/// @retval Unsupported Place does not support the requested container or item kind.
 	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid.
-	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
-	/// for example from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending operation
+	/// blocks the pickup, a stack change, placement or the creation of an excess gold pile.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the player or item handle.
-	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
+	/// @retval StaleHandle A handle no longer resolves, or a unit or creation ID changed during preparation.
 	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
-	/// @retval Unavailable D2RLoader could not prepare the player, read a handle, or find the player's room.
+	/// @retval Unavailable D2RLoader could not prepare or verify the pickup, read a handle, or find the player's room.
+	/// This includes an excess gold roll that needs to read or set the missing duplicate bit for Unique row 4096.
+	/// A larger table alone does not cause this failure.
 	/// @retval CallbackFault D2RLoader caught a fault during the call. The result write can fail after pickup.
 	/// @side server
 	/// @thread game
@@ -1930,8 +1952,8 @@ struct ItemService {
 	/// @retval LimitReached D2RLoader could not keep a handle for the withdrawn item.
 	/// @retval Unsupported The place or item cannot represent the requested withdrawal.
 	/// @retval NotFound The material class or destination could not be found.
-	/// @retval Busy The call is outside a game callback, or it is a nested transaction on the same thread, for example
-	/// from a callback that runs during another item transaction.
+	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending operation
+	/// blocks the material debit, the new item or its destination.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the player handle.
 	/// @retval StaleHandle A handle no longer identifies a unit in this session.
@@ -1949,7 +1971,9 @@ struct ItemService {
 	/// @param player The handle of the player who requests the stock.
 	/// @param vendor The unit handle of the vendor.
 	/// @retval Success The game built new stock.
-	/// @retval Busy The call did not come from a game callback, or another player is using the stock.
+	/// @retval Busy The call is outside a game callback, another player uses the stock, or a pending change blocks
+	/// the refresh. If it holds the game's random seed or next item ID, the refresh stops before changing stock
+	/// unless D2RLoader can rule out an attempt to create an item.
 	/// @retval InvalidArgument A required handle is invalid.
 	/// @retval NotFound The vendor is no longer in the game.
 	/// @retval Unsupported The unit is not a trade vendor.
