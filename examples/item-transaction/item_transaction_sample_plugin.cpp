@@ -17,6 +17,24 @@ static const D2RL::InventoryService* inventory;
 static const D2RL::ItemService*      items;
 static const D2RL::ThreadService*    threads;
 
+// Call on the host game thread after forEachGroundItem returns, outside a transaction.
+// The service checks the pile, the player's cursor and the current host reach again.
+[[maybe_unused]] static auto CollectGold(const D2RL::PluginContext* context, D2RL::PlayerHandle player, D2RL::ItemHandle pile, D2RL::Items::GroundPickupResult& result) noexcept
+	-> D2RL::Items::Result {
+	using namespace D2RL::Items;
+	if (!D2RL::HasItemServiceCapability(items, ItemServiceCapability::HostGoldPickup)) return Result::Unsupported;
+	if (!D2RL::HasItemServiceField(items, D2RL::ItemServiceGroundPickupFieldEnd) || items->pickUpGroundItem == nullptr) return Result::Unsupported;
+	const GroundPickupRequest request {
+		.structSize = GroundPickupRequestSize,
+		.flags      = GroundPickupHostGold,
+		.player     = player,
+		.item       = pile,
+		.placement  = GroundPickupPlacement::Automatic,
+	};
+	result = { .structSize = GroundPickupResultSize };
+	return items->pickUpGroundItem(context, &request, &result);
+}
+
 struct RuneSearch {
 	std::array<D2RL::ItemHandle, 3> handles {};
 	uint32_t                        count = 0;

@@ -85,6 +85,9 @@ enum class ItemServiceCapability : uint64_t {
 	SharedStashWrite = 1ULL << 0U,
 	/// The service supports adding an affix with augmentItemAffix.
 	AffixAugment     = 1ULL << 1U,
+	/// pickUpGroundItem accepts GroundPickupHostGold to collect only gold within the host's current reach.
+	/// @since 0.6.0
+	HostGoldPickup   = 1ULL << 2U,
 };
 
 constexpr auto ItemServiceCapabilityBit(ItemServiceCapability capability) noexcept -> uint64_t {
@@ -836,13 +839,13 @@ struct ExistingItemOperation {
 
 	union {
 		/// The amount to subtract when kind is Debit.
-		ExistingItemDebit       debit;
+		ExistingItemDebit debit;
 		/// The reversible field changes to apply when kind is Edit.
-		ExistingItemEdit        edit;
+		ExistingItemEdit  edit;
 		/// The destination to use when kind is Move.
-		ExistingItemMove        move;
+		ExistingItemMove  move;
 		/// Reserved storage for the union. No value of kind selects this field.
-		uint8_t                 reservedData[32];
+		uint8_t           reservedData[32];
 	};
 
 	// Place reads place. AdvancedStashChange reads stashChange. Other kinds ignore this union.
@@ -956,13 +959,19 @@ enum class GroundPickupRefusal : uint32_t {
 	ItemGone       = 6,
 };
 
+inline constexpr uint32_t GroundPickupHostGold = 1U << 0U;
+
 /// Describes a ground item that the plugin wants the player to pick up as with a click. The line to the item must be clear.
+///
+/// With the HostGoldPickup capability, set GroundPickupHostGold to collect a gold pile at the host's gold reach,
+/// including during Whirlwind. Use Automatic, an empty cursor and maxDistance zero. The host uses 4 subtiles when
+/// its gold setting is off. When it is on, the host uses the same range as for a gold pickup command.
 /// @origin d2rloader
 /// @since 0.5.0
 struct GroundPickupRequest {
 	/// The size of this structure in bytes. Set it to GroundPickupRequestSize.
 	uint32_t              structSize;
-	/// Pickup flags. Set this field to zero.
+	/// Zero for normal pickup, or GroundPickupHostGold for gold only.
 	uint32_t              flags;
 	/// The handle of the player who picks up the item.
 	PlayerHandle          player;
@@ -970,7 +979,7 @@ struct GroundPickupRequest {
 	ItemHandle            item;
 	/// Selects normal click placement, the cursor, or a specific container.
 	GroundPickupPlacement placement;
-	/// The reach in subtiles. Zero uses the game's normal reach of 4. The maximum is 50.
+	/// For normal pickup, the reach in subtiles. Zero uses 4. The maximum is 50. For GroundPickupHostGold, use zero.
 	uint32_t              maxDistance;
 	/// The destination for Place: an automatic or exact place in the player's inventory, belt, or Cube.
 	/// @since 0.6.0
@@ -1350,6 +1359,9 @@ static_assert(offsetof(SplitStackResult, cursorItem) == 8);
 static_assert(SplitStackResultRequiredSize == 24);
 static_assert(sizeof(SplitStackResult) == 24);
 static_assert(sizeof(GroundPickupPlacement) == sizeof(uint32_t));
+static_assert(GroundPickupHostGold == 1U);
+static_assert(ItemServiceCapabilityBit(ItemServiceCapability::HostGoldPickup) == 4U);
+static_assert(offsetof(GroundPickupRequest, flags) == 4);
 static_assert(std::is_standard_layout_v<GroundPickupRequest> && std::is_trivially_copyable_v<GroundPickupRequest>);
 static_assert(std::is_standard_layout_v<GroundPickupResult> && std::is_trivially_copyable_v<GroundPickupResult>);
 static_assert(offsetof(GroundPickupRequest, item) == 16);
@@ -1748,6 +1760,8 @@ struct ItemService {
 	/// Get the item handle from InventoryService::forEachGroundItem. Automatic and Cursor require an empty cursor.
 	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
 	/// Cursor places the item on the cursor. Both modes collect gold and can leave excess gold in new piles.
+	/// For gold only, check HasItemServiceCapability for HostGoldPickup and use the GroundPickupHostGold flag.
+	/// This picks up gold directly on the host, without a client command. See GroundPickupRequest for the rules.
 	/// Place uses the specified inventory, belt or Cube of the player. It allows an occupied cursor but not gold.
 	/// An automatic pickup can fill existing stacks before the rest fails to fit. Conflict with refusal NoSpace
 	/// leaves the remainder on the ground. Check both quantities before trying again.
@@ -1755,7 +1769,7 @@ struct ItemService {
 	/// Check the return value first. A refusal of None does not mean the pickup succeeded.
 	/// @param context The plugin context.
 	/// @param request The player, item, placement, and reach. Set structSize to GroundPickupRequestSize.
-	/// Reach is in subtiles. Zero uses 4, and the maximum is 50.
+	/// Normal reach is in subtiles. Zero uses 4, and the maximum is 50. GroundPickupHostGold uses the host's reach.
 	/// @param result Receives the handle, new container, and reason for refusal. Set structSize to GroundPickupResultSize.
 	/// @retval Success D2R picked up the item. If it was absorbed, for example gold or a scroll added to a tome, the
 	/// handle is invalid and the container is Unknown. A surviving item usually keeps its handle. The handle can also
@@ -1763,8 +1777,10 @@ struct ItemService {
 	/// @retval NotFound The resolved item is not on the ground nearby, is not selectable, is out of reach, or is blocked.
 	/// @retval Conflict The cursor is occupied, or D2R refused pickup, for example because the item does not fit.
 	/// @retval NoSpace The item does not fit at the requested place.
-	/// @retval Unsupported Place does not support the requested container or item kind.
-	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid.
+	/// @retval Unsupported Place does not support the requested container or item kind, or GroundPickupHostGold
+	/// selected an item other than gold. The latter sets refusal to NotAllowed.
+	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid. This includes
+	/// GroundPickupHostGold with a placement other than Automatic or a nonzero maxDistance.
 	/// @retval Busy The call is outside a game callback or inside another item transaction, or a pending operation
 	/// blocks the pickup, a stack change, placement or the creation of an excess gold pile.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
