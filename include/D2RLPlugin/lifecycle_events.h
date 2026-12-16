@@ -318,6 +318,212 @@ struct CharacterCreatedListener {
 	void*                    userData;
 };
 
+/// Names a notice of the host game, of a player in the host game, or of the start-up.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class HostEventKind : uint32_t {
+	/// A new host game is ready, and no player is in it yet.
+	HostGameStarted = 1,
+	/// The host game ends. Its units are still valid.
+	HostGameEnding  = 2,
+	/// The game applied the stats, the skills, and the items of the character to the player unit. The saved pets are not
+	/// made yet, and the player is not in the world. A character with a save from before version 1.09 of the original
+	/// game (save version 0x5B or lower) gets no PlayerLoaded notice. Its PlayerJoined and PlayerLeaving notices come.
+	PlayerLoaded    = 3,
+	/// The player is in the world, with the equipment bonuses and the saved pets. This notice runs one time for each
+	/// player in a game, at the first spawn. It does not run again when the player changes act.
+	PlayerJoined    = 4,
+	/// A player leaves the game. The game did not remove the player unit yet. When the game saves the player (a normal
+	/// exit or the end of the host), the notice runs before the save. A lost connection does not save the player.
+	PlayerLeaving   = 5,
+	/// The start-up of the game is complete.
+	StartupComplete = 6,
+};
+
+/// Gives the bit of kind in the events field of a host game or host player listener.
+/// @param kind The notice.
+/// @return The bit of the notice.
+/// @origin d2rloader
+/// @since 0.6.0
+constexpr auto HostEventBit(HostEventKind kind) noexcept -> uint32_t {
+	return 1U << static_cast<uint32_t>(kind);
+}
+
+/// Reports the start or the end of a host game. D2RLoader fills it for the listener.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HostGameEvent {
+	/// The size in bytes. D2RLoader sets it to HostGameEventSize.
+	uint32_t      structSize;
+	/// Host game event flags. D2RLoader sets this field to zero.
+	uint32_t      flags;
+	/// HostGameStarted or HostGameEnding.
+	HostEventKind kind;
+	/// Reserved. D2RLoader sets this field to zero.
+	uint32_t      reserved;
+	/// The identity of the game. It is the generation of SessionInfo. Two games have different values.
+	uint64_t      generation;
+	/// The difficulty of the game: 0 Normal, 1 Nightmare, 2 Hell.
+	uint32_t      difficulty;
+	/// The flags of the game, as the flags of SessionInfo.
+	uint32_t      sessionFlags;
+};
+
+/// Receives the start or the end of a host game.
+///
+/// D2RLoader calls the listener on the host game thread. HostGameStarted runs after the game is ready and before the
+/// first player enters. HostGameEnding runs before the game is destroyed, while its units are valid.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The event pointer is valid only during the call.
+/// @param userData The pointer supplied in HostGameListener. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using HostGameCallback = void(__cdecl*)(const PluginContext* context, const HostGameEvent* event, void* userData) noexcept;
+
+/// Describes a listener for the start and the end of a host game. The plugin fills it and gives it to
+/// registerHostGameListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HostGameListener {
+	/// The size in bytes. Set it to HostGameListenerSize.
+	uint32_t         structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t         flags;
+	/// The callback order. Higher values run first. Equal values run in plugin load order, then in registration order.
+	int32_t          priority;
+	/// Reserved. Set this field to zero.
+	uint32_t         reserved;
+	/// The notices to receive: HostEventBit(HostEventKind::HostGameStarted) and HostEventBit(HostEventKind::HostGameEnding).
+	uint32_t         events;
+	/// Reserved. Set this field to zero.
+	uint32_t         reserved2;
+	/// The function to call. It cannot be null.
+	HostGameCallback callback;
+	/// The pointer that D2RLoader gives to callback unchanged. It may be null.
+	void*            userData;
+};
+
+// HostPlayerEvent::flags
+/// The character is new and has no save yet.
+/// @since 0.6.0
+inline constexpr uint32_t HostPlayerNewCharacter = 1U << 0;
+/// The player is the local player of the host.
+/// @since 0.6.0
+inline constexpr uint32_t HostPlayerLocal        = 1U << 1;
+
+/// Reports a stage of a player in the host game. D2RLoader fills it for the listener.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HostPlayerEvent {
+	/// The size in bytes. D2RLoader sets it to HostPlayerEventSize.
+	uint32_t      structSize;
+	/// HostPlayerNewCharacter and HostPlayerLocal.
+	uint32_t      flags;
+	/// PlayerLoaded, PlayerJoined, or PlayerLeaving.
+	HostEventKind kind;
+	/// The ID of the client of the player in the host game.
+	uint32_t      clientId;
+	/// The identity of the game, as the generation of SessionInfo.
+	uint64_t      generation;
+	/// The player handle of the receiving plugin. Use it with the host functions of the SDK during the callback.
+	PlayerHandle  player;
+	/// The UnitHandle of the player unit, for UnitService. Zero when D2RLoader could not make it.
+	uint64_t      unit;
+};
+
+/// Receives a stage of a player in the host game. These are notices: a listener cannot stop the join.
+///
+/// D2RLoader calls the listener on the host game thread in host scope. For one player the order is PlayerLoaded,
+/// PlayerJoined, and PlayerLeaving. HostEventKind describes the state of the player at each notice.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The event pointer is valid only during the call.
+/// @param userData The pointer supplied in HostPlayerListener. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using HostPlayerCallback = void(__cdecl*)(const PluginContext* context, const HostPlayerEvent* event, void* userData) noexcept;
+
+/// Describes a listener for the players of the host game. The plugin fills it and gives it to registerHostPlayerListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HostPlayerListener {
+	/// The size in bytes. Set it to HostPlayerListenerSize.
+	uint32_t           structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t           flags;
+	/// The callback order. Higher values run first. Equal values run in plugin load order, then in registration order.
+	int32_t            priority;
+	/// Reserved. Set this field to zero.
+	uint32_t           reserved;
+	/// The notices to receive, a combination of HostEventBit of PlayerLoaded, PlayerJoined, and PlayerLeaving.
+	uint32_t           events;
+	/// Reserved. Set this field to zero.
+	uint32_t           reserved2;
+	/// The function to call. It cannot be null.
+	HostPlayerCallback callback;
+	/// The pointer that D2RLoader gives to callback unchanged. It may be null.
+	void*              userData;
+};
+
+/// Reports the end of the start-up. D2RLoader fills it for the listener.
+/// The event pointer is valid only until the listener returns.
+/// @origin d2rloader
+/// @since 0.6.0
+struct StartupEvent {
+	/// The size in bytes. D2RLoader sets it to StartupEventSize.
+	uint32_t      structSize;
+	/// Start-up event flags. D2RLoader sets this field to zero.
+	uint32_t      flags;
+	/// StartupComplete.
+	HostEventKind kind;
+	/// Reserved. D2RLoader sets this field to zero.
+	uint32_t      reserved;
+};
+
+/// Receives the end of the start-up, one time for each listener.
+///
+/// D2RLoader calls the listener on the client thread when the title screen opens the first time, or at the same point
+/// of a direct launch into a game. A listener that registers after that point gets the notice one time at the next
+/// client update.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The event pointer is valid only during the call.
+/// @param userData The pointer supplied in StartupListener. It may be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using StartupCallback = void(__cdecl*)(const PluginContext* context, const StartupEvent* event, void* userData) noexcept;
+
+/// Describes a listener for the end of the start-up. The plugin fills it and gives it to registerStartupListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct StartupListener {
+	/// The size in bytes. Set it to StartupListenerSize.
+	uint32_t        structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t        flags;
+	/// The callback order. Higher values run first. Equal values run in plugin load order, then in registration order.
+	int32_t         priority;
+	/// Reserved. Set this field to zero.
+	uint32_t        reserved;
+	/// The function to call. It cannot be null.
+	StartupCallback callback;
+	/// The pointer that D2RLoader gives to callback unchanged. It may be null.
+	void*           userData;
+};
+
+inline constexpr uint32_t HostGameEventSize      = static_cast<uint32_t>(sizeof(HostGameEvent));
+inline constexpr uint32_t HostGameListenerSize   = static_cast<uint32_t>(sizeof(HostGameListener));
+inline constexpr uint32_t HostPlayerEventSize    = static_cast<uint32_t>(sizeof(HostPlayerEvent));
+inline constexpr uint32_t HostPlayerListenerSize = static_cast<uint32_t>(sizeof(HostPlayerListener));
+inline constexpr uint32_t StartupEventSize       = static_cast<uint32_t>(sizeof(StartupEvent));
+inline constexpr uint32_t StartupListenerSize    = static_cast<uint32_t>(sizeof(StartupListener));
+
 inline constexpr uint32_t DataTablesLoadedEventSize            = static_cast<uint32_t>(sizeof(DataTablesLoadedEvent));
 inline constexpr uint32_t DataTablesLoadedEventRequiredSize    = static_cast<uint32_t>(offsetof(DataTablesLoadedEvent, revision) + sizeof(uint64_t));
 inline constexpr uint32_t DataTablesLoadedListenerSize         = static_cast<uint32_t>(sizeof(DataTablesLoadedListener));
@@ -375,6 +581,43 @@ using RegisterMonsterDeathListenerFn       = Result(__cdecl*)(const PluginContex
 using UnregisterMonsterDeathListenerFn     = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterCharacterCreatedListenerFn   = Result(__cdecl*)(const PluginContext* context, const CharacterCreatedListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterCharacterCreatedListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterHostGameListenerFn           = Result(__cdecl*)(const PluginContext* context, const HostGameListener* listener, ListenerHandle* handle) noexcept;
+using RegisterHostPlayerListenerFn         = Result(__cdecl*)(const PluginContext* context, const HostPlayerListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterListenerFn                 = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterStartupListenerFn            = Result(__cdecl*)(const PluginContext* context, const StartupListener* listener, ListenerHandle* handle) noexcept;
+
+static_assert(sizeof(HostEventKind) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<HostGameEvent> && std::is_trivially_copyable_v<HostGameEvent>);
+static_assert(std::is_standard_layout_v<HostGameListener> && std::is_trivially_copyable_v<HostGameListener>);
+static_assert(std::is_standard_layout_v<HostPlayerEvent> && std::is_trivially_copyable_v<HostPlayerEvent>);
+static_assert(std::is_standard_layout_v<HostPlayerListener> && std::is_trivially_copyable_v<HostPlayerListener>);
+static_assert(std::is_standard_layout_v<StartupEvent> && std::is_trivially_copyable_v<StartupEvent>);
+static_assert(std::is_standard_layout_v<StartupListener> && std::is_trivially_copyable_v<StartupListener>);
+static_assert(offsetof(HostGameEvent, kind) == 8);
+static_assert(offsetof(HostGameEvent, generation) == 16);
+static_assert(offsetof(HostGameEvent, difficulty) == 24);
+static_assert(offsetof(HostGameEvent, sessionFlags) == 28);
+static_assert(sizeof(HostGameEvent) == 32);
+static_assert(offsetof(HostGameListener, priority) == 8);
+static_assert(offsetof(HostGameListener, events) == 16);
+static_assert(offsetof(HostGameListener, callback) == 24);
+static_assert(offsetof(HostGameListener, userData) == 32);
+static_assert(sizeof(HostGameListener) == 40);
+static_assert(offsetof(HostPlayerEvent, kind) == 8);
+static_assert(offsetof(HostPlayerEvent, clientId) == 12);
+static_assert(offsetof(HostPlayerEvent, generation) == 16);
+static_assert(offsetof(HostPlayerEvent, player) == 24);
+static_assert(offsetof(HostPlayerEvent, unit) == 32);
+static_assert(sizeof(HostPlayerEvent) == 40);
+static_assert(offsetof(HostPlayerListener, events) == 16);
+static_assert(offsetof(HostPlayerListener, callback) == 24);
+static_assert(sizeof(HostPlayerListener) == 40);
+static_assert(offsetof(StartupEvent, kind) == 8);
+static_assert(sizeof(StartupEvent) == 16);
+static_assert(offsetof(StartupListener, priority) == 8);
+static_assert(offsetof(StartupListener, callback) == 16);
+static_assert(offsetof(StartupListener, userData) == 24);
+static_assert(sizeof(StartupListener) == 32);
 
 static_assert(sizeof(ListenerHandle) == sizeof(uint64_t));
 static_assert(sizeof(Result) == sizeof(uint32_t));
@@ -581,12 +824,103 @@ struct LifecycleService {
 	/// @when any
 	/// @since 0.4.0
 	Lifecycle::UnregisterCharacterCreatedListenerFn unregisterCharacterCreatedListener;
+	/// Registers a listener for the start and the end of a host game.
+	///
+	/// HostGameStarted runs on the host game thread after the game is ready and before the first player enters.
+	/// HostGameEnding runs before the game is destroyed, while its units are valid. Make the state of a game in the first
+	/// notice and remove it in the second. HostGameEvent::generation identifies the game.
+	///
+	/// The registration succeeds on each side. On a joined TCP/IP client the listener never runs. A registration at load
+	/// starts when the plugin becomes active. D2RLoader removes the listener when the plugin unloads. A fault in the
+	/// listener writes a log line, and D2RLoader removes the listener after its third fault.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, or events is zero or has a bit of another notice.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below HostGameListenerSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, for example when D2RLoader read listener or wrote handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterHostGameListenerFn           registerHostGameListener;
+	/// Registers a listener for the players of the host game.
+	///
+	/// The notices are PlayerLoaded, PlayerJoined, and PlayerLeaving. HostEventKind describes the state of the player at
+	/// each notice. D2RLoader calls the listener on the host game thread in host scope, for the local player and for each
+	/// TCP/IP player. The player handle and the unit handle of the event work during the callback. The notices cannot
+	/// stop the join. The CharacterCreated notice of registerCharacterCreatedListener does not change.
+	///
+	/// The registration succeeds on each side. On a joined TCP/IP client the listener never runs. A registration at load
+	/// starts when the plugin becomes active. D2RLoader removes the listener when the plugin unloads. A fault in the
+	/// listener writes a log line, and D2RLoader removes the listener after its third fault.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, or events is zero or has a bit of another notice.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below HostPlayerListenerSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, for example when D2RLoader read listener or wrote handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterHostPlayerListenerFn         registerHostPlayerListener;
+	/// Removes a host game, host player, or start-up listener owned by the calling plugin.
+	///
+	/// The call waits for a running call of the listener on another thread. A listener can remove itself without waiting.
+	/// A plugin can also remove a listener when its phase is Faulted or Closing.
+	/// @param context The non-null plugin context.
+	/// @param handle The handle from registerHostGameListener, registerHostPlayerListener, or registerStartupListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound The handle does not name a listener of these three kinds.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
+	/// @retval Unavailable D2RLoader caught an internal exception during removal.
+	/// @retval CallbackFault A structured exception occurred during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::UnregisterListenerFn                 unregisterListener;
+	/// Registers a listener for the end of the start-up.
+	///
+	/// The listener runs one time, on the client thread, when the title screen opens the first time, or at the same point
+	/// of a direct launch into a game. A listener that registers after that point gets the notice one time at the next
+	/// client update. D2RLoader removes the listener after the notice, and when the plugin unloads. A fault in the
+	/// listener writes a log line.
+	/// @param context The non-null plugin context.
+	/// @param listener A non-null pointer to the listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below StartupListenerSize.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, for example when D2RLoader read listener or wrote handle.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterStartupListenerFn            registerStartupListener;
 };
 
 inline constexpr uint32_t LifecycleServiceSize         = static_cast<uint32_t>(sizeof(LifecycleService));
 inline constexpr uint32_t LifecycleServiceRequiredSize = static_cast<uint32_t>(offsetof(LifecycleService, unregisterMonsterDeathListener) + sizeof(Lifecycle::UnregisterMonsterDeathListenerFn));
 inline constexpr uint32_t LifecycleServiceCharacterCreatedFieldEnd
     = static_cast<uint32_t>(offsetof(LifecycleService, unregisterCharacterCreatedListener) + sizeof(Lifecycle::UnregisterCharacterCreatedListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterHostGameListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(LifecycleService, registerHostGameListener) + sizeof(Lifecycle::RegisterHostGameListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterHostPlayerListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(LifecycleService, registerHostPlayerListener) + sizeof(Lifecycle::RegisterHostPlayerListenerFn));
+inline constexpr uint32_t LifecycleServiceUnregisterListenerFieldEnd      = static_cast<uint32_t>(offsetof(LifecycleService, unregisterListener) + sizeof(Lifecycle::UnregisterListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterStartupListenerFieldEnd = static_cast<uint32_t>(offsetof(LifecycleService, registerStartupListener) + sizeof(Lifecycle::RegisterStartupListenerFn));
 
 inline auto HasLifecycleServiceField(const LifecycleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == LifecycleService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -606,6 +940,14 @@ static_assert(offsetof(LifecycleService, registerCharacterCreatedListener) == 56
 static_assert(offsetof(LifecycleService, unregisterCharacterCreatedListener) == 64);
 static_assert(LifecycleServiceRequiredSize == 56);
 static_assert(LifecycleServiceCharacterCreatedFieldEnd == 72);
-static_assert(sizeof(LifecycleService) == 72);
+static_assert(offsetof(LifecycleService, registerHostGameListener) == 72);
+static_assert(offsetof(LifecycleService, registerHostPlayerListener) == 80);
+static_assert(offsetof(LifecycleService, unregisterListener) == 88);
+static_assert(offsetof(LifecycleService, registerStartupListener) == 96);
+static_assert(LifecycleServiceRegisterHostGameListenerFieldEnd == 80);
+static_assert(LifecycleServiceRegisterHostPlayerListenerFieldEnd == 88);
+static_assert(LifecycleServiceUnregisterListenerFieldEnd == 96);
+static_assert(LifecycleServiceRegisterStartupListenerFieldEnd == 104);
+static_assert(sizeof(LifecycleService) == 104);
 
 }

@@ -425,7 +425,7 @@ static_assert(sizeof(D2RL::Overlay::MeasureTextRequest) == 40);
 static_assert(sizeof(D2RL::Overlay::TextMetrics) == 16);
 static_assert(sizeof(D2RL::Overlay::ClipRequest) == 32);
 
-static_assert(sizeof(D2RL::LifecycleService) == 72);
+static_assert(sizeof(D2RL::LifecycleService) == 104);
 static_assert(alignof(D2RL::LifecycleService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::LifecycleService::Id) == 1);
 static_assert(D2RL::LifecycleService::AbiVersion == 1);
