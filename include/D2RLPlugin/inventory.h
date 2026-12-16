@@ -1422,7 +1422,8 @@ struct InventoryService {
 
 	/// Queues an item move for the local player. The return value tells you whether D2RLoader accepted the request.
 	///
-	/// Only an accepted request gets a later ItemMoveResult. All plugins share one queue in arrival order.
+	/// Only an accepted request gets a later ItemMoveResult. All plugins share one queue in arrival order and
+	/// one dispatch slot. D2RLoader releases the item ID when it removes the request, before the callback.
 	/// Before sending, D2RLoader checks the item handle and seed, source place, stack count, route, destination,
 	/// cursor and vendor again. It can select a new automatic cell. A failed check gives Refused without sending.
 	///
@@ -1430,60 +1431,76 @@ struct InventoryService {
 	/// stash and shared stash tabs. The cursor can put an item in those places, in the Advanced Stash, on the
 	/// ground or in a socket. From a grid or player equipment, a move to another grid, equipment, the belt or
 	/// the Advanced Stash uses two commands through an empty cursor. A belt item can also go to equipment this way.
-	/// Command wrappers see each command as a plugin command. Stopping one gives Refused and does not undo the first.
+	/// Outgoing command wrappers can stop each command separately. Stopping the second before the send gives
+	/// Refused and does not undo the first.
 	///
 	/// A mercenary can exchange equipment with the cursor or send an item to the first free inventory cell.
 	/// A belt potion can go to the ground or the first free cell of a grid. A ground pickup puts the item on
 	/// the cursor or lets the host choose the inventory or belt. Drops use Automatic. A socket insert needs an
 	/// equipped parent or one in the inventory, Cube or personal stash. Exact can name only the next empty socket.
 	///
-	/// After the host answers, Applied normally requires the same item at the target on the client. D2RLoader
-	/// checks the holder, shared tab and exact position, including the parent and index for an exact socket.
-	/// A deposit must increase the Materials count and consume the item or move it to that tab. A withdrawal to
-	/// the first free inventory or Cube cell must lower the count on the original tab by at most the requested
-	/// amount. Check the count for the actual amount. The reply cannot distinguish another identical counter change.
+	/// Only purchases, sales and Materials withdrawals use a host receipt that identifies the request. Local
+	/// games support receipts. In TCP/IP games both peers must support full Character data transfer to join.
+	/// An older host can meet that requirement without supporting receipts.
 	///
-	/// Buy from the open vendor to the cursor, inventory, player equipment or belt. Sell from the cursor or inventory
-	/// to the vendor named by target.owner. Keep the same vendor and trade mode open until the result arrives.
-	/// A sale can remove the item or put it in that vendor's stock. D2RLoader checks the original item on the first
-	/// UI update after a matching reply. A delayed sale update, a new purchase copy or a changed item seed can give
-	/// Refused even if the trade succeeded. A scroll added to a tome can give TimedOut because the reply names the
-	/// tome. Check the player's items and gold before repeating a trade.
+	/// For these requests, Applied requires both a positive receipt and the matching change on the client, in
+	/// either order. A receipt that confirms refusal gives Refused. A stock vendor reply alone decides neither.
+	/// Without a receipt or with only part of the required confirmation, the result is TimedOut at the deadline.
+	/// D2RLoader rejects changes to the transaction by a command wrapper, including a different item, vendor,
+	/// price, quantity or destination.
 	///
-	/// The vendor reply has no request or vendor ID. D2RLoader ignores replies that do not identify the requested
-	/// item, including refusals without an item ID. They do not release a reserved ID or restart the timer.
-	/// Only purchase refusal 7 names the stock item. A success must match the operation, vendor, mode and item state.
-	/// An identical trade outside this queue can be indistinguishable. Avoid other trades while a request is open.
+	/// Keep the same vendor and trade mode open until the result. D2RLoader calculates the price at dispatch,
+	/// not when it accepts the request. The host checks the price.
 	///
-	/// One request is in flight at a time. Waiting in the queue has no time limit. The first matching reply must
-	/// arrive before ItemMoveTimeoutMilliseconds (5 seconds) elapse from dispatch. For a walk to a ground item or
-	/// a socket retry, the first Pending reply frees the slot for the next request. The final reply must arrive
-	/// before 30 seconds elapse from that first Pending reply. Further Pending replies do not extend the deadline.
+	/// For a purchase, the client must see the delivered item at the exact destination selected for dispatch.
+	/// The item can be a new copy. Use the inventory, player equipment or belt for a confirmed purchase. You can
+	/// request the cursor, but the client cannot confirm a purchase there. Outside gambling, the host refuses a
+	/// scroll purchase to the cursor instead of adding the scroll to a tome.
 	///
-	/// TimedOut does not cancel the command or prove it failed. A late reply gives no second callback. Read the
-	/// item, stock or counter again before another move. After a purchase, sale or withdrawal times out without
-	/// a reply, the item ID stays reserved across plugins until a matching late reply identifies it or the game
-	/// changes. A lost reply can leave the ID reserved for the rest of the game, even after the plugin unloads.
+	/// For a sale, the client must see the original item leave the player's cursor or inventory. The vendor can
+	/// keep the item in stock or the game can destroy it.
+	///
+	/// A Materials withdrawal uses the first free inventory or Cube cell. The client must confirm each decrease
+	/// by one on the original stack and tab, in order, starting with the first. Applied can mean a partial
+	/// withdrawal if the host confirms exactly that amount. Seeing only part of a larger withdrawal is not enough.
+	///
+	/// For other moves, D2RLoader checks the client state after the host replies. It checks the same item, holder,
+	/// shared tab and requested position, including the parent and index for an exact socket. A deposit must
+	/// increase the Materials count and consume the item or move it to that tab.
+	///
+	/// Waiting in the queue has no time limit. Dispatch starts when D2RLoader selects the request for its final
+	/// checks. The client must receive the first matching reply before ItemMoveTimeoutMilliseconds (5 seconds)
+	/// elapse from that point. For a positive receipt, it must also confirm the matching change before that same
+	/// deadline. The callback can arrive later.
+	/// Only a walk to a ground item or a socket retry can give Pending. The first timely Pending reply frees the
+	/// slot for the next request. The final reply must arrive before 30 seconds elapse from that first Pending
+	/// reply. Further Pending replies do not extend the deadline.
+	///
+	/// TimedOut does not cancel a command or prove that the item, gold or Materials count stayed the same.
+	/// D2RLoader does not resubmit the request. A late update can still change the game without a second callback.
+	/// Do not repeat a trade or withdrawal on the assumption that it failed.
 	///
 	/// When D2RLoader detects a game change, it marks all open requests Cancelled, even if a reply arrived.
 	/// It delivers these results during the UI update. It skips unsent work and callbacks for a plugin that is
-	/// no longer active. Unloading does not undo commands already sent or immediately free their item IDs.
-	/// See ItemMoveResult.item if the original item is no longer readable.
+	/// no longer active. Unloading removes that plugin's requests but does not undo commands already sent.
+	/// See ItemMoveResult.item for the handle available when D2RLoader delivers the result.
 	/// @param context The plugin context. It cannot be null.
 	/// @param request The move to copy. It cannot be null. Set structSize to ItemMoveRequestSize.
 	/// @param requestId Receives the request ID on Success. It cannot be null.
 	/// @retval Success D2RLoader copied the request into the queue and wrote its ID. The move has not run yet.
 	/// @retval Unsupported The route, owner, position, quantity or item is not supported. This includes an exact
 	/// drop, an exact cell or slot for a pickup or first-free route, and a trade without the requested vendor open.
+	/// A purchase, sale or Materials withdrawal also gives Unsupported before sending if either peer lacks receipts.
 	/// @retval Conflict The cursor does not match the move, the game UI awaits a vendor reply for a trade, or an
-	/// open request or a timed-out trade or withdrawal still reserves the item ID.
+	/// open request from any plugin already reserves the item ID.
 	/// @retval LimitReached This plugin has MaxPendingItemMovesPerPlugin open requests.
 	/// @retval NoSpace The item does not fit in the grid or belt position that D2RLoader checked.
 	/// @retval StaleHandle The item handle no longer resolves or a unit handle belongs to another game.
 	/// @retval OwnerMismatch The item handle belongs to another plugin or a previous load of this plugin.
-	/// @retval NotFound D2RLoader could not find a unit needed to resolve the destination or check placement.
+	/// @retval NotFound The source item is hidden, or D2RLoader could not find a unit needed to resolve the
+	/// destination or check placement.
 	/// @retval Unavailable Required player, inventory, stash or item data is unavailable, or D2RLoader could not
-	/// prepare or store the request.
+	/// prepare or store the request, verify the plugin again or allocate another request ID.
 	/// @retval InvalidArgument A required pointer or the callback is null, a size is too small, a flag or reserved
 	/// field is not zero, or a handle or destination field is invalid.
 	/// @retval WrongThread The caller is not on the UI thread.
