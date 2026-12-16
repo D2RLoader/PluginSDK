@@ -433,7 +433,7 @@ struct HostPlayerEvent {
 	uint32_t      structSize;
 	/// HostPlayerNewCharacter and HostPlayerLocal.
 	uint32_t      flags;
-	/// PlayerLoaded, PlayerJoined, or PlayerLeaving.
+	/// PlayerLoaded, PlayerJoined, PlayerResurrected, or PlayerLeaving.
 	HostEventKind kind;
 	/// The ID of the client of the player in the host game.
 	uint32_t      clientId;
@@ -447,8 +447,9 @@ struct HostPlayerEvent {
 
 /// Receives a stage of a player in the host game. These are notices: a listener cannot stop the join.
 ///
-/// D2RLoader calls the listener on the host game thread in host scope. For one player the order is PlayerLoaded,
-/// PlayerJoined, and PlayerLeaving. HostEventKind describes the state of the player at each notice.
+/// D2RLoader calls the listener on the host game thread in host scope. When sent, PlayerLoaded comes before PlayerJoined.
+/// Between PlayerJoined and PlayerLeaving, the host can send PlayerResurrected each time the player restarts in town.
+/// HostEventKind describes the state of the player at each notice.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The notice. The event pointer is valid only during the call.
 /// @param userData The pointer supplied in HostPlayerListener. It may be null.
@@ -458,7 +459,8 @@ struct HostPlayerEvent {
 /// @since 0.6.0
 using HostPlayerCallback = void(__cdecl*)(const PluginContext* context, const HostPlayerEvent* event, void* userData) noexcept;
 
-/// Describes a listener for the players of the host game. The plugin fills it and gives it to registerHostPlayerListener.
+/// Describes a listener for the players of the host game. The plugin fills it for registerHostPlayerListener or
+/// registerPlayerResurrectedListener.
 /// @origin d2rloader
 /// @since 0.6.0
 struct HostPlayerListener {
@@ -470,7 +472,8 @@ struct HostPlayerListener {
 	int32_t            priority;
 	/// Reserved. Set this field to zero.
 	uint32_t           reserved;
-	/// The notices to receive, a combination of HostEventBit of PlayerLoaded, PlayerJoined, and PlayerLeaving.
+	/// Combine the HostEventBit values of PlayerLoaded, PlayerJoined, PlayerResurrected, and PlayerLeaving.
+	/// For registerPlayerResurrectedListener, use only HostEventBit(HostEventKind::PlayerResurrected).
 	uint32_t           events;
 	/// Reserved. Set this field to zero.
 	uint32_t           reserved2;
@@ -1091,7 +1094,7 @@ struct LifecycleService {
 	Lifecycle::RegisterHostGameListenerFn           registerHostGameListener;
 	/// Registers a listener for the players of the host game.
 	///
-	/// The notices are PlayerLoaded, PlayerJoined, and PlayerLeaving. HostEventKind describes the state of the player at
+	/// Select one or more notices: PlayerLoaded, PlayerJoined, PlayerResurrected, and PlayerLeaving. HostEventKind describes
 	/// each notice. D2RLoader calls the listener on the host game thread in host scope, for the local player and for each
 	/// TCP/IP player. The player handle and the unit handle of the event work during the callback. The notices cannot
 	/// stop the join. The CharacterCreated notice of registerCharacterCreatedListener does not change.
@@ -1103,7 +1106,8 @@ struct LifecycleService {
 	/// @param listener A non-null pointer to the listener description. userData may be null.
 	/// @param handle A non-null pointer that receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener and wrote its handle.
-	/// @retval Unsupported flags, reserved, or reserved2 is not zero, or events is zero or has a bit of another notice.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, or events is zero or contains a bit outside the four
+	/// host player notices.
 	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below HostPlayerListenerSize.
 	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
 	/// @retval Unavailable An internal exception prevented registration.
@@ -1212,15 +1216,20 @@ struct LifecycleService {
 	Lifecycle::RegisterMonsterDropListenerFn        registerMonsterDropListener;
 
 	/// Registers a notice after a dead player restarts in town and the game restores both hand skills.
-	/// Use a HostPlayerListener with only the PlayerResurrected event bit.
-	/// @param context The plugin context.
-	/// @param listener The callback and event bit. Set structSize to HostPlayerListenerSize.
-	/// @param output Receives the handle for unregisterListener.
-	/// @retval Success D2RLoader registered the listener.
-	/// @retval InvalidArgument An argument or listener is invalid.
-	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin.
-	/// @retval Unavailable D2RLoader could not store the listener.
-	/// @retval CallbackFault D2RLoader caught a fault reading or writing a value.
+	///
+	/// This is the same notice as PlayerResurrected in registerHostPlayerListener. To receive other host player notices
+	/// with the same registration, use registerHostPlayerListener. D2RLoader logs a fault in the listener and removes the
+	/// listener after its third fault.
+	/// @param context The non-null plugin context.
+	/// @param listener A HostPlayerListener with events set to HostEventBit(HostEventKind::PlayerResurrected).
+	/// @param handle A non-null pointer that receives the handle for unregisterListener.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval InvalidArgument A pointer argument or callback is null, structSize is below HostPlayerListenerSize, or
+	/// events does not contain exactly the PlayerResurrected bit.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero.
+	/// @retval OwnerInactive D2RLoader could not get access to a loading or active plugin for this context.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call, for example when D2RLoader read listener or wrote handle.
 	/// @side server
 	/// @thread any
 	/// @when any
