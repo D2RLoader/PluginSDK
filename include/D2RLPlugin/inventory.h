@@ -759,7 +759,7 @@ static_assert(sizeof(ItemFilter) == 16);
 /// The maximum number of open move requests per plugin, including requests that wait for a walk or a retry.
 /// @since 0.6.0
 inline constexpr uint32_t MaxPendingItemMovesPerPlugin = 64;
-/// The time in milliseconds to receive the first matching reply after dispatch starts.
+/// The initial time limit in milliseconds, measured from the start of dispatch, not from acceptance.
 /// @since 0.6.0
 inline constexpr uint32_t ItemMoveTimeoutMilliseconds  = 5'000;
 
@@ -767,12 +767,15 @@ inline constexpr uint32_t ItemMoveTimeoutMilliseconds  = 5'000;
 /// @origin d2rloader
 /// @since 0.6.0
 enum class ItemMoveOutcome : uint32_t {
-	/// D2RLoader confirmed the move from the reply and the item or counter on the client.
+	/// D2RLoader confirmed the move from the host's reply and the matching item or count on the client.
+	/// A Materials withdrawal can move less than the requested quantity.
 	Applied   = 0,
-	/// The request failed a check before sending, a command was not sent, the vendor reported a refusal,
-	/// or the client could not confirm the move after a reply. A command may already have changed the item.
+	/// A check failed before sending, a command was not sent, or the host confirmed refusal of this request.
+	/// For moves without receipts, the client can also fail to confirm the move after a reply.
+	/// An earlier command of a two-command move may already have changed the item.
 	Refused   = 1,
-	/// No matching reply arrived before the deadline. The host may still apply the move.
+	/// The deadline passed before the required reply or before the client could confirm a positive receipt.
+	/// The host may already have applied the move or may apply it later.
 	TimedOut  = 2,
 	/// D2RLoader detected a game change before it delivered the result, or lost access to the plugin during dispatch.
 	Cancelled = 3,
@@ -792,8 +795,9 @@ struct ItemMoveResult {
 	ItemMoveOutcome outcome;
 	/// Reserved. D2RLoader sets this field to zero.
 	uint32_t        reserved;
-	/// The original item handle if it still resolves. Cancelled, a missing or replaced item, or a failed final
-	/// handle read gives InvalidItemHandle. A failed final handle read does not change the outcome.
+	/// For an Applied purchase, the handle of the delivered item, which can be a copy of the stock item.
+	/// For other results, the original handle if it still resolves. Cancelled, a missing or replaced item, or a
+	/// failed handle lookup or creation gives InvalidItemHandle. This does not change the outcome.
 	ItemHandle      item;
 };
 
@@ -823,7 +827,8 @@ struct ItemMoveRequest {
 	/// The destination. Set structSize to Items::ItemPlaceSize. For a sale, set owner to the open vendor's unit
 	/// handle. For a socket, use the parent item's unit handle. For the ground, use zero.
 	Items::ItemPlace target;
-	/// Zero or the full count requests the whole stack. Only an Advanced Stash withdrawal accepts a smaller count.
+	/// Zero or the full count requests the whole stack. Only a Materials withdrawal accepts a smaller count.
+	/// The game can withdraw less than requested. ItemMoveResult does not include the amount withdrawn.
 	uint32_t         quantity;
 	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
