@@ -1614,7 +1614,7 @@ struct InputService {
 	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
 	/// @retval Unavailable An exception prevented D2RLoader from storing the listener.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.
-	/// If the final write of the handle fails, the listener remains registered.
+	/// If the final write of the handle fails, D2RLoader discards the registration.
 	/// @side client
 	/// @thread any
 	/// @when load
@@ -1921,14 +1921,18 @@ struct InputService {
 	Input::RegisterWindowListenerFn      registerWindowListener;
 	/// Removes an input, input mode, world action, or window listener that the plugin registered.
 	///
-	/// The call waits for a callback of this listener on another thread to finish. An owned key or button of an input
-	/// listener gets its Cancel event first.
+	/// The call waits for callbacks on other threads. On the UI thread, the listener gets one Cancel event for each
+	/// key or button it still owns before the call succeeds. No new callback starts after Success.
+	/// Keep the callback and userData valid until removal succeeds and any callback that made the call returns.
+	/// After WrongThread, keep them valid and retry on the UI thread, for example with ThreadService::runOnUiThread.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The handle from a register function of SDK 0.6.0.
 	/// @retval Success D2RLoader removed the listener.
 	/// @retval InvalidArgument context is null or listener is InvalidListenerHandle.
 	/// @retval NotFound No registered listener has this handle.
 	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval WrongThread The call came from another thread while this listener owned a key or button press.
+	/// D2RLoader keeps the registration and the press.
 	/// @retval OwnerInactive The plugin context is unknown.
 	/// @retval Unavailable An exception prevented D2RLoader from finishing the removal.
 	/// @side client
