@@ -888,7 +888,7 @@ static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::PetMax) == 26)
 static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::Calc1) == 37);
 static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::ELenSymPerCalc) == 53);
 
-static_assert(sizeof(D2RL::ThreadService) == 24);
+static_assert(sizeof(D2RL::ThreadService) == 64);
 static_assert(alignof(D2RL::ThreadService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ThreadService::Id) == 13);
 static_assert(D2RL::ThreadService::AbiVersion == 1);
