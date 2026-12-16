@@ -16,7 +16,8 @@ namespace Skills {
 /// @origin d2rloader
 /// @since 0.6.0
 enum class LevelKind : uint32_t {
-	/// The level that the entry stores: the learned level, or the level that the item gives. No bonuses.
+	/// The stored level without bonuses, even if it exceeds the current game limit. This is the learned level or the
+	/// level that the item gives.
 	Base      = 0,
 	/// The level with the bonuses of items, states, and the class, as the game calculates it for the unit.
 	Effective = 1,
@@ -71,7 +72,7 @@ struct SkillEntry {
 	uint32_t   flags;
 	/// The handle of the item that gives the entry, or InvalidUnitHandle for a learned entry.
 	UnitHandle ownerItem;
-	/// The level that the entry stores, without bonuses.
+	/// The level that the entry stores, without bonuses or the current game limit.
 	int32_t    baseLevel;
 	/// The level with bonuses, as the game calculates it for the unit.
 	int32_t    effectiveLevel;
@@ -261,7 +262,7 @@ struct SkillService {
 	/// @param skillId The Skills.txt row of the skill.
 	/// @param ownerItem InvalidUnitHandle selects the learned entry. The handle of an item selects the entry that this
 	/// item gives.
-	/// @param kind Base or Effective.
+	/// @param kind Base for the stored rank, or Effective for the level with bonuses and the current game limit.
 	/// @param level Receives the level. It cannot be null.
 	/// @retval Success level has the level of the entry.
 	/// @retval InvalidArgument context or level is null, unit is InvalidUnitHandle, kind is not Base or Effective,
