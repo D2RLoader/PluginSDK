@@ -73,7 +73,7 @@ enum class Result : uint32_t {
 	BufferTooSmall  = 13,
 };
 
-/// Names the stable Windows virtual-key values that D2R uses. D2RLoader uses them for action bindings.
+/// Names the keyboard keys, mouse buttons, and wheel steps that D2RLoader uses for action bindings.
 /// D2R's private modifier encoding is not part of the plugin ABI.
 /// @origin game
 /// @since 0.2.0
@@ -317,8 +317,8 @@ enum class Key : uint32_t {
 	WheelDown    = 0x101,
 };
 
-/// Selects the modifiers of a keyboard binding. The Controls menu captures no modifier or one modifier. A default
-/// binding of a plugin can also use two or three modifiers.
+/// Selects the modifiers of a keyboard or mouse binding. The Controls menu accepts any combination of Shift, Ctrl,
+/// and Alt for a plugin action.
 /// @origin d2rloader
 /// @since 0.2.0
 enum class Modifier : uint32_t {
@@ -529,14 +529,15 @@ struct KeyListenerRegistration {
 	void*               userData;
 };
 
-/// Holds a keyboard shortcut. The plugin supplies defaults, and D2RLoader reports the current bindings.
+/// Holds an action binding. The plugin supplies keyboard and mouse defaults. For the controller slot, use
+/// ToControllerBinding to read the result of getBinding.
 /// @origin d2rloader
 /// @since 0.2.0
 struct Binding {
-	/// The main key, as a Windows virtual-key code used by D2R. Use Key::None for an unbound slot.
+	/// The main key, mouse button, or wheel step. Use Key::None for an unbound slot.
 	/// Shift, Control, and Alt are not valid main keys for plugin actions.
 	Key      key;
-	/// The single modifier that must be held with the key, or Modifier::None. Use Modifier::None if the slot is unbound.
+	/// The required combination of modifiers. Use Modifier::None for no modifiers or an unbound slot.
 	Modifier modifier;
 };
 
