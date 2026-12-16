@@ -1265,9 +1265,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemUseListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register item use listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than ItemUseListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side shared
 	/// @thread any
@@ -1287,9 +1289,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemRequirementListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register requirement listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than ItemRequirementListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side shared
 	/// @thread any
@@ -1306,9 +1310,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemGenerationListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register generation listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than ItemGenerationListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side server
 	/// @thread any
@@ -1325,9 +1331,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to DurabilityLossListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register durability loss listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than DurabilityLossListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side server
 	/// @thread any
@@ -1345,9 +1353,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to CubeListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register Cube decision listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than CubeListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side server
 	/// @thread any
@@ -1363,9 +1373,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to CubeOutputListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register Cube output listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than CubeOutputListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side server
 	/// @thread any
@@ -1385,9 +1397,11 @@ struct ItemInteractionService {
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to VendorPriceListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
-	/// @retval Unsupported This build does not register vendor price listeners, or a reserved field is not zero.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than VendorPriceListenerSize.
-	/// @retval OwnerInactive D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval OwnerInactive context is null or D2RLoader could not obtain access to a loading or active plugin.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
 	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
 	/// @side shared
 	/// @thread any
