@@ -1014,6 +1014,7 @@ struct WidgetService {
 	/// @retval NotFound The listener no longer exists.
 	/// @retval OwnerMismatch The listener belongs to a different plugin.
 	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader caught an exception during removal or while waiting for a callback.
 	/// @side client
 	/// @thread any
 	/// @when any
