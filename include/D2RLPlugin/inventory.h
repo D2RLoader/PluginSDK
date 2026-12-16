@@ -1336,7 +1336,7 @@ struct InventoryService {
 	/// @param context The plugin context.
 	/// @param item The unit handle of the item.
 	/// @param classId Receives the game's base item class used by the Advanced Stash.
-	/// @retval Unsupported The operation is not implemented in this build.
+	/// @retval Unsupported The Advanced Stash cannot store this item.
 	/// @retval InvalidArgument A required argument is null or the handle is malformed.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
