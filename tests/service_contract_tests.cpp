@@ -340,6 +340,11 @@ static_assert(offsetof(D2RL::GameRules::TownRule, callback) == 16);
 static_assert(offsetof(D2RL::GameRules::TownRule, userData) == 24);
 static_assert(sizeof(D2RL::GameRules::TownRuleHandle) == 8);
 
+static_assert(offsetof(D2RL::World::TreasureRollListenerRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::World::TreasureRollListenerRegistration, flags) == 4);
+static_assert(offsetof(D2RL::World::TreasureRollListenerRegistration, priority) == 8);
+static_assert(offsetof(D2RL::World::TreasureRollListenerRegistration, reserved) == 12);
+
 static_assert(sizeof(D2RL::HttpService) == 24);
 static_assert(alignof(D2RL::HttpService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::HttpService::Id) == 16);

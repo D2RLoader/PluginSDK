@@ -504,16 +504,16 @@ using TreasureRollCallback = Result(__cdecl*)(const PluginContext* context, cons
 /// @since 0.6.0
 struct TreasureRollListenerRegistration {
 	/// The size in bytes. Set it to TreasureRollListenerRegistrationSize.
-	uint32_t structSize;
-	/// The callback priority. Higher values run first.
-	int32_t priority;
+	uint32_t             structSize;
 	/// Set to zero.
-	uint32_t flags;
-	uint32_t reserved;
+	uint32_t             flags;
+	/// Higher priorities run first.
+	int32_t              priority;
+	uint32_t             reserved;
 	/// The callback to run before a supported roll.
 	TreasureRollCallback callback;
 	/// The pointer that D2RLoader passes to the callback.
-	void* userData;
+	void*                userData;
 };
 
 /// Requests one treasure class roll at a source unit or at a point.
@@ -1038,6 +1038,8 @@ inline auto HasWorldServiceField(const WorldService* service, uint32_t fieldEnd)
 static_assert(sizeof(World::TreasureRollEvent) == 40);
 static_assert(sizeof(World::TreasureRollDecision) == 20);
 static_assert(sizeof(World::TreasureRollListenerRegistration) == 32);
+static_assert(offsetof(World::TreasureRollListenerRegistration, flags) == 4);
+static_assert(offsetof(World::TreasureRollListenerRegistration, priority) == 8);
 static_assert(sizeof(World::TreasureRollRequest) == 40);
 static_assert(offsetof(WorldService, registerTreasureRollListener) == 8);
 static_assert(offsetof(WorldService, unregisterTreasureRollListener) == 16);
