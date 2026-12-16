@@ -40,6 +40,8 @@ using LoadPluginFn    = bool(__cdecl*)(const PluginContext* ctx) noexcept;
 ///
 /// D2RLoader calls it on the startup thread if it cannot finish a load after D2RLoaderLoadPlugin succeeded.
 /// During explicit D2RCore unload, it runs on the thread that detaches D2RCore. Process termination skips this call.
+/// Before the call, D2RLoader removes the hooks of the plugin and restores its patches. The plugin does not restore
+/// them in this function.
 /// @side shared
 /// @thread owner
 /// @origin d2rloader
@@ -118,6 +120,9 @@ struct PluginApi {
 	/// Replaces bytes in the loaded D2R.exe image after checking their current values.
 	///
 	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// The call fails when the range overlaps a change of another plugin that D2RLoader tracks. D2RLoader restores
+	/// the bytes when the plugin unloads, before it calls D2RLoaderUnloadPlugin. Prefer MutationService: a transaction
+	/// gives the reason of a refusal.
 	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
 	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
 	/// @param expected The current bytes to match. This buffer must not be null.
@@ -127,6 +132,8 @@ struct PluginApi {
 	/// @return True if D2RLoader writes and records the patch. False if the range is invalid or overlaps the relay
 	/// section, bytes or expected is null, the sizes differ, D2RLoader cannot compare the bytes, the bytes differ,
 	/// or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// Inside D2RLoaderUnloadPlugin, D2RLoader accepts no new patch: the call returns true without a write when the
+	/// image has the requested bytes already, and false in each other case.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -135,6 +142,9 @@ struct PluginApi {
 	/// Fills a range in the loaded D2R.exe image with one byte value after checking the current bytes.
 	///
 	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// The call fails when the range overlaps a change of another plugin that D2RLoader tracks. D2RLoader restores
+	/// the bytes when the plugin unloads, before it calls D2RLoaderUnloadPlugin. Prefer MutationService: a transaction
+	/// gives the reason of a refusal.
 	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
 	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
 	/// @param expected The current bytes to match. This buffer must not be null.
@@ -144,6 +154,8 @@ struct PluginApi {
 	/// @return True if D2RLoader writes and records the patch. False if the range is invalid or overlaps the relay
 	/// section, expected is null, the sizes differ, D2RLoader cannot prepare or compare the bytes, the bytes differ,
 	/// or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// Inside D2RLoaderUnloadPlugin, D2RLoader accepts no new patch: the call returns true without a write when the
+	/// image has the requested bytes already, and false in each other case.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -152,6 +164,9 @@ struct PluginApi {
 	/// Writes an integer to the loaded D2R.exe image after checking the current bytes.
 	///
 	/// D2RLoader applies this change immediately. A failed write or restore can leave changed bytes in memory.
+	/// The call fails when the range overlaps a change of another plugin that D2RLoader tracks. D2RLoader restores
+	/// the bytes when the plugin unloads, before it calls D2RLoaderUnloadPlugin. Prefer MutationService: a transaction
+	/// gives the reason of a refusal.
 	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
 	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
 	/// @param expected The current bytes to match. This buffer must not be null.
@@ -162,6 +177,8 @@ struct PluginApi {
 	/// or overlaps the relay section, expected is null, the sizes differ, D2RLoader cannot compare the bytes, the
 	/// bytes differ, or D2RLoader cannot write or record the patch. If recording fails, D2RLoader tries to restore
 	/// the expected bytes.
+	/// Inside D2RLoaderUnloadPlugin, D2RLoader accepts no new patch: the call returns true without a write when the
+	/// image has the requested bytes already, and false in each other case.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -171,17 +188,23 @@ struct PluginApi {
 	///
 	/// D2RLoader applies this change immediately. It fills any bytes after the five-byte instruction with NOPs.
 	/// A failed write or restore can leave changed bytes in memory.
+	/// The call fails when the range overlaps a change of another plugin that D2RLoader tracks. D2RLoader restores
+	/// the bytes when the plugin unloads, before it calls D2RLoaderUnloadPlugin. Prefer MutationService: a transaction
+	/// gives the reason of a refusal.
 	/// @param ctx The plugin context. It must not be null. D2RLoader needs its plugin ID to record the patch.
 	/// @param rva The byte offset from the base of D2R.exe. The range must not overlap the relay section.
 	/// @param expected The current bytes to match. This buffer must not be null.
 	/// @param expectedSize The number of expected bytes. It must equal size.
-	/// @param targetRva The target byte offset inside D2R.exe. It must be outside the relay section.
+	/// @param targetRva The target as a byte offset from the base of D2R.exe: an address inside D2R.exe and outside
+	/// the relay section, or a function in the module of the calling plugin (its address minus the base of D2R.exe).
+	/// For a plugin function D2RLoader makes the relay slot, and the slot counts toward the limit of 256.
 	/// @param size The number of bytes to replace, including any NOPs. It must be at least 5.
 	/// @param kind Jump or Call.
 	/// @return True if D2RLoader writes and records the patch. False if kind is invalid, size is below 5, the source
 	/// range or target is invalid or overlaps the relay section, the target is out of reach, expected is null, the
 	/// sizes differ, D2RLoader cannot prepare or compare the bytes, the bytes differ, or D2RLoader cannot write or
 	/// record the patch. If recording fails, D2RLoader tries to restore the expected bytes.
+	/// Inside D2RLoaderUnloadPlugin, D2RLoader accepts no new patch, and the call returns false.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -240,6 +263,10 @@ struct PluginApi {
 	///
 	/// The plugin must opt in with PluginFlags::NativeHooks. During loading, call from the plugin's load callback.
 	/// The hook runs where the game calls the hooked code. D2RLoader removes tracked hooks during plugin shutdown.
+	///
+	/// The call fails inside a function that D2RLoader replaced. A hook at the start of a native function shares
+	/// the function with the hooks and wraps of other plugins. The original output is null after a failure. Prefer
+	/// MutationService: stageFunctionWrap, stageSiteHook, or stageInlineHook give the reason of a refusal.
 	/// @param ctx The plugin context. It must not be null. D2RLoader must know this plugin.
 	/// @param hook The registration. It must not be null. Set registrationSize to at least
 	/// InlineHookRegistrationRequiredSize. Set rva to a byte offset inside D2R.exe, outside the relay section.

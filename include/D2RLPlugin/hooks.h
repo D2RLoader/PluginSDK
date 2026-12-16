@@ -10,6 +10,10 @@ struct PluginContext;
 /// Describes an inline hook that a plugin requests at an address in D2R.exe.
 ///
 /// Fill this structure before you call installInlineHook. The plugin must set the NativeHooks flag in PluginInfo.
+///
+/// installInlineHook installs the hook at once, as a transaction of MutationService with one operation. Prefer
+/// MutationService: stageFunctionWrap for a whole function, stageSiteHook for an instruction inside a function,
+/// and stageInlineHook for each other case. A transaction gives the reason of a refusal and can be reverted.
 /// @origin d2rloader
 /// @since 0.2.0
 struct InlineHookRegistration {
@@ -26,7 +30,9 @@ struct InlineHookRegistration {
 	/// The non-null replacement function that receives calls to the hooked address.
 	void*       target;
 	/// Optional output for the function pointer that calls through to the original code. Null skips this output.
-	/// Use the pointer only after a successful installation and while the hook is installed.
+	/// Use the pointer only after a successful installation and while the hook is installed. D2RLoader writes null
+	/// to the output when the installation starts, so the output is null after a failure. When other plugins hook
+	/// or wrap the same function, the pointer continues with the next layer of that function.
 	void**      original;
 	/// Reserved storage. Set all entries to zero.
 	uintptr_t   reserved[4];
