@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -51,6 +52,12 @@ enum class Result : uint32_t {
 	/// The text output buffer is null or too small. The required byte count includes the trailing null byte.
 	/// @since 0.3.0
 	BufferTooSmall  = 10,
+	/// The call did not come from the UI thread.
+	/// @since 0.6.0
+	WrongThread     = 11,
+	/// The plugin reached a limit for this operation.
+	/// @since 0.6.0
+	LimitReached    = 12,
 };
 
 /// Holds a rectangle in coordinates local to the widget's parent. The plugin supplies a rectangle to set bounds or fit a
@@ -129,35 +136,237 @@ struct UiAction {
 inline constexpr uint32_t UiActionSize         = static_cast<uint32_t>(sizeof(UiAction));
 inline constexpr uint32_t UiActionRequiredSize = UiActionSize;
 
-using FindPanelFn                = Result(__cdecl*)(const PluginContext* context, const char* name, WidgetHandle* handle) noexcept;
-using FindWidgetFn               = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, const char* name, WidgetHandle* handle) noexcept;
-using GetWidgetRectFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, Rect* rect) noexcept;
-using SetWidgetVisibleFn         = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool visible) noexcept;
-using SetWidgetEnabledFn         = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool enabled) noexcept;
-using DispatchUiActionFn         = Result(__cdecl*)(const PluginContext* context, const UiAction* action) noexcept;
-using GetInputTextFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
-using SetTextFn                  = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
-using SetTooltipTextFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
-using SetImageSpriteFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* filename, const Rect* box) noexcept;
-using GetDropdownSelectionFn     = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t* index) noexcept;
-using SetDropdownUpdateMessageFn = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* target, const char* command) noexcept;
-using GetWidgetStateFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, State* state) noexcept;
-using GetTextFn                  = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
-using SetInputTextFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
-using ClearInputTextFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
-using FocusWidgetFn              = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
-using SetWidgetRectFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const Rect* rect) noexcept;
-using SetDropdownSelectionFn     = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t index) noexcept;
-using GetToggleStateFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool* toggled) noexcept;
-using SetToggleStateFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool toggled) noexcept;
-using GetSliderValueFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t* value) noexcept;
-using SetSliderValueFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t value) noexcept;
-using SetWidgetEventMessageFn    = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, EventKind event, const char* target, const char* command) noexcept;
-using GetWidgetScreenRectFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, ScreenRect* rect) noexcept;
-using ReleaseHandleFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
+inline constexpr uint32_t MaxFocusNameBytes = 128;
+inline constexpr uint32_t FocusPresent      = 1U << 0;
+inline constexpr uint32_t FocusItemSlot     = 1U << 1;
 
-// Every widget call must run on the UI thread, normally through
-// ThreadService::runOnUiThread. The comment on each WidgetService member
+/// Holds one keyboard, controller, or pointer target. D2RLoader fills it for the calling plugin.
+/// @origin d2rloader
+/// @since 0.6.0
+struct FocusEntry {
+	/// The calling plugin's handle for the target path, or InvalidHandle if it has no handle for that path.
+	WidgetHandle widget;
+	/// FocusPresent means the entry names a widget. FocusItemSlot means the widget is a grid, belt, or equipment slot.
+	uint32_t     flags;
+	uint32_t     reserved;
+	/// The item in the cell or slot. InvalidUnitHandle if the cell is empty or the target is not an item slot.
+	UnitHandle   item;
+	/// The player or hireling that owns the target grid or slot, or InvalidUnitHandle if there is no such owner.
+	UnitHandle   owner;
+	/// The panel name in UTF-8 with a terminating null byte.
+	char         panelName[MaxFocusNameBytes];
+	/// The path inside the panel in UTF-8 with a terminating null byte. A slash separates each name.
+	char         widgetName[MaxFocusNameBytes];
+};
+
+/// Holds the current focus and pointer target. D2RLoader fills it for the calling plugin.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiFocus {
+	/// Set this to the available size in bytes. D2RLoader replaces it with the size written.
+	uint32_t   structSize;
+	uint32_t   reserved;
+	/// The keyboard or controller focus.
+	FocusEntry focused;
+	/// The control under the pointer.
+	FocusEntry hovered;
+};
+
+inline constexpr uint32_t FocusChangedFocused = 1U << 0;
+inline constexpr uint32_t FocusChangedHovered = 1U << 1;
+
+/// Describes a focus change. D2RLoader fills it. The event and its focus copy are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiFocusEvent {
+	/// The number of bytes D2RLoader wrote.
+	uint32_t       structSize;
+	/// FocusChangedFocused and FocusChangedHovered identify the entries that changed.
+	uint32_t       changed;
+	/// The focus and pointer targets after the change.
+	const UiFocus* focus;
+};
+
+/// Receives a focus or pointer change at a client UI update. A change of item cell or slot counts as a change.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The change. It is valid only during the call.
+/// @param userData The pointer supplied at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using UiFocusCallback = void(__cdecl*)(const PluginContext* context, const UiFocusEvent* event, void* userData) noexcept;
+
+/// Describes a focus listener that the plugin registers. D2RLoader copies it before the call returns.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiFocusListener {
+	/// Set this to UiFocusListenerSize.
+	uint32_t        structSize;
+	/// Set this to zero.
+	uint32_t        flags;
+	/// Higher values run first. Equal values use plugin load order, then registration order.
+	int32_t         priority;
+	uint32_t        reserved;
+	/// The function that receives a focus change.
+	UiFocusCallback callback;
+	/// The pointer to pass to the callback.
+	void*           userData;
+};
+
+/// Identifies a registered focus listener. Zero identifies no registration.
+/// @origin d2rloader
+/// @since 0.6.0
+using UiFocusListenerHandle = uint64_t;
+
+inline constexpr uint32_t MaxWidgetTypeBytes = 64;
+inline constexpr uint32_t MaxWidgetNameBytes = 128;
+
+/// Identifies a widget and its parent. D2RLoader fills it for the calling plugin.
+/// @origin d2rloader
+/// @since 0.6.0
+struct WidgetInfo {
+	/// Set this to the available size in bytes for getWidgetInfo. D2RLoader replaces it with the size written.
+	uint32_t     structSize;
+	uint32_t     reserved;
+	/// The handle of the widget. InvalidHandle for an unnamed widget.
+	WidgetHandle widget;
+	/// The handle of the parent. InvalidHandle for a panel of the root.
+	WidgetHandle parent;
+	/// The layout type name, for example ButtonWidget. An empty string if the type is unknown.
+	char         typeName[MaxWidgetTypeBytes];
+	/// The widget's own name. An empty string if it has no name.
+	char         name[MaxWidgetNameBytes];
+};
+
+/// Tells D2RLoader whether to continue a child widget visit.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class Visit : uint32_t {
+	/// Visits the next widget, if any.
+	Continue = 0,
+	/// Ends the visit successfully without visiting more widgets.
+	Stop     = 1,
+};
+
+/// Receives one direct child of a widget or a panel of the root.
+/// @param context The plugin context.
+/// @param info Information about the widget. It is valid only during the call.
+/// @param userData The pointer supplied to forEachChildWidget.
+/// @retval Continue D2RLoader can visit the next widget.
+/// @retval Stop D2RLoader ends the visit.
+/// @side client
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using ChildWidgetCallback = Visit(__cdecl*)(const PluginContext* context, const WidgetInfo* info, void* userData) noexcept;
+
+/// Holds the bounds that the game uses after it applies layout rules, including fit-to-parent. D2RLoader fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct LayoutRect {
+	/// Set this to the available size in bytes. D2RLoader replaces it with the size written.
+	uint32_t structSize;
+	uint32_t reserved;
+	/// The left edge in native UI screen coordinates.
+	float    x;
+	/// The top edge in native UI screen coordinates.
+	float    y;
+	/// The width in native UI screen coordinates.
+	float    width;
+	/// The height in native UI screen coordinates.
+	float    height;
+	/// The effective scale of the widget.
+	float    scale;
+	uint32_t reserved2;
+};
+
+/// Holds a position in native UI coordinates or overlay window pixels, as selected by the conversion function.
+/// @origin d2rloader
+/// @since 0.6.0
+struct Point {
+	/// The horizontal position.
+	float x;
+	/// The vertical position.
+	float y;
+};
+
+inline constexpr uint32_t FocusEntrySize              = sizeof(FocusEntry);
+inline constexpr uint32_t FocusEntryRequiredSize      = FocusEntrySize;
+inline constexpr uint32_t UiFocusSize                 = sizeof(UiFocus);
+inline constexpr uint32_t UiFocusRequiredSize         = UiFocusSize;
+inline constexpr uint32_t UiFocusEventSize            = sizeof(UiFocusEvent);
+inline constexpr uint32_t UiFocusEventRequiredSize    = UiFocusEventSize;
+inline constexpr uint32_t UiFocusListenerSize         = sizeof(UiFocusListener);
+inline constexpr uint32_t UiFocusListenerRequiredSize = UiFocusListenerSize;
+inline constexpr uint32_t WidgetInfoSize              = sizeof(WidgetInfo);
+inline constexpr uint32_t WidgetInfoRequiredSize      = WidgetInfoSize;
+inline constexpr uint32_t LayoutRectSize              = sizeof(LayoutRect);
+inline constexpr uint32_t LayoutRectRequiredSize      = LayoutRectSize;
+inline constexpr uint32_t PointSize                   = sizeof(Point);
+inline constexpr uint32_t PointRequiredSize           = PointSize;
+
+static_assert(offsetof(FocusEntry, widget) == 0 && offsetof(FocusEntry, flags) == 8 && offsetof(FocusEntry, reserved) == 12);
+static_assert(offsetof(FocusEntry, item) == 16 && offsetof(FocusEntry, owner) == 24);
+static_assert(offsetof(FocusEntry, panelName) == 32 && offsetof(FocusEntry, widgetName) == 160 && sizeof(FocusEntry) == 288);
+static_assert(offsetof(UiFocus, structSize) == 0 && offsetof(UiFocus, reserved) == 4);
+static_assert(offsetof(UiFocus, focused) == 8 && offsetof(UiFocus, hovered) == 296 && sizeof(UiFocus) == 584);
+static_assert(offsetof(UiFocusEvent, structSize) == 0 && offsetof(UiFocusEvent, changed) == 4);
+static_assert(offsetof(UiFocusEvent, focus) == 8 && sizeof(UiFocusEvent) == 16);
+static_assert(offsetof(UiFocusListener, structSize) == 0 && offsetof(UiFocusListener, flags) == 4 && offsetof(UiFocusListener, priority) == 8);
+static_assert(offsetof(UiFocusListener, reserved) == 12 && offsetof(UiFocusListener, callback) == 16 && offsetof(UiFocusListener, userData) == 24 && sizeof(UiFocusListener) == 32);
+static_assert(offsetof(WidgetInfo, structSize) == 0 && offsetof(WidgetInfo, reserved) == 4 && offsetof(WidgetInfo, widget) == 8);
+static_assert(offsetof(WidgetInfo, parent) == 16 && offsetof(WidgetInfo, typeName) == 24 && offsetof(WidgetInfo, name) == 88 && sizeof(WidgetInfo) == 216);
+static_assert(offsetof(LayoutRect, structSize) == 0 && offsetof(LayoutRect, reserved) == 4);
+static_assert(offsetof(LayoutRect, x) == 8 && offsetof(LayoutRect, y) == 12 && offsetof(LayoutRect, width) == 16 && offsetof(LayoutRect, height) == 20);
+static_assert(offsetof(LayoutRect, scale) == 24 && offsetof(LayoutRect, reserved2) == 28 && sizeof(LayoutRect) == 32);
+static_assert(offsetof(Point, x) == 0 && offsetof(Point, y) == 4 && sizeof(Point) == 8);
+
+using FindPanelFn                 = Result(__cdecl*)(const PluginContext* context, const char* name, WidgetHandle* handle) noexcept;
+using FindWidgetFn                = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, const char* name, WidgetHandle* handle) noexcept;
+using GetWidgetRectFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, Rect* rect) noexcept;
+using SetWidgetVisibleFn          = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool visible) noexcept;
+using SetWidgetEnabledFn          = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool enabled) noexcept;
+using DispatchUiActionFn          = Result(__cdecl*)(const PluginContext* context, const UiAction* action) noexcept;
+using GetInputTextFn              = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
+using SetTextFn                   = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
+using SetTooltipTextFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
+using SetImageSpriteFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* filename, const Rect* box) noexcept;
+using GetDropdownSelectionFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t* index) noexcept;
+using SetDropdownUpdateMessageFn  = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* target, const char* command) noexcept;
+using GetWidgetStateFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, State* state) noexcept;
+using GetTextFn                   = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
+using SetInputTextFn              = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const char* text) noexcept;
+using ClearInputTextFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
+using FocusWidgetFn               = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
+using SetWidgetRectFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const Rect* rect) noexcept;
+using SetDropdownSelectionFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t index) noexcept;
+using GetToggleStateFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool* toggled) noexcept;
+using SetToggleStateFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, bool toggled) noexcept;
+using GetSliderValueFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t* value) noexcept;
+using SetSliderValueFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t value) noexcept;
+using SetWidgetEventMessageFn     = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, EventKind event, const char* target, const char* command) noexcept;
+using GetWidgetScreenRectFn       = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, ScreenRect* rect) noexcept;
+using ReleaseHandleFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
+using GetUiFocusFn                = Result(__cdecl*)(const PluginContext* context, UiFocus* focus) noexcept;
+using RegisterUiFocusListenerFn   = Result(__cdecl*)(const PluginContext* context, const UiFocusListener* listener, UiFocusListenerHandle* handle) noexcept;
+using UnregisterUiFocusListenerFn = Result(__cdecl*)(const PluginContext* context, UiFocusListenerHandle handle) noexcept;
+using GetWidgetInfoFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, WidgetInfo* info) noexcept;
+using ForEachChildWidgetFn        = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, ChildWidgetCallback callback, void* userData, uint32_t* count) noexcept;
+using GetWidgetLayoutRectFn       = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, LayoutRect* rect) noexcept;
+using UiToOverlayPointFn          = Result(__cdecl*)(const PluginContext* context, const Point* in, Point* out) noexcept;
+using OverlayToUiPointFn          = Result(__cdecl*)(const PluginContext* context, const Point* in, Point* out) noexcept;
+using SetButtonFrameFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t frame) noexcept;
+using GetTabSelectionFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t* index) noexcept;
+using SetTabSelectionFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t index) noexcept;
+using AddChildLayoutFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, const char* layoutId, const char* name, WidgetHandle* child) noexcept;
+using RemoveChildLayoutFn         = Result(__cdecl*)(const PluginContext* context, WidgetHandle child) noexcept;
+using GetSliderRangeFn            = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, int32_t* minimum, int32_t* maximum) noexcept;
+using GetDropdownItemCountFn      = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, uint32_t* count) noexcept;
+using ClearFocusFn                = Result(__cdecl*)(const PluginContext* context) noexcept;
+
+// Use ThreadService::runOnUiThread for calls that require the UI thread.
+// The comment on each WidgetService member
 // describes that function. The reference pages are generated from those
 // comments, see docs/generator/README.md.
 
@@ -297,7 +506,7 @@ struct WidgetService {
 	/// @param handle The input widget.
 	/// @param output The buffer that receives the text.
 	/// @param outputSize The size of the buffer in bytes.
-	/// @param requiredSize Receives the required byte count.
+	/// @param requiredSize Receives the required byte count. Can be null.
 	/// @retval Success output has the text.
 	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that
 	/// count.
@@ -451,7 +660,7 @@ struct WidgetService {
 	/// @param handle The TextBoxWidget.
 	/// @param output The buffer that receives the text.
 	/// @param outputSize The size of the buffer in bytes.
-	/// @param requiredSize Receives the required byte count.
+	/// @param requiredSize Receives the required byte count. Can be null.
 	/// @retval Success output has the text.
 	/// @retval BufferTooSmall output is null, or outputSize is smaller than the required byte count. requiredSize has that
 	/// count.
@@ -646,7 +855,7 @@ struct WidgetService {
 	/// @since 0.4.0
 	Widgets::SetSliderValueFn setSliderValue;
 
-	/// Sends a button click, an input change, an input Enter, or a dropdown change to a target and a command.
+	/// Sets the target and command for a button click, an input change, an input Enter, or a dropdown change.
 	///
 	/// Call it after each open of the panel. For these events, omit the matching message field from the layout
 	/// and read the UiMessageEvent that results.
@@ -715,29 +924,330 @@ struct WidgetService {
 	/// @when active
 	/// @since 0.4.0
 	Widgets::ReleaseHandleFn releaseHandle;
+
+	/// Reads the keyboard or controller focus and the target under the pointer.
+	/// @param context The plugin context.
+	/// @param focus Receives the focus copy. Set structSize to UiFocusSize.
+	/// @retval Success focus contains the current targets.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument focus is null or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Widgets::GetUiFocusFn getUiFocus;
+
+	/// Registers a listener for changes to the focus and pointer targets.
+	/// The listener runs only on the UI thread.
+	/// @param context The plugin context.
+	/// @param listener The descriptor. Set structSize to UiFocusListenerSize and flags and reserved to zero.
+	/// @param handle Receives the listener handle.
+	/// @retval Success The listener is registered.
+	/// @retval InvalidArgument An argument is missing, or the descriptor is invalid.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not store the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Widgets::RegisterUiFocusListenerFn registerUiFocusListener;
+
+	/// Removes a focus listener that belongs to the calling plugin.
+	/// A call from another thread than the UI thread waits until a running notice of the listener returns.
+	/// @param context The plugin context.
+	/// @param handle The listener handle.
+	/// @retval Success The listener was removed.
+	/// @retval InvalidArgument The handle is zero.
+	/// @retval NotFound The listener no longer exists.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Widgets::UnregisterUiFocusListenerFn unregisterUiFocusListener;
+
+	/// Reads a widget's name, layout type, and parent.
+	/// @param context The plugin context.
+	/// @param handle The widget handle.
+	/// @param info Receives the widget information. Set structSize to WidgetInfoSize.
+	/// @retval Success info contains the widget information.
+	/// @retval Unsupported The parent cannot be addressed by an unambiguous named path.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context or info is null, structSize is too small, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not read the path or save the parent handle.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetWidgetInfoFn getWidgetInfo;
+
+	/// Visits the direct children in their native order.
+	/// @param context The plugin context.
+	/// @param parent The widget handle, or InvalidHandle to visit the panels of the root.
+	/// @param callback The function to call for each child.
+	/// @param userData The pointer to pass to the callback.
+	/// @param count Receives the number of children visited.
+	/// @retval Success The visit ended, including a visit that returned Stop.
+	/// @retval Unsupported A named path exceeds the path limits or does not identify one child.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument callback or count is null.
+	/// @retval StaleHandle The parent handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The parent handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not prepare the visit.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::ForEachChildWidgetFn forEachChildWidget;
+
+	/// Reads the widget bounds that the game uses, including fit-to-parent.
+	/// @param context The plugin context.
+	/// @param handle The widget handle.
+	/// @param rect Receives the bounds and scale. Set structSize to LayoutRectSize.
+	/// @retval Success rect contains the bounds and scale.
+	/// @retval Unavailable D2RLoader could not resolve the handle or obtain usable widget bounds.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context or rect is null, structSize is too small, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetWidgetLayoutRectFn getWidgetLayoutRect;
+
+	/// Converts a native UI point to overlay window pixels using the last UI update.
+	/// @param context The plugin context.
+	/// @param in The point in native UI screen coordinates.
+	/// @param out Receives the point in overlay window pixels.
+	/// @retval Success out contains the converted point.
+	/// @retval InvalidArgument A point pointer is null or the input or result is not finite.
+	/// @retval Unavailable No usable coordinate transform has been published.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Widgets::UiToOverlayPointFn uiToOverlayPoint;
+
+	/// Converts an overlay point to native UI coordinates using the last UI update.
+	/// @param context The plugin context.
+	/// @param in The point in overlay window pixels.
+	/// @param out Receives the point in native UI screen coordinates.
+	/// @retval Success out contains the converted point.
+	/// @retval InvalidArgument A point pointer is null or the input or result is not finite.
+	/// @retval Unavailable No usable coordinate transform has been published.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Widgets::OverlayToUiPointFn overlayToUiPoint;
+
+	/// Sets the normal sprite frame of a button and refreshes its appearance.
+	/// @param context The plugin context.
+	/// @param handle The button widget handle.
+	/// @param frame The frame index, starting at zero. It must fit in a signed 32-bit integer.
+	/// @retval Success The frame was set.
+	/// @retval Unsupported The widget is not a button.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context is null, the handle is invalid, or frame exceeds 2,147,483,647.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not read the handle table.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::SetButtonFrameFn setButtonFrame;
+
+	/// Reads the selection of a TabBarWidget.
+	/// @param context The plugin context.
+	/// @param handle The tab bar handle.
+	/// @param index Receives the selected tab index, starting at zero.
+	/// @retval Success index contains the current selection.
+	/// @retval Unsupported The widget is not a tab bar.
+	/// @retval Unavailable The selected index is outside the tab count or D2RLoader could not read the handle table.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context or index is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetTabSelectionFn getTabSelection;
+
+	/// Selects a tab through the same game path as a click.
+	/// @param context The plugin context.
+	/// @param handle The tab bar handle.
+	/// @param index The tab index, starting at zero.
+	/// @retval Success The tab is selected.
+	/// @retval Unsupported The widget is not a tab bar.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context is null, the handle is invalid, or the tab index is invalid or unavailable.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not read the handle table.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::SetTabSelectionFn setTabSelection;
+
+	/// Loads a child widget tree and adds it to an open panel of the calling plugin.
+	/// D2RLoader removes the child when the panel closes or the plugin unloads.
+	/// @param context The plugin context.
+	/// @param parent A widget in an open panel of the calling plugin.
+	/// @param layoutId The local layout ID. D2RLoader loads data/global/ui/layouts/<plugin-id>/<layoutId>hd.json.
+	/// @param name The new root name. Use 1 to 64 ASCII letters, digits, hyphens, or underscores and no duplicate name.
+	/// @param child Receives the new child handle.
+	/// @retval Success child contains the handle of the attached widget.
+	/// @retval LimitReached The plugin has 1,024 attached children.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument An argument is invalid, name is already in use under parent, or a widget with the same name
+	/// comes earlier in the name search from the panel, so a handle could not find the child.
+	/// @retval StaleHandle The parent handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The parent does not belong to an open panel of the calling plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not load or attach the child.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::AddChildLayoutFn addChildLayout;
+
+	/// Removes a child that addChildLayout attached. Clears focus and the pointer target if they are inside the child.
+	///
+	/// The child is hidden and the handle is released at once. D2RLoader destroys the widgets at the next UI update,
+	/// so a button of the child can remove the child from its own click message.
+	/// @param context The plugin context.
+	/// @param child The attached child handle.
+	/// @retval Success The child was removed.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument child is InvalidHandle.
+	/// @retval NotFound child does not identify an attached layout.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not read its records.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::RemoveChildLayoutFn removeChildLayout;
+
+	/// Reads the inclusive limits of a slider.
+	/// @param context The plugin context.
+	/// @param handle The slider handle.
+	/// @param minimum Receives the lowest value.
+	/// @param maximum Receives the highest value.
+	/// @retval Success minimum and maximum contain the range.
+	/// @retval Unsupported The widget is not a slider.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context or an output pointer is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not read the handle table.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetSliderRangeFn getSliderRange;
+
+	/// Reads the number of items in a dropdown list.
+	/// @param context The plugin context.
+	/// @param handle The dropdown handle.
+	/// @param count Receives the number of items.
+	/// @retval Success count contains the number of items.
+	/// @retval Unsupported The widget is not a dropdown list.
+	/// @retval Unavailable The native count is out of range or D2RLoader could not read the handle table.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument context or count is null, or handle is InvalidHandle.
+	/// @retval StaleHandle The handle no longer resolves to a widget.
+	/// @retval OwnerMismatch The handle belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetDropdownItemCountFn getDropdownItemCount;
+
+	/// Clears the keyboard or controller focus.
+	/// @param context The plugin context.
+	/// @retval Success There is no focused widget after the call.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval Unavailable The UI root has no focus manager or is not available.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::ClearFocusFn clearFocus;
 };
 
-inline constexpr uint32_t WidgetServiceSize                             = static_cast<uint32_t>(sizeof(WidgetService));
-inline constexpr uint32_t WidgetServiceRequiredSize                     = static_cast<uint32_t>(offsetof(WidgetService, getInputText) + sizeof(Widgets::GetInputTextFn));
-inline constexpr uint32_t WidgetServiceSetTextFieldEnd                  = static_cast<uint32_t>(offsetof(WidgetService, setText) + sizeof(Widgets::SetTextFn));
-inline constexpr uint32_t WidgetServiceSetTooltipTextFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setTooltipText) + sizeof(Widgets::SetTooltipTextFn));
-inline constexpr uint32_t WidgetServiceSetImageSpriteFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setImageSprite) + sizeof(Widgets::SetImageSpriteFn));
-inline constexpr uint32_t WidgetServiceDropdownSelectionFieldEnd        = static_cast<uint32_t>(offsetof(WidgetService, getDropdownSelection) + sizeof(Widgets::GetDropdownSelectionFn));
-inline constexpr uint32_t WidgetServiceSetDropdownUpdateMessageFieldEnd = static_cast<uint32_t>(offsetof(WidgetService, setDropdownUpdateMessage) + sizeof(Widgets::SetDropdownUpdateMessageFn));
-inline constexpr uint32_t WidgetServiceGetWidgetStateFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, getWidgetState) + sizeof(Widgets::GetWidgetStateFn));
-inline constexpr uint32_t WidgetServiceGetTextFieldEnd                  = static_cast<uint32_t>(offsetof(WidgetService, getText) + sizeof(Widgets::GetTextFn));
-inline constexpr uint32_t WidgetServiceSetInputTextFieldEnd             = static_cast<uint32_t>(offsetof(WidgetService, setInputText) + sizeof(Widgets::SetInputTextFn));
-inline constexpr uint32_t WidgetServiceClearInputTextFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, clearInputText) + sizeof(Widgets::ClearInputTextFn));
-inline constexpr uint32_t WidgetServiceFocusWidgetFieldEnd              = static_cast<uint32_t>(offsetof(WidgetService, focusWidget) + sizeof(Widgets::FocusWidgetFn));
-inline constexpr uint32_t WidgetServiceSetWidgetRectFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setWidgetRect) + sizeof(Widgets::SetWidgetRectFn));
-inline constexpr uint32_t WidgetServiceSetDropdownSelectionFieldEnd     = static_cast<uint32_t>(offsetof(WidgetService, setDropdownSelection) + sizeof(Widgets::SetDropdownSelectionFn));
-inline constexpr uint32_t WidgetServiceGetToggleStateFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, getToggleState) + sizeof(Widgets::GetToggleStateFn));
-inline constexpr uint32_t WidgetServiceSetToggleStateFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setToggleState) + sizeof(Widgets::SetToggleStateFn));
-inline constexpr uint32_t WidgetServiceGetSliderValueFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, getSliderValue) + sizeof(Widgets::GetSliderValueFn));
-inline constexpr uint32_t WidgetServiceSetSliderValueFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setSliderValue) + sizeof(Widgets::SetSliderValueFn));
-inline constexpr uint32_t WidgetServiceSetWidgetEventMessageFieldEnd    = static_cast<uint32_t>(offsetof(WidgetService, setWidgetEventMessage) + sizeof(Widgets::SetWidgetEventMessageFn));
-inline constexpr uint32_t WidgetServiceGetWidgetScreenRectFieldEnd      = static_cast<uint32_t>(offsetof(WidgetService, getWidgetScreenRect) + sizeof(Widgets::GetWidgetScreenRectFn));
-inline constexpr uint32_t WidgetServiceReleaseHandleFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, releaseHandle) + sizeof(Widgets::ReleaseHandleFn));
+inline constexpr uint32_t WidgetServiceSize                              = static_cast<uint32_t>(sizeof(WidgetService));
+inline constexpr uint32_t WidgetServiceRequiredSize                      = static_cast<uint32_t>(offsetof(WidgetService, getInputText) + sizeof(Widgets::GetInputTextFn));
+inline constexpr uint32_t WidgetServiceSetTextFieldEnd                   = static_cast<uint32_t>(offsetof(WidgetService, setText) + sizeof(Widgets::SetTextFn));
+inline constexpr uint32_t WidgetServiceSetTooltipTextFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setTooltipText) + sizeof(Widgets::SetTooltipTextFn));
+inline constexpr uint32_t WidgetServiceSetImageSpriteFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setImageSprite) + sizeof(Widgets::SetImageSpriteFn));
+inline constexpr uint32_t WidgetServiceDropdownSelectionFieldEnd         = static_cast<uint32_t>(offsetof(WidgetService, getDropdownSelection) + sizeof(Widgets::GetDropdownSelectionFn));
+inline constexpr uint32_t WidgetServiceSetDropdownUpdateMessageFieldEnd  = static_cast<uint32_t>(offsetof(WidgetService, setDropdownUpdateMessage) + sizeof(Widgets::SetDropdownUpdateMessageFn));
+inline constexpr uint32_t WidgetServiceGetWidgetStateFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, getWidgetState) + sizeof(Widgets::GetWidgetStateFn));
+inline constexpr uint32_t WidgetServiceGetTextFieldEnd                   = static_cast<uint32_t>(offsetof(WidgetService, getText) + sizeof(Widgets::GetTextFn));
+inline constexpr uint32_t WidgetServiceSetInputTextFieldEnd              = static_cast<uint32_t>(offsetof(WidgetService, setInputText) + sizeof(Widgets::SetInputTextFn));
+inline constexpr uint32_t WidgetServiceClearInputTextFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, clearInputText) + sizeof(Widgets::ClearInputTextFn));
+inline constexpr uint32_t WidgetServiceFocusWidgetFieldEnd               = static_cast<uint32_t>(offsetof(WidgetService, focusWidget) + sizeof(Widgets::FocusWidgetFn));
+inline constexpr uint32_t WidgetServiceSetWidgetRectFieldEnd             = static_cast<uint32_t>(offsetof(WidgetService, setWidgetRect) + sizeof(Widgets::SetWidgetRectFn));
+inline constexpr uint32_t WidgetServiceSetDropdownSelectionFieldEnd      = static_cast<uint32_t>(offsetof(WidgetService, setDropdownSelection) + sizeof(Widgets::SetDropdownSelectionFn));
+inline constexpr uint32_t WidgetServiceGetToggleStateFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, getToggleState) + sizeof(Widgets::GetToggleStateFn));
+inline constexpr uint32_t WidgetServiceSetToggleStateFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setToggleState) + sizeof(Widgets::SetToggleStateFn));
+inline constexpr uint32_t WidgetServiceGetSliderValueFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, getSliderValue) + sizeof(Widgets::GetSliderValueFn));
+inline constexpr uint32_t WidgetServiceSetSliderValueFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setSliderValue) + sizeof(Widgets::SetSliderValueFn));
+inline constexpr uint32_t WidgetServiceSetWidgetEventMessageFieldEnd     = static_cast<uint32_t>(offsetof(WidgetService, setWidgetEventMessage) + sizeof(Widgets::SetWidgetEventMessageFn));
+inline constexpr uint32_t WidgetServiceGetWidgetScreenRectFieldEnd       = static_cast<uint32_t>(offsetof(WidgetService, getWidgetScreenRect) + sizeof(Widgets::GetWidgetScreenRectFn));
+inline constexpr uint32_t WidgetServiceReleaseHandleFieldEnd             = static_cast<uint32_t>(offsetof(WidgetService, releaseHandle) + sizeof(Widgets::ReleaseHandleFn));
+inline constexpr uint32_t WidgetServiceGetUiFocusFieldEnd                = static_cast<uint32_t>(offsetof(WidgetService, getUiFocus) + sizeof(Widgets::GetUiFocusFn));
+inline constexpr uint32_t WidgetServiceRegisterUiFocusListenerFieldEnd   = static_cast<uint32_t>(offsetof(WidgetService, registerUiFocusListener) + sizeof(Widgets::RegisterUiFocusListenerFn));
+inline constexpr uint32_t WidgetServiceUnregisterUiFocusListenerFieldEnd = static_cast<uint32_t>(offsetof(WidgetService, unregisterUiFocusListener) + sizeof(Widgets::UnregisterUiFocusListenerFn));
+inline constexpr uint32_t WidgetServiceGetWidgetInfoFieldEnd             = static_cast<uint32_t>(offsetof(WidgetService, getWidgetInfo) + sizeof(Widgets::GetWidgetInfoFn));
+inline constexpr uint32_t WidgetServiceForEachChildWidgetFieldEnd        = static_cast<uint32_t>(offsetof(WidgetService, forEachChildWidget) + sizeof(Widgets::ForEachChildWidgetFn));
+inline constexpr uint32_t WidgetServiceGetWidgetLayoutRectFieldEnd       = static_cast<uint32_t>(offsetof(WidgetService, getWidgetLayoutRect) + sizeof(Widgets::GetWidgetLayoutRectFn));
+inline constexpr uint32_t WidgetServiceUiToOverlayPointFieldEnd          = static_cast<uint32_t>(offsetof(WidgetService, uiToOverlayPoint) + sizeof(Widgets::UiToOverlayPointFn));
+inline constexpr uint32_t WidgetServiceOverlayToUiPointFieldEnd          = static_cast<uint32_t>(offsetof(WidgetService, overlayToUiPoint) + sizeof(Widgets::OverlayToUiPointFn));
+inline constexpr uint32_t WidgetServiceSetButtonFrameFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, setButtonFrame) + sizeof(Widgets::SetButtonFrameFn));
+inline constexpr uint32_t WidgetServiceGetTabSelectionFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, getTabSelection) + sizeof(Widgets::GetTabSelectionFn));
+inline constexpr uint32_t WidgetServiceSetTabSelectionFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setTabSelection) + sizeof(Widgets::SetTabSelectionFn));
+inline constexpr uint32_t WidgetServiceAddChildLayoutFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, addChildLayout) + sizeof(Widgets::AddChildLayoutFn));
+inline constexpr uint32_t WidgetServiceRemoveChildLayoutFieldEnd         = static_cast<uint32_t>(offsetof(WidgetService, removeChildLayout) + sizeof(Widgets::RemoveChildLayoutFn));
+inline constexpr uint32_t WidgetServiceGetSliderRangeFieldEnd            = static_cast<uint32_t>(offsetof(WidgetService, getSliderRange) + sizeof(Widgets::GetSliderRangeFn));
+inline constexpr uint32_t WidgetServiceGetDropdownItemCountFieldEnd      = static_cast<uint32_t>(offsetof(WidgetService, getDropdownItemCount) + sizeof(Widgets::GetDropdownItemCountFn));
+inline constexpr uint32_t WidgetServiceClearFocusFieldEnd                = static_cast<uint32_t>(offsetof(WidgetService, clearFocus) + sizeof(Widgets::ClearFocusFn));
 
 inline auto HasWidgetServiceField(const WidgetService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == WidgetService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -752,6 +1262,22 @@ static_assert(offsetof(WidgetService, getDropdownSelection) == 88);
 static_assert(offsetof(WidgetService, setDropdownUpdateMessage) == 96);
 static_assert(offsetof(WidgetService, getWidgetScreenRect) == 200);
 static_assert(offsetof(WidgetService, releaseHandle) == 208);
-static_assert(sizeof(WidgetService) == 216);
+static_assert(WidgetServiceGetUiFocusFieldEnd == 224);
+static_assert(WidgetServiceRegisterUiFocusListenerFieldEnd == 232);
+static_assert(WidgetServiceUnregisterUiFocusListenerFieldEnd == 240);
+static_assert(WidgetServiceGetWidgetInfoFieldEnd == 248);
+static_assert(WidgetServiceForEachChildWidgetFieldEnd == 256);
+static_assert(WidgetServiceGetWidgetLayoutRectFieldEnd == 264);
+static_assert(WidgetServiceUiToOverlayPointFieldEnd == 272);
+static_assert(WidgetServiceOverlayToUiPointFieldEnd == 280);
+static_assert(WidgetServiceSetButtonFrameFieldEnd == 288);
+static_assert(WidgetServiceGetTabSelectionFieldEnd == 296);
+static_assert(WidgetServiceSetTabSelectionFieldEnd == 304);
+static_assert(WidgetServiceAddChildLayoutFieldEnd == 312);
+static_assert(WidgetServiceRemoveChildLayoutFieldEnd == 320);
+static_assert(WidgetServiceGetSliderRangeFieldEnd == 328);
+static_assert(WidgetServiceGetDropdownItemCountFieldEnd == 336);
+static_assert(WidgetServiceClearFocusFieldEnd == 344);
+static_assert(sizeof(WidgetService) == 344);
 
 }

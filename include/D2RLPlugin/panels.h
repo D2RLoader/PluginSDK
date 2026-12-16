@@ -2,6 +2,7 @@
 
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -59,6 +60,15 @@ enum class Result : uint32_t {
 	StaleHandle     = 9,
 	/// D2RLoader caught a fault during the call, for example while reading or writing plugin memory.
 	CallbackFault   = 10,
+	/// The call did not come from the UI thread.
+	/// @since 0.6.0
+	WrongThread     = 11,
+	/// The game refused the operation in its current state.
+	/// @since 0.6.0
+	Refused         = 12,
+	/// The plugin reached a limit for this operation.
+	/// @since 0.6.0
+	LimitReached    = 13,
 };
 
 /// Describes the lifetime of a registration. D2RLoader reports the panel's state in PanelInfo.
@@ -118,15 +128,279 @@ enum class ChildLayoutFlags : uint32_t {
 	ControllerOnly    = 0x00000002U,
 };
 
-/// Selects the stock panel that receives a child layout. The plugin supplies this value in ChildLayoutRegistration.
+/// Identifies a stock panel. These values are independent of native panel IDs.
 /// @origin d2rloader
 /// @since 0.2.0
 enum class StockPanel : uint32_t {
 	/// Selects no stock panel. registerChildLayout rejects this value.
-	Unknown         = 0,
+	Unknown           = 0,
 	/// Selects the stock player inventory as the parent of the child layout.
-	PlayerInventory = 1,
+	PlayerInventory   = 1,
+	/// The character sheet.
+	/// @since 0.6.0
+	CharacterSheet    = 2,
+	/// The skill tree.
+	/// @since 0.6.0
+	SkillTree         = 3,
+	/// The stash.
+	/// @since 0.6.0
+	Stash             = 4,
+	/// The hireling inventory.
+	/// @since 0.6.0
+	HirelingInventory = 5,
+	/// The vendor inventory.
+	/// @since 0.6.0
+	Vendor            = 6,
+	/// The quest log.
+	/// @since 0.6.0
+	QuestLog          = 7,
+	/// The waypoint list.
+	/// @since 0.6.0
+	Waypoints         = 8,
+	/// The party panel.
+	/// @since 0.6.0
+	Party             = 9,
+	/// The player trade panel.
+	/// @since 0.6.0
+	Trade             = 10,
+	/// The Horadric Cube.
+	/// @since 0.6.0
+	HoradricCube      = 11,
+	/// The automap. It does not accept a child layout.
+	/// @since 0.6.0
+	Automap           = 12,
+	/// The item imbue panel.
+	/// @since 0.6.0
+	Imbue             = 13,
+	/// The Scroll of Inifuss panel.
+	/// @since 0.6.0
+	ScrollOfInifuss   = 14,
+	/// The pause menu.
+	/// @since 0.6.0
+	PauseMenu         = 15,
 };
+
+/// Identifies the part of the client UI that is running.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class UiMode : uint32_t {
+	/// No mode has been identified.
+	Unknown = 0,
+	/// The client is in the menus.
+	Menus   = 1,
+	/// The client is in a game.
+	Game    = 2,
+};
+
+inline constexpr uint32_t UiChatOpen           = 1U << 0;
+inline constexpr uint32_t UiTextEntryActive    = 1U << 1;
+inline constexpr uint32_t UiNpcDialogOpen      = 1U << 2;
+inline constexpr uint32_t UiPauseMenuOpen      = 1U << 3;
+inline constexpr uint32_t UiBlocksWorldActions = 1U << 4;
+inline constexpr uint32_t UiControllerInput    = 1U << 5;
+
+/// Holds a copy of the client UI state. D2RLoader fills it at each UI update.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiState {
+	/// Set this to the available size in bytes. D2RLoader replaces it with the size written.
+	uint32_t structSize;
+	/// UiChatOpen means the chat input box is open.
+	/// UiTextEntryActive: A text box of the game takes the keys, for example the in-game chat box or a focused text box.
+	/// A plugin must not treat a key as a hotkey while this flag is set.
+	/// UiNpcDialogOpen means the NPC dialog panel is open, also while it shows a confirmation such as a repair.
+	/// UiPauseMenuOpen means the pause menu is open. UiBlocksWorldActions is the game's own check that stops world actions
+	/// such as clicks or skills (in the stock game: the pause menu or the loot filter options are open). A pointer over a
+	/// panel does not set it. UiControllerInput means the controller is the active input method.
+	uint32_t flags;
+	/// The current UI mode.
+	UiMode   mode;
+	uint32_t reserved;
+	/// Bit 1 shifted left by the corresponding StockPanel value for each open stock panel.
+	uint64_t openStockPanels;
+	/// Increases by one each time D2RLoader publishes a different UI state.
+	uint64_t sequence;
+};
+
+/// Identifies the stash or vendor view that D2RLoader reports.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ContainerKind : uint32_t {
+	/// No stash or vendor is open.
+	None          = 0,
+	/// The personal stash is selected.
+	PersonalStash = 1,
+	/// A shared stash tab is selected.
+	SharedStash   = 2,
+	/// Advanced Stash is selected.
+	AdvancedStash = 3,
+	/// The vendor inventory is open.
+	Vendor        = 4,
+};
+
+/// Holds the selected stash or vendor view. D2RLoader fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ContainerView {
+	/// Set this to the available size in bytes. D2RLoader replaces it with the size written.
+	uint32_t      structSize;
+	/// The kind of container selected, or None.
+	ContainerKind kind;
+	/// The selected stash or vendor tab index, starting at zero.
+	uint32_t      tab;
+	/// The selected stash page index, starting at zero. Zero if the view has no pages.
+	uint32_t      page;
+	/// The Advanced Stash category index, starting at zero. Zero in other views.
+	uint32_t      category;
+	uint32_t      reserved;
+	/// The vendor unit for Vendor. Otherwise, InvalidUnitHandle.
+	UnitHandle    vendor;
+};
+
+/// Identifies the change that caused a UI state notice.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class UiChange : uint32_t {
+	/// A stock or plugin panel opened.
+	PanelOpened      = 1,
+	/// A stock or plugin panel closed.
+	PanelClosed      = 2,
+	/// The stash or vendor view changed.
+	ContainerChanged = 3,
+};
+
+/// Describes one UI change. D2RLoader fills it. The event and its pointers are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiStateEvent {
+	/// The number of bytes D2RLoader wrote.
+	uint32_t             structSize;
+	/// The change that caused this notice.
+	UiChange             change;
+	/// The stock panel that changed. Unknown for a plugin panel or a container change.
+	StockPanel           stockPanel;
+	uint32_t             reserved;
+	/// The full name of a plugin panel, in the form <plugin-id>/<localId>. Null for other changes.
+	const char*          pluginPanelName;
+	/// The published UI state after the change.
+	const UiState*       state;
+	/// The container view after the change.
+	const ContainerView* container;
+};
+
+/// Receives a panel or container change at the client UI update.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The change. It is valid only during the call.
+/// @param userData The pointer supplied at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using UiStateCallback = void(__cdecl*)(const PluginContext* context, const UiStateEvent* event, void* userData) noexcept;
+
+/// Describes a UI state listener that the plugin registers. D2RLoader copies it before the call returns.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UiStateListener {
+	/// Set this to UiStateListenerSize.
+	uint32_t        structSize;
+	/// Set this to zero.
+	uint32_t        flags;
+	/// Higher values run first. Equal values use plugin load order, then registration order.
+	int32_t         priority;
+	uint32_t        reserved;
+	/// The function that receives each change.
+	UiStateCallback callback;
+	/// The pointer to pass to the callback.
+	void*           userData;
+};
+
+/// Identifies a registered UI state listener. Zero identifies no registration.
+/// @origin d2rloader
+/// @since 0.6.0
+using UiStateListenerHandle = uint64_t;
+
+inline constexpr uint32_t AnyNpc = 0xFFFFFFFFU;
+
+/// Identifies the NPC whose menu entry the player selected. D2RLoader fills it for the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct NpcMenuEvent {
+	/// The number of bytes D2RLoader wrote.
+	uint32_t   structSize;
+	/// The MonStats row of the NPC.
+	uint32_t   npcClassId;
+	/// The handle of the NPC.
+	UnitHandle npc;
+};
+
+/// Receives a selection of the plugin's NPC menu entry by mouse or controller.
+/// @param context The context of the plugin that registered the entry.
+/// @param event The selection. It is valid only during the call.
+/// @param userData The pointer supplied at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using NpcMenuCallback = void(__cdecl*)(const PluginContext* context, const NpcMenuEvent* event, void* userData) noexcept;
+
+/// Describes a menu entry that the plugin registers. The NPC menu has at most ten rows: the NPC name, the stock entries,
+/// the plugin entries, and the cancel entry last.
+/// @origin d2rloader
+/// @since 0.6.0
+struct NpcMenuEntryRegistration {
+	/// Set this to NpcMenuEntryRegistrationSize.
+	uint32_t        structSize;
+	/// Set this to zero.
+	uint32_t        flags;
+	/// Higher values appear first. Equal values use plugin load order, then registration order.
+	int32_t         priority;
+	uint32_t        reserved;
+	/// The MonStats row of the NPC, or AnyNpc to match any NPC.
+	uint32_t        npcClassId;
+	uint32_t        reserved2;
+	/// The localized label. Use the same key format as ControllerRouteRegistration::localizedLabelKey.
+	/// D2RLoader copies the key before registration returns.
+	const char*     labelKey;
+	/// The function to call when the player selects the entry.
+	NpcMenuCallback callback;
+	/// The pointer to pass to the callback.
+	void*           userData;
+};
+
+/// Identifies a registered NPC menu entry. Zero identifies no registration.
+/// @origin d2rloader
+/// @since 0.6.0
+using NpcMenuEntryHandle = uint64_t;
+
+inline constexpr uint32_t UiStateSize                          = sizeof(UiState);
+inline constexpr uint32_t UiStateRequiredSize                  = UiStateSize;
+inline constexpr uint32_t ContainerViewSize                    = sizeof(ContainerView);
+inline constexpr uint32_t ContainerViewRequiredSize            = ContainerViewSize;
+inline constexpr uint32_t UiStateEventSize                     = sizeof(UiStateEvent);
+inline constexpr uint32_t UiStateEventRequiredSize             = UiStateEventSize;
+inline constexpr uint32_t UiStateListenerSize                  = sizeof(UiStateListener);
+inline constexpr uint32_t UiStateListenerRequiredSize          = UiStateListenerSize;
+inline constexpr uint32_t NpcMenuEventSize                     = sizeof(NpcMenuEvent);
+inline constexpr uint32_t NpcMenuEventRequiredSize             = NpcMenuEventSize;
+inline constexpr uint32_t NpcMenuEntryRegistrationSize         = sizeof(NpcMenuEntryRegistration);
+inline constexpr uint32_t NpcMenuEntryRegistrationRequiredSize = NpcMenuEntryRegistrationSize;
+
+static_assert(offsetof(UiState, structSize) == 0 && offsetof(UiState, flags) == 4 && offsetof(UiState, mode) == 8);
+static_assert(offsetof(UiState, reserved) == 12 && offsetof(UiState, openStockPanels) == 16 && offsetof(UiState, sequence) == 24 && sizeof(UiState) == 32);
+static_assert(offsetof(ContainerView, structSize) == 0 && offsetof(ContainerView, kind) == 4 && offsetof(ContainerView, tab) == 8);
+static_assert(offsetof(ContainerView, page) == 12 && offsetof(ContainerView, category) == 16 && offsetof(ContainerView, reserved) == 20);
+static_assert(offsetof(ContainerView, vendor) == 24 && sizeof(ContainerView) == 32);
+static_assert(offsetof(UiStateEvent, structSize) == 0 && offsetof(UiStateEvent, change) == 4 && offsetof(UiStateEvent, stockPanel) == 8);
+static_assert(offsetof(UiStateEvent, reserved) == 12 && offsetof(UiStateEvent, pluginPanelName) == 16);
+static_assert(offsetof(UiStateEvent, state) == 24 && offsetof(UiStateEvent, container) == 32 && sizeof(UiStateEvent) == 40);
+static_assert(offsetof(UiStateListener, structSize) == 0 && offsetof(UiStateListener, flags) == 4 && offsetof(UiStateListener, priority) == 8);
+static_assert(offsetof(UiStateListener, reserved) == 12 && offsetof(UiStateListener, callback) == 16 && offsetof(UiStateListener, userData) == 24 && sizeof(UiStateListener) == 32);
+static_assert(offsetof(NpcMenuEvent, structSize) == 0 && offsetof(NpcMenuEvent, npcClassId) == 4 && offsetof(NpcMenuEvent, npc) == 8 && sizeof(NpcMenuEvent) == 16);
+static_assert(offsetof(NpcMenuEntryRegistration, structSize) == 0 && offsetof(NpcMenuEntryRegistration, flags) == 4 && offsetof(NpcMenuEntryRegistration, priority) == 8);
+static_assert(offsetof(NpcMenuEntryRegistration, reserved) == 12 && offsetof(NpcMenuEntryRegistration, npcClassId) == 16 && offsetof(NpcMenuEntryRegistration, reserved2) == 20);
+static_assert(offsetof(NpcMenuEntryRegistration, labelKey) == 24 && offsetof(NpcMenuEntryRegistration, callback) == 32);
+static_assert(offsetof(NpcMenuEntryRegistration, userData) == 40 && sizeof(NpcMenuEntryRegistration) == 48);
 
 /// Selects how a controller route presents its panel. The plugin sets these bits in ControllerRouteRegistration.
 /// @origin d2rloader
@@ -280,7 +554,7 @@ struct ChildLayoutRegistration {
 	uint32_t         structSize;
 	/// The input layouts that can include the child. Use None for both or select only one input layout.
 	ChildLayoutFlags flags;
-	/// The parent stock panel. Use StockPanel::PlayerInventory.
+	/// The parent stock panel. See registerChildLayout for the supported panels.
 	StockPanel       stockPanel;
 	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
@@ -292,7 +566,7 @@ struct ChildLayoutRegistration {
 
 /// Describes a controller UI switcher tab that the plugin registers during load.
 ///
-/// All plugins together can register at most eight routes.
+/// Each plugin can register up to eight routes. All plugins together can register up to 64 routes.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ControllerRouteRegistration {
@@ -365,6 +639,14 @@ using RegisterChildLayoutFn       = Result(__cdecl*)(const PluginContext* contex
 using UnregisterChildLayoutFn     = Result(__cdecl*)(const PluginContext* context, ChildLayoutHandle handle) noexcept;
 using RegisterControllerRouteFn   = Result(__cdecl*)(const PluginContext* context, const ControllerRouteRegistration* registration, ControllerRouteHandle* handle) noexcept;
 using UnregisterControllerRouteFn = Result(__cdecl*)(const PluginContext* context, ControllerRouteHandle handle) noexcept;
+using GetUiStateFn                = Result(__cdecl*)(const PluginContext* context, UiState* state) noexcept;
+using GetContainerViewFn          = Result(__cdecl*)(const PluginContext* context, ContainerView* view) noexcept;
+using RegisterUiStateListenerFn   = Result(__cdecl*)(const PluginContext* context, const UiStateListener* listener, UiStateListenerHandle* handle) noexcept;
+using UnregisterUiStateListenerFn = Result(__cdecl*)(const PluginContext* context, UiStateListenerHandle handle) noexcept;
+using OpenStockPanelFn            = Result(__cdecl*)(const PluginContext* context, StockPanel panel) noexcept;
+using CloseStockPanelFn           = Result(__cdecl*)(const PluginContext* context, StockPanel panel) noexcept;
+using RegisterNpcMenuEntryFn      = Result(__cdecl*)(const PluginContext* context, const NpcMenuEntryRegistration* registration, NpcMenuEntryHandle* handle) noexcept;
+using UnregisterNpcMenuEntryFn    = Result(__cdecl*)(const PluginContext* context, NpcMenuEntryHandle handle) noexcept;
 
 // Active operations run on the captured panel/UI thread. Busy means the caller
 // is on the wrong thread, the registration is staged or closing, or D2R did not
@@ -618,22 +900,25 @@ struct PanelService {
 	/// @since 0.2.0
 	Panels::BindPlayerPageGridFn bindPlayerPageGrid;
 
-	/// Registers a plugin layout as a child of the stock player inventory. It does not replace the stock layout.
+	/// Registers a plugin layout as a child of a stock panel without replacing the stock layout.
 	///
 	/// Use the same thread for all panel and child layout registrations of this plugin. If the service has already
 	/// recorded a panel thread, use that thread.
 	///
 	/// For plugin charm-inv and local ID InventoryButton, use data/global/ui/layouts/charm-inv/InventoryButtonhd.json.
 	/// The file must be strict JSON with a native widget as its root. An active mod can replace the file.
-	/// With no input flag, D2RLoader loads the child for both keyboard and mouse and controller HD layouts.
-	/// A controller-only child can use a layout in the controller directory. Legacy non-HD layouts are not supported.
+	/// With no input flag, the child can appear in classic, HD, and controller layouts, including handheld variants.
+	/// A controller-only child can use a layout in the controller directory. If the current form has no panel layout or
+	/// the mod layout has no placement for the child, the child does not appear.
+	/// Supported panels are PlayerInventory, CharacterSheet, SkillTree, Stash, HirelingInventory, Vendor, QuestLog,
+	/// Waypoints, Party, Trade, HoradricCube, Imbue, ScrollOfInifuss, and PauseMenu.
 	/// @param context The plugin context.
-	/// @param registration The descriptor. Set structSize to ChildLayoutRegistrationSize, stockPanel to PlayerInventory,
+	/// @param registration The descriptor. Set structSize to ChildLayoutRegistrationSize, stockPanel to a supported panel,
 	/// and reserved to zero. localId is a null-terminated string of 1 to 64 ASCII letters, digits, hyphens, or underscores.
 	/// @param handle Receives the handle. D2RLoader first sets it to InvalidChildLayoutHandle.
 	/// @retval Success handle contains the staged child layout registration.
 	/// @retval Conflict This plugin already uses localId for a panel or child layout.
-	/// @retval Unsupported stockPanel is not PlayerInventory, reserved is not zero, or flags contains unsupported bits
+	/// @retval Unsupported stockPanel has no supported layout in any form, reserved is not zero, or flags contains unsupported bits
 	/// or combines KeyboardMouseOnly with ControllerOnly.
 	/// @retval InvalidArgument registration or handle is null, structSize is too small, or localId is invalid.
 	/// @retval Busy The plugin is active, its ID is missing, or the call came from the wrong thread.
@@ -687,7 +972,7 @@ struct PanelService {
 	/// the label key is invalid, or a standalone route uses a GameplayLeftSlot panel.
 	/// @retval Busy The plugin is active, the panel is not staged, or the call came from the wrong thread.
 	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
-	/// @retval Unavailable All plugins together have 8 route registrations, or an exception prevented registration.
+	/// @retval Unavailable The plugin has 8 routes, all plugins together have 64 routes, or an exception prevented registration.
 	/// @retval CallbackFault D2RLoader caught a fault, for example while reading the descriptor or writing the handle.
 	/// @side client
 	/// @thread ui
@@ -716,6 +1001,129 @@ struct PanelService {
 	/// @when any
 	/// @since 0.2.0
 	Panels::UnregisterControllerRouteFn unregisterControllerRoute;
+
+	/// Copies the last published client UI state.
+	/// @param context The plugin context.
+	/// @param state Receives the copy. Set structSize to UiStateSize.
+	/// @retval Success state contains the last copy.
+	/// @retval InvalidArgument state is null or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Panels::GetUiStateFn getUiState;
+
+	/// Reads the selected stash or vendor view.
+	/// @param context The plugin context.
+	/// @param view Receives the view, with kind None if neither panel is open. Set structSize to ContainerViewSize.
+	/// @retval Success view contains the current selection.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument view is null or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Panels::GetContainerViewFn getContainerView;
+
+	/// Registers a listener for changes to stock panels, plugin panels, and the container view.
+	/// The listener runs only on the UI thread. Its first notice can come after the next UI update.
+	/// @param context The plugin context.
+	/// @param listener The descriptor. Set structSize to UiStateListenerSize and flags and reserved to zero.
+	/// @param handle Receives the listener handle.
+	/// @retval Success The listener is registered.
+	/// @retval InvalidArgument An argument is missing, or the descriptor is invalid.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not store the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Panels::RegisterUiStateListenerFn registerUiStateListener;
+
+	/// Removes a UI state listener that belongs to the calling plugin.
+	/// A call from another thread than the UI thread waits until a running notice of the listener returns.
+	/// @param context The plugin context.
+	/// @param handle The listener handle.
+	/// @retval Success The listener was removed.
+	/// @retval InvalidArgument The handle is zero.
+	/// @retval NotFound The registration no longer exists.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not remove the registration.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Panels::UnregisterUiStateListenerFn unregisterUiStateListener;
+
+	/// Opens a stock panel in a game, subject to the game's panel rules.
+	/// @param context The plugin context.
+	/// @param panel The stock panel to open.
+	/// @retval Success The panel is open after the call.
+	/// @retval Refused The game did not permit the operation in its current state.
+	/// @retval Unsupported The value has no native panel ID.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Panels::OpenStockPanelFn openStockPanel;
+
+	/// Closes a stock panel in a game, subject to the game's panel rules.
+	/// @param context The plugin context.
+	/// @param panel The stock panel to close.
+	/// @retval Success The panel is closed after the call.
+	/// @retval Refused The game did not permit the operation in its current state.
+	/// @retval Unsupported The value has no native panel ID.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Panels::CloseStockPanelFn closeStockPanel;
+
+	/// Registers a selectable entry in an NPC menu, after the stock entries and before the cancel entry.
+	///
+	/// Higher priority entries show first. Equal priorities use plugin load order, then registration order. The cancel entry always shows. An entry that
+	/// does not fit in the ten rows of the menu does not show, and D2RLoader logs this one time for the plugin and the NPC.
+	/// @param context The plugin context.
+	/// @param registration The descriptor. Set structSize to NpcMenuEntryRegistrationSize.
+	/// @param handle Receives the registration handle.
+	/// @retval Success The entry was registered.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument An argument is missing, or the descriptor is invalid.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @retval Unavailable D2RLoader could not store the registration.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Panels::RegisterNpcMenuEntryFn registerNpcMenuEntry;
+
+	/// Removes a registered NPC menu entry that belongs to the calling plugin.
+	/// @param context The plugin context.
+	/// @param handle The entry handle.
+	/// @retval Success The entry was removed.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval InvalidArgument The handle is zero.
+	/// @retval NotFound The entry no longer exists.
+	/// @retval OwnerMismatch The entry belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for context.
+	/// @side client
+	/// @thread ui
+	/// @when any
+	/// @since 0.6.0
+	Panels::UnregisterNpcMenuEntryFn unregisterNpcMenuEntry;
 };
 
 inline constexpr uint32_t PanelServiceSize                              = static_cast<uint32_t>(sizeof(PanelService));
@@ -730,7 +1138,15 @@ inline constexpr uint32_t PanelServiceRegisterChildLayoutFieldEnd       = static
 inline constexpr uint32_t PanelServiceUnregisterChildLayoutFieldEnd     = static_cast<uint32_t>(offsetof(PanelService, unregisterChildLayout) + sizeof(Panels::UnregisterChildLayoutFn));
 inline constexpr uint32_t PanelServiceRegisterControllerRouteFieldEnd   = static_cast<uint32_t>(offsetof(PanelService, registerControllerRoute) + sizeof(Panels::RegisterControllerRouteFn));
 inline constexpr uint32_t PanelServiceUnregisterControllerRouteFieldEnd = static_cast<uint32_t>(offsetof(PanelService, unregisterControllerRoute) + sizeof(Panels::UnregisterControllerRouteFn));
-inline constexpr uint32_t PanelServiceRequiredSize                      = PanelServiceSize;
+inline constexpr uint32_t PanelServiceGetUiStateFieldEnd                = static_cast<uint32_t>(offsetof(PanelService, getUiState) + sizeof(Panels::GetUiStateFn));
+inline constexpr uint32_t PanelServiceGetContainerViewFieldEnd          = static_cast<uint32_t>(offsetof(PanelService, getContainerView) + sizeof(Panels::GetContainerViewFn));
+inline constexpr uint32_t PanelServiceRegisterUiStateListenerFieldEnd   = static_cast<uint32_t>(offsetof(PanelService, registerUiStateListener) + sizeof(Panels::RegisterUiStateListenerFn));
+inline constexpr uint32_t PanelServiceUnregisterUiStateListenerFieldEnd = static_cast<uint32_t>(offsetof(PanelService, unregisterUiStateListener) + sizeof(Panels::UnregisterUiStateListenerFn));
+inline constexpr uint32_t PanelServiceOpenStockPanelFieldEnd            = static_cast<uint32_t>(offsetof(PanelService, openStockPanel) + sizeof(Panels::OpenStockPanelFn));
+inline constexpr uint32_t PanelServiceCloseStockPanelFieldEnd           = static_cast<uint32_t>(offsetof(PanelService, closeStockPanel) + sizeof(Panels::CloseStockPanelFn));
+inline constexpr uint32_t PanelServiceRegisterNpcMenuEntryFieldEnd      = static_cast<uint32_t>(offsetof(PanelService, registerNpcMenuEntry) + sizeof(Panels::RegisterNpcMenuEntryFn));
+inline constexpr uint32_t PanelServiceUnregisterNpcMenuEntryFieldEnd    = static_cast<uint32_t>(offsetof(PanelService, unregisterNpcMenuEntry) + sizeof(Panels::UnregisterNpcMenuEntryFn));
+inline constexpr uint32_t PanelServiceRequiredSize                      = PanelServiceUnregisterControllerRouteFieldEnd;
 
 inline auto HasPanelServiceField(const PanelService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == PanelService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -763,6 +1179,14 @@ static_assert(PanelServiceUnregisterChildLayoutFieldEnd == 80);
 static_assert(PanelServiceRegisterControllerRouteFieldEnd == 88);
 static_assert(PanelServiceUnregisterControllerRouteFieldEnd == 96);
 static_assert(PanelServiceRequiredSize == 96);
-static_assert(sizeof(PanelService) == 96);
+static_assert(PanelServiceGetUiStateFieldEnd == 104);
+static_assert(PanelServiceGetContainerViewFieldEnd == 112);
+static_assert(PanelServiceRegisterUiStateListenerFieldEnd == 120);
+static_assert(PanelServiceUnregisterUiStateListenerFieldEnd == 128);
+static_assert(PanelServiceOpenStockPanelFieldEnd == 136);
+static_assert(PanelServiceCloseStockPanelFieldEnd == 144);
+static_assert(PanelServiceRegisterNpcMenuEntryFieldEnd == 152);
+static_assert(PanelServiceUnregisterNpcMenuEntryFieldEnd == 160);
+static_assert(sizeof(PanelService) == 160);
 
 }
