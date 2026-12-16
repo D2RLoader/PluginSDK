@@ -76,6 +76,8 @@ const cases: Case[] = [
 	["missing probe file", (_, baseline) => { delete baseline.probe!.files["plugin.cpp"]; }, "removed: 0.5.0/probe/files/plugin.cpp"],
 	["listed exception", changeLimit, "Exception (0.6.0): value: 0.5.0/constants/Limit", [exception]],
 	["unmatched exception", () => {}, "Unused exception (0.6.0): value: 0.5.0/constants/Limit", [exception]],
+	["probe exception with another new hash", (_, baseline) => { baseline.probe!.files["plugin.cpp"] = "later"; }, "FAIL: probe hash: 0.5.0/probe/files/plugin.cpp",
+		[{ kind: "probe hash", path: "0.5.0/probe/files/plugin.cpp", release: "0.6.0", reason: "Approved probe change", newHash: "new" }]],
 ];
 
 for (const [label, edit, diagnostic, exceptions = []] of cases) {

@@ -63,6 +63,7 @@ function readBaseline(dir: string, file: string): Baseline {
 function isException(entry: unknown): entry is Exception {
 	if (!entry || typeof entry !== "object") return false;
 	const keys = ["kind", "path", "release", "reason"];
+	if (Object.hasOwn(entry, "newHash") && Reflect.get(entry, "kind") === "probe hash") keys.push("newHash");
 	if (Object.keys(entry).length !== keys.length) return false;
 	return keys.every((key) => {
 		const value: unknown = Reflect.get(entry, key);
@@ -79,7 +80,7 @@ function check(contract: Contract) {
 	}
 
 	const exceptions = JSON.parse(readFileSync(join(abi, "exceptions.json"), "utf8"));
-	if (!Array.isArray(exceptions) || !exceptions.every(isException)) throw new Error("abi/exceptions.json: expected a list with kind, path, release, and reason for each exception.");
+	if (!Array.isArray(exceptions) || !exceptions.every(isException)) throw new Error("abi/exceptions.json: expected a list with kind, path, release, and reason for each exception, and newHash only for a probe hash.");
 
 	const baselines = files.map((file) => readBaseline(abi, file));
 	const result = checkContracts(baselines, contract, exceptions);

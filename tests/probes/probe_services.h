@@ -362,9 +362,10 @@ template <typename Service>
 static auto CheckThreads(const PluginContext* context, const Service& service) noexcept -> const char* {
 	using Threads::Result;
 	if (service.runOnUiThread == nullptr || service.runOnGameThread == nullptr) return "Missing thread queue operation";
-	const auto ui   = service.runOnUiThread(context, IgnoreThreadCallback, nullptr);
+	const auto ui = service.runOnUiThread(context, IgnoreThreadCallback, nullptr);
+	ReportCheck("ThreadUiAtLoad", ui == Result::Success, "runOnUiThread did not accept a callback during Load");
 	const auto game = service.runOnGameThread(context, IgnoreThreadCallback, nullptr);
-	return ui == Result::OwnerInactive && game == Result::OwnerInactive ? nullptr : "Thread queue did not reject a callback during Load";
+	return game == Result::OwnerInactive ? nullptr : "runOnGameThread did not reject a callback during Load";
 }
 
 template <typename Service>

@@ -3,7 +3,7 @@ import type { Contract, Enum, Field, Slot, Struct } from "./contract_headers.ts"
 type Kind = "source change" | "removed" | "added before end" | "size field" | "offset" | "size" | "alignment" | "shape" | "signature"
 	| "value" | "required size" | "ordinal" | "stability" | "probe hash";
 type Difference = { kind: Kind; path: string; detail: string };
-export type Exception = { kind: string; path: string; release: string; reason: string };
+export type Exception = { kind: string; path: string; release: string; reason: string; newHash?: string };
 export type Baseline = { version: string; contract: Contract; probe?: Contract["probe"] };
 type Report = (kind: Kind, path: string, detail: string) => void;
 type Named = { name: string };
@@ -178,6 +178,12 @@ function compareContract(baseline: Baseline, current: Contract, report: Report) 
 	compareEntries(before.probe?.files ?? {}, baseline.probe?.files ?? {}, files, (key, a, b) => change(files, "probe hash", key, a, b));
 }
 
+// A probe hash exception with newHash accepts only that hash, so a later change of the file fails again.
+function covers(entry: Exception, { kind, path, detail }: Difference): boolean {
+	if (entry.kind !== kind || entry.path !== path) return false;
+	return entry.newHash === undefined || detail.endsWith(` -> ${entry.newHash}`);
+}
+
 export function checkContracts(baselines: Baseline[], current: Contract, exceptions: Exception[]) {
 	const differences: Difference[] = [];
 	const record: Report = (kind, path, detail) => differences.push({ kind, path, detail });
@@ -186,8 +192,9 @@ export function checkContracts(baselines: Baseline[], current: Contract, excepti
 	const messages: string[] = [];
 	const applied = new Set<Exception>();
 	let passed = true;
-	for (const { kind, path, detail } of differences) {
-		const matches = exceptions.filter((entry) => entry.kind === kind && entry.path === path);
+	for (const difference of differences) {
+		const { kind, path, detail } = difference;
+		const matches = exceptions.filter((entry) => covers(entry, difference));
 		const line = `${kind}: ${path}: ${detail}`;
 		if (matches.length === 1) {
 			const [entry] = matches;
