@@ -416,13 +416,18 @@ struct PluginApi {
 	/// @when any
 	/// @since 0.6.0
 	Config::UnregisterConfigChangedListenerFn unregisterConfigChangedListener;
-	/// Reads the effective D2RLoader setting after it applies the global and mod config layers.
+	/// Reads a scalar D2RLoader setting in force after D2RLoader applies the global and mod settings.
+	///
+	/// Of the 21 rules in GameRules::Rule, this call reads only d2rcore.game_rules.death_gold_loss_percent,
+	/// d2rcore.game_rules.carried_gold_limit and d2rcore.game_rules.personal_stash_gold_limit. Use Integer for all three.
+	/// Other core settings in the same section, such as shared_stash_gold_per_tab, are separate from these 21 rules.
+	/// Use GameRuleService::getGameRule for any of the 21 rules. A client in a joined game reads the host's value.
 	/// @param context The plugin context. It must not be null.
-	/// @param key The null-terminated section and key from d2rloader.toml, joined by a dot.
+	/// @param key The null-terminated section and key, joined by a dot. Use the exact case and fewer than 1 MiB.
 	/// @param type Use Bool for a boolean, Integer for an integer or port, and Text for a string or named option.
 	/// @param value The output structure and, for Text, its buffer. It must not be null.
 	/// @retval Success D2RLoader copied the setting. Named options use their TOML spelling.
-	/// @retval NotFound D2RLoader does not recognize the key.
+	/// @retval NotFound This call does not support the key. This includes the other 18 rules and the plugin load order.
 	/// @retval TypeMismatch The setting does not have the requested type.
 	/// @retval BufferTooSmall Value::textSize received the required size, but no text was copied.
 	/// @retval Unavailable D2RLoader could not prepare the result.
