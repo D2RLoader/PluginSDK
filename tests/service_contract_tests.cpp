@@ -692,7 +692,7 @@ static_assert(offsetof(D2RL::Mutations::CommitResult, functionKind) == 32);
 static_assert(offsetof(D2RL::Mutations::CommitResult, reserved) == 36);
 static_assert(offsetof(D2RL::Mutations::CommitResult, ownerPluginId) == 40);
 
-static_assert(sizeof(D2RL::OverlayService) == 104);
+static_assert(sizeof(D2RL::OverlayService) == 176);
 static_assert(alignof(D2RL::OverlayService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::OverlayService::Id) == 20);
 static_assert(D2RL::OverlayService::AbiVersion == 1);
@@ -713,6 +713,15 @@ static_assert(offsetof(D2RL::OverlayService, registerFrameListener) == 88);
 static_assert(offsetof(D2RL::OverlayService, unregisterListener) == 96);
 static_assert(D2RL::OverlayServiceRegisterFrameListenerFieldEnd == 96);
 static_assert(D2RL::OverlayServiceUnregisterListenerFieldEnd == 104);
+static_assert(D2RL::OverlayServiceCreateImageFieldEnd == 112);
+static_assert(D2RL::OverlayServiceLoadImageFieldEnd == 120);
+static_assert(D2RL::OverlayServiceUpdateImageFieldEnd == 128);
+static_assert(D2RL::OverlayServiceReleaseImageFieldEnd == 136);
+static_assert(D2RL::OverlayServiceDrawImageFieldEnd == 144);
+static_assert(D2RL::OverlayServiceDrawTrianglesFieldEnd == 152);
+static_assert(D2RL::OverlayServiceDrawPolylineFieldEnd == 160);
+static_assert(D2RL::OverlayServiceDrawCircleFieldEnd == 168);
+static_assert(D2RL::OverlayServiceDrawFilledCircleFieldEnd == 176);
 static_assert(std::is_same_v<decltype(D2RL::OverlayService::registerFrameListener),
 	D2RL::Overlay::Result(__cdecl*)(const D2RL::PluginContext*, const D2RL::Overlay::FrameListenerRegistration*, D2RL::Overlay::ListenerHandle*) noexcept>);
 static_assert(std::is_same_v<decltype(D2RL::OverlayService::unregisterListener), D2RL::Overlay::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::Overlay::ListenerHandle) noexcept>);

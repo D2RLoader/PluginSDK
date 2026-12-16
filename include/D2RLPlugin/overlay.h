@@ -392,6 +392,72 @@ struct ClipRequest {
 	Rect         rect;
 };
 
+/// An image owned by the plugin that created or loaded it.
+/// @since 0.6.0
+using ImageHandle = uint64_t;
+
+/// No image. Pass this to drawTriangles for untextured triangles.
+/// @since 0.6.0
+inline constexpr ImageHandle InvalidImageHandle = 0;
+
+/// Describes the image that createImage copies into the overlay.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ImageDescription {
+	/// Set this to ImageDescriptionSize.
+	uint32_t       structSize;
+	/// Set this to zero.
+	uint32_t       flags;
+	/// The width and height must be from 1 to 8,192 pixels.
+	uint32_t       width;
+	uint32_t       height;
+	/// Top-down, straight-alpha RGBA8 bytes. Null creates a transparent black image.
+	const uint8_t* pixels;
+	/// Bytes per row. If pixels is non-null, this is at least width times four.
+	uint32_t       pitch;
+	/// Set this to zero.
+	uint32_t       reserved;
+};
+
+/// Describes the frame that loadImage selected.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ImageInfo {
+	/// Set this to ImageInfoSize before the call.
+	uint32_t structSize;
+	/// Set this to zero.
+	uint32_t flags;
+	/// The logical width and height of the selected frame in pixels.
+	uint32_t width;
+	uint32_t height;
+	/// Number of frames in the image, including the selected frame.
+	uint32_t frameCount;
+	/// Set this to zero.
+	uint32_t reserved;
+};
+
+/// A rectangle in logical image pixels. Width and height must be nonzero.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ImageRect {
+	uint32_t x;
+	uint32_t y;
+	uint32_t width;
+	uint32_t height;
+};
+
+/// A triangle vertex in overlay coordinates.
+/// @origin d2rloader
+/// @since 0.6.0
+struct Vertex {
+	/// Position in client pixels, measured from the upper left.
+	Point position;
+	/// Texture coordinates normalized to the selected image frame.
+	Point uv;
+	/// Vertex color. Each channel must be from zero to one.
+	Color color;
+};
+
 inline constexpr uint32_t FrameSize                             = static_cast<uint32_t>(sizeof(Frame));
 inline constexpr uint32_t FrameRequiredSize                     = FrameSize;
 inline constexpr uint32_t CallbackRegistrationSize              = static_cast<uint32_t>(sizeof(CallbackRegistration));
@@ -414,6 +480,10 @@ inline constexpr uint32_t TextMetricsSize                       = static_cast<ui
 inline constexpr uint32_t TextMetricsRequiredSize               = TextMetricsSize;
 inline constexpr uint32_t ClipRequestSize                       = static_cast<uint32_t>(sizeof(ClipRequest));
 inline constexpr uint32_t ClipRequestRequiredSize               = ClipRequestSize;
+inline constexpr uint32_t ImageDescriptionSize                  = static_cast<uint32_t>(sizeof(ImageDescription));
+inline constexpr uint32_t ImageDescriptionRequiredSize          = offsetof(ImageDescription, pitch) + sizeof(ImageDescription::pitch);
+inline constexpr uint32_t ImageInfoSize                         = static_cast<uint32_t>(sizeof(ImageInfo));
+inline constexpr uint32_t ImageInfoRequiredSize                 = offsetof(ImageInfo, frameCount) + sizeof(ImageInfo::frameCount);
 
 using RegisterFrameCallbackFn   = Result(__cdecl*)(const PluginContext* context, const CallbackRegistration* registration, CallbackHandle* handle) noexcept;
 using UnregisterFrameCallbackFn = Result(__cdecl*)(const PluginContext* context, CallbackHandle handle) noexcept;
@@ -427,6 +497,16 @@ using PushClipFn                = Result(__cdecl*)(const PluginContext* context,
 using PopClipFn                 = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas) noexcept;
 using RegisterFrameListenerFn   = Result(__cdecl*)(const PluginContext* context, const FrameListenerRegistration* registration, ListenerHandle* handle) noexcept;
 using UnregisterListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using CreateImageFn             = Result(__cdecl*)(const PluginContext* context, const ImageDescription* description, ImageHandle* handle) noexcept;
+using LoadImageFn               = Result(__cdecl*)(const PluginContext* context, const char* path, uint32_t frame, ImageHandle* handle, ImageInfo* info) noexcept;
+using UpdateImageFn             = Result(__cdecl*)(const PluginContext* context, ImageHandle handle, const ImageRect* rectangle, const uint8_t* pixels, uint32_t pitch) noexcept;
+using ReleaseImageFn            = Result(__cdecl*)(const PluginContext* context, ImageHandle handle) noexcept;
+using DrawImageFn               = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, ImageHandle image, const Rect* destination, const ImageRect* source, const Color* tint) noexcept;
+using DrawTrianglesFn           = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, ImageHandle image, const Vertex* vertices, uint32_t vertexCount,
+	const uint16_t* indices, uint32_t indexCount) noexcept;
+using DrawPolylineFn            = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* points, uint32_t pointCount, const Color* color, float thickness, bool closed) noexcept;
+using DrawCircleFn              = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color, float thickness) noexcept;
+using DrawFilledCircleFn        = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Phase) == sizeof(uint32_t));
@@ -443,6 +523,15 @@ static_assert(std::is_standard_layout_v<TextRequest> && std::is_trivially_copyab
 static_assert(std::is_standard_layout_v<MeasureTextRequest> && std::is_trivially_copyable_v<MeasureTextRequest>);
 static_assert(std::is_standard_layout_v<TextMetrics> && std::is_trivially_copyable_v<TextMetrics>);
 static_assert(std::is_standard_layout_v<ClipRequest> && std::is_trivially_copyable_v<ClipRequest>);
+static_assert(std::is_standard_layout_v<ImageDescription> && std::is_trivially_copyable_v<ImageDescription>);
+static_assert(std::is_standard_layout_v<ImageInfo> && std::is_trivially_copyable_v<ImageInfo>);
+static_assert(std::is_standard_layout_v<ImageRect> && std::is_trivially_copyable_v<ImageRect>);
+static_assert(std::is_standard_layout_v<Vertex> && std::is_trivially_copyable_v<Vertex>);
+static_assert(ImageDescriptionSize == 32 && ImageDescriptionRequiredSize == 28);
+static_assert(offsetof(ImageDescription, pixels) == 16);
+static_assert(ImageInfoSize == 24 && ImageInfoRequiredSize == 20);
+static_assert(sizeof(ImageRect) == 16);
+static_assert(sizeof(Vertex) == 32 && offsetof(Vertex, color) == 16);
 
 }
 
@@ -523,9 +612,9 @@ struct OverlayService {
 	/// @when active
 	/// @since 0.3.0
 	Overlay::DrawLineFn                drawLine;
-	/// Draws a rectangle outline with sharp corners.
+	/// Draws a rectangle outline.
 	///
-	/// Use the canvas of the current frame callback. A positive rounding value leaves the corners sharp.
+	/// Use the canvas of the current frame callback. A positive rounding value rounds all four corners.
 	/// @param context The plugin context.
 	/// @param request Rectangle edges in pixels from the top-left corner and a positive thickness in pixels.
 	/// Each color channel must be from 0.0 to 1.0. Set structSize to RectangleRequestSize and flags to zero.
@@ -545,9 +634,9 @@ struct OverlayService {
 	/// @when active
 	/// @since 0.3.0
 	Overlay::DrawRectangleFn           drawRectangle;
-	/// Draws a filled rectangle with sharp corners.
+	/// Draws a filled rectangle.
 	///
-	/// Use the canvas of the current frame callback. A positive rounding value leaves the corners sharp.
+	/// Use the canvas of the current frame callback. A positive rounding value rounds all four corners.
 	/// @param context The plugin context.
 	/// @param request Rectangle edges in pixels from the top-left corner. Each color channel must be from 0.0 to 1.0.
 	/// Set structSize to FilledRectangleRequestSize and set flags and reserved to zero.
@@ -702,12 +791,216 @@ struct OverlayService {
 	/// @when any
 	/// @since 0.6.0
 	Overlay::UnregisterListenerFn unregisterListener;
+
+	/// Creates an image from the plugin's pixels. The call copies the pixels before it returns.
+	/// @param context The plugin context.
+	/// @param description The dimensions and pixels. Null pixels create a transparent black image.
+	/// @param handle Receives the owned image handle on success.
+	/// @retval Success The image is ready to draw.
+	/// @retval InvalidArgument A required pointer is null, the structure is too small, or the dimensions or pitch are invalid.
+	/// @retval Unsupported flags or reserved is nonzero.
+	/// @retval LimitReached The image exceeds the size limit, or the plugin reached 256 image handles or 256 MiB of pixels.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not store the image.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::CreateImageFn createImage;
+
+	/// Loads a PNG or HD sprite through the game file resolver.
+	/// @param context The plugin context.
+	/// @param path A null-terminated data/ path. Mod replacements take precedence as in ResourceService::openGameFile.
+	/// Classic palette files, such as .dc6, are unsupported.
+	/// @param frame The zero-based sprite frame. Use zero for PNG.
+	/// @param handle Receives the owned image handle on success.
+	/// @param info Optional information about the selected frame.
+	/// @retval Success The image is ready to draw.
+	/// @retval InvalidArgument A required pointer is null, the path or info size is invalid, or the frame is out of range.
+	/// @retval Unsupported The file format, info flags, or info reserved field is unsupported.
+	/// @retval NotFound The resolver did not find the file.
+	/// @retval LimitReached The image exceeds the size limit, or the plugin reached its image handle or pixel limit.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not read or store the image.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::LoadImageFn loadImage;
+
+	/// Copies new pixels to an image from createImage. They are visible from the next frame.
+	/// An update during a frame needs memory for a second copy of the changed pixels until that frame ends.
+	/// This copy does not count toward the image limit.
+	/// @param context The plugin context.
+	/// @param handle The image to update.
+	/// @param rectangle The destination texel rectangle, or null for the whole image.
+	/// @param pixels Top-down, straight-alpha RGBA8 bytes for the rectangle.
+	/// @param pitch Bytes per row, at least the rectangle width times four.
+	/// @retval Success D2RLoader accepted the update.
+	/// @retval InvalidArgument A required pointer is null, the handle is zero, or the rectangle or pitch is invalid.
+	/// @retval NotFound No live image has this handle.
+	/// @retval OwnerMismatch The image belongs to another plugin instance.
+	/// @retval Unsupported The image came from loadImage.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not prepare the update.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::UpdateImageFn updateImage;
+
+	/// Releases an image. Kept drawing skips it after release. Already recorded frames can finish using it.
+	/// @param context The plugin context.
+	/// @param handle The image to release.
+	/// @retval Success D2RLoader released the handle.
+	/// @retval InvalidArgument context is null or the handle is zero.
+	/// @retval NotFound No live image has this handle.
+	/// @retval OwnerMismatch The image belongs to another plugin instance.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not release the image.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::ReleaseImageFn releaseImage;
+
+	/// Draws an image from its selected frame into a rectangle on the current canvas.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param image The owned image to draw.
+	/// @param destination Bounds in client pixels.
+	/// @param source Bounds in logical image pixels, or null for the entire frame.
+	/// @param tint A color to multiply with the texels, or null for opaque white.
+	/// @retval Success D2RLoader accepted the drawing.
+	/// @retval InvalidArgument A required pointer or handle is missing, or the bounds or tint are invalid.
+	/// @retval NotFound No live image has this handle.
+	/// @retval OwnerMismatch The canvas or image belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not add the drawing.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawImageFn drawImage;
+
+	/// Draws indexed triangles with interpolated color and an optional image.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param image An owned image, or InvalidImageHandle for untextured drawing.
+	/// @param vertices The vertex array. The call copies its contents.
+	/// @param vertexCount Number of vertices, at most 65,536.
+	/// @param indices The 16-bit index array, with each entry less than vertexCount. The call copies its contents.
+	/// @param indexCount Number of indices, a positive multiple of three.
+	/// @retval Success D2RLoader accepted the drawing.
+	/// @retval InvalidArgument A required pointer or canvas is missing, or a vertex, index, or count is invalid.
+	/// @retval LimitReached vertexCount exceeds 65,536.
+	/// @retval NotFound No live image has the specified nonzero handle.
+	/// @retval OwnerMismatch The canvas or image belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not add the drawing.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawTrianglesFn drawTriangles;
+
+	/// Draws connected line segments through the supplied points.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param points An array of finite positions in client pixels.
+	/// @param pointCount Number of points, from 2 to 65,536.
+	/// @param color The line color, with each channel from zero to one.
+	/// @param thickness Line width in pixels. It must be finite and positive.
+	/// @param closed True connects the last point to the first.
+	/// @retval Success D2RLoader accepted the drawing.
+	/// @retval InvalidArgument A required pointer or canvas is missing, or the points, count, color, or width are invalid.
+	/// @retval LimitReached pointCount exceeds 65,536.
+	/// @retval OwnerMismatch The canvas belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not add the drawing.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawPolylineFn drawPolyline;
+
+	/// Draws a circle outline around the given center.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param center A finite position in client pixels.
+	/// @param radius A finite, positive radius in pixels.
+	/// @param color The line color, with each channel from zero to one.
+	/// @param thickness Line width in pixels. It must be finite and positive.
+	/// @retval Success D2RLoader accepted the drawing.
+	/// @retval InvalidArgument A required pointer or canvas is missing, or a drawing parameter is invalid.
+	/// @retval OwnerMismatch The canvas belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not add the drawing.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawCircleFn drawCircle;
+
+	/// Draws a filled circle around the given center.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param center A finite position in client pixels.
+	/// @param radius A finite, positive radius in pixels.
+	/// @param color The fill color, with each channel from zero to one.
+	/// @retval Success D2RLoader accepted the drawing.
+	/// @retval InvalidArgument A required pointer or canvas is missing, or a drawing parameter is invalid.
+	/// @retval OwnerMismatch The canvas belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not add the drawing.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawFilledCircleFn drawFilledCircle;
 };
 
 inline constexpr uint32_t OverlayServiceSize                          = static_cast<uint32_t>(sizeof(OverlayService));
 inline constexpr uint32_t OverlayServiceRequiredSize                  = offsetof(OverlayService, popClip) + sizeof(OverlayService::popClip);
 inline constexpr uint32_t OverlayServiceRegisterFrameListenerFieldEnd = offsetof(OverlayService, registerFrameListener) + sizeof(OverlayService::registerFrameListener);
 inline constexpr uint32_t OverlayServiceUnregisterListenerFieldEnd    = offsetof(OverlayService, unregisterListener) + sizeof(OverlayService::unregisterListener);
+inline constexpr uint32_t OverlayServiceCreateImageFieldEnd           = offsetof(OverlayService, createImage) + sizeof(OverlayService::createImage);
+inline constexpr uint32_t OverlayServiceLoadImageFieldEnd             = offsetof(OverlayService, loadImage) + sizeof(OverlayService::loadImage);
+inline constexpr uint32_t OverlayServiceUpdateImageFieldEnd           = offsetof(OverlayService, updateImage) + sizeof(OverlayService::updateImage);
+inline constexpr uint32_t OverlayServiceReleaseImageFieldEnd          = offsetof(OverlayService, releaseImage) + sizeof(OverlayService::releaseImage);
+inline constexpr uint32_t OverlayServiceDrawImageFieldEnd             = offsetof(OverlayService, drawImage) + sizeof(OverlayService::drawImage);
+inline constexpr uint32_t OverlayServiceDrawTrianglesFieldEnd         = offsetof(OverlayService, drawTriangles) + sizeof(OverlayService::drawTriangles);
+inline constexpr uint32_t OverlayServiceDrawPolylineFieldEnd          = offsetof(OverlayService, drawPolyline) + sizeof(OverlayService::drawPolyline);
+inline constexpr uint32_t OverlayServiceDrawCircleFieldEnd            = offsetof(OverlayService, drawCircle) + sizeof(OverlayService::drawCircle);
+inline constexpr uint32_t OverlayServiceDrawFilledCircleFieldEnd      = offsetof(OverlayService, drawFilledCircle) + sizeof(OverlayService::drawFilledCircle);
 
 inline auto HasOverlayServiceField(const OverlayService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == OverlayService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -716,5 +1009,14 @@ inline auto HasOverlayServiceField(const OverlayService* service, uint32_t field
 static_assert(std::is_standard_layout_v<OverlayService> && std::is_trivially_copyable_v<OverlayService>);
 static_assert(offsetof(OverlayService, registerFrameListener) == 88);
 static_assert(offsetof(OverlayService, unregisterListener) == 96);
+static_assert(offsetof(OverlayService, createImage) == 104);
+static_assert(offsetof(OverlayService, loadImage) == 112);
+static_assert(offsetof(OverlayService, updateImage) == 120);
+static_assert(offsetof(OverlayService, releaseImage) == 128);
+static_assert(offsetof(OverlayService, drawImage) == 136);
+static_assert(offsetof(OverlayService, drawTriangles) == 144);
+static_assert(offsetof(OverlayService, drawPolyline) == 152);
+static_assert(offsetof(OverlayService, drawCircle) == 160);
+static_assert(offsetof(OverlayService, drawFilledCircle) == 168);
 
 }
