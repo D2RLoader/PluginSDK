@@ -728,7 +728,7 @@ struct StatService {
 	/// or above 32,767 and not AllStatLists.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
 	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
-	/// @retval Unavailable No game session is active in the scope of the call.
+	/// @retval Unavailable No game session is active in the scope of the call, or no unused StatListRef values remain.
 	/// @retval StaleHandle The handle belongs to a game session that ended.
 	/// @retval NotFound The unit is not in the read copy.
 	/// @retval CallbackFault callback faulted or returned an unknown value, or D2RLoader caught a fault while it read a
