@@ -507,6 +507,7 @@ using ForEachInventoryItemFn           = Result(__cdecl*)(const PluginContext* c
 // game thread for server items or the UI thread for the items that the
 // client sees. A listed item can be too far for pickUpGroundItem.
 using ForEachGroundItemFn              = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, const ItemFilter* filter, ItemCallback callback, void* userData) noexcept;
+using ResendInventoryFn                = Result(__cdecl*)(const PluginContext* context, PlayerHandle player) noexcept;
 
 // Capture the local player on the UI thread. Use its handle for reads on that
 // thread or in a scheduled game-thread callback. Enumeration is synchronous;
@@ -915,6 +916,33 @@ struct InventoryService {
 	/// @when active
 	/// @since 0.5.0
 	Inventory::ForEachGroundItemFn forEachGroundItem;
+
+	/// Sends the inventory state of one player to that player's client again.
+	///
+	/// Use it after a client command wrapper refused an item command. The client then leaves the state that it set
+	/// while it waited for the answer of the host, for example an item on the cursor.
+	///
+	/// D2RLoader sends the items as the game sends them after a trade: the inventory, the stash and cube pages, the
+	/// belt, and the cursor item to the player's client, and the equipped items to each client near the player. The
+	/// client replaces its copy of each item. The game state does not change. The mercenary's items, the shared stash
+	/// pages, and gold are not sent.
+	/// @param context The plugin context.
+	/// @param player The player handle owned by this plugin, for example ClientCommandRequest::player.
+	/// @retval Success The native resend call of the game returned. This does not confirm that an item was sent or
+	/// that the client changed its copy.
+	/// @retval InvalidArgument context is null or player is InvalidPlayerHandle.
+	/// @retval StaleHandle The player handle is unknown, its session ended, or the player could not be resolved.
+	/// @retval OwnerMismatch The player handle belongs to a different plugin or load generation.
+	/// @retval Unavailable The player is not in the game of this thread, or has no player data, no client, or no
+	/// inventory.
+	/// @retval Busy The call did not come from the game thread.
+	/// @retval OwnerInactive The loader could not acquire access to an active plugin.
+	/// @retval CallbackFault The loader caught a fault during the call.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Inventory::ResendInventoryFn resendInventory;
 };
 
 inline constexpr uint32_t InventoryServiceSize                        = static_cast<uint32_t>(sizeof(InventoryService));
@@ -929,6 +957,7 @@ inline constexpr uint32_t InventoryServiceConfigurePlayerPageItemPolicyFieldEnd
     = static_cast<uint32_t>(offsetof(InventoryService, configurePlayerPageItemPolicy) + sizeof(Inventory::ConfigurePlayerPageItemPolicyFn));
 inline constexpr uint32_t InventoryServiceConfigurePlayerPageCharmPolicyFieldEnd
     = static_cast<uint32_t>(offsetof(InventoryService, configurePlayerPageCharmPolicy) + sizeof(Inventory::ConfigurePlayerPageCharmPolicyFn));
+inline constexpr uint32_t InventoryServiceResendInventoryFieldEnd = static_cast<uint32_t>(offsetof(InventoryService, resendInventory) + sizeof(Inventory::ResendInventoryFn));
 
 inline auto HasInventoryServiceField(const InventoryService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == InventoryService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -958,6 +987,8 @@ static_assert(InventoryServiceConfigurePlayerPageItemPolicyFieldEnd == 72);
 static_assert(InventoryServiceConfigurePlayerPageCharmPolicyFieldEnd == 80);
 static_assert(offsetof(InventoryService, forEachGroundItem) == 112);
 static_assert(InventoryServiceGroundItemsFieldEnd == 120);
-static_assert(sizeof(InventoryService) == 120);
+static_assert(offsetof(InventoryService, resendInventory) == 120);
+static_assert(InventoryServiceResendInventoryFieldEnd == 128);
+static_assert(sizeof(InventoryService) == 128);
 
 }

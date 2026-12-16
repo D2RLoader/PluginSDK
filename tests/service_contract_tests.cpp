@@ -146,7 +146,7 @@ static_assert(static_cast<uint32_t>(D2RL::Panels::PanelFlags::TextEntry) == 4);
 static_assert(sizeof(D2RL::Input::KeyEvent) == 32);
 static_assert(sizeof(D2RL::Input::KeyListenerRegistration) == 24);
 
-static_assert(sizeof(D2RL::InventoryService) == 120);
+static_assert(sizeof(D2RL::InventoryService) == 128);
 static_assert(alignof(D2RL::InventoryService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::InventoryService::Id) == 5);
 static_assert(D2RL::InventoryService::AbiVersion == 1);
@@ -168,6 +168,8 @@ static_assert(offsetof(D2RL::InventoryService, forEachInventoryItem) == 104);
 static_assert(D2RL::InventoryServiceRequiredSize == 112);
 static_assert(offsetof(D2RL::InventoryService, forEachGroundItem) == 112);
 static_assert(D2RL::InventoryServiceGroundItemsFieldEnd == 120);
+static_assert(offsetof(D2RL::InventoryService, resendInventory) == 120);
+static_assert(D2RL::InventoryServiceResendInventoryFieldEnd == 128);
 
 static_assert(sizeof(D2RL::ItemService) == 120);
 static_assert(alignof(D2RL::ItemService) == 8);
@@ -314,7 +316,7 @@ static_assert(offsetof(D2RL::LocalizationService, getStringById) == 8);
 static_assert(offsetof(D2RL::LocalizationService, getStringByKey) == 16);
 static_assert(D2RL::LocalizationServiceRequiredSize == 24);
 
-static_assert(sizeof(D2RL::NetworkService) == 144);
+static_assert(sizeof(D2RL::NetworkService) == 176);
 static_assert(alignof(D2RL::NetworkService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::NetworkService::Id) == 6);
 static_assert(D2RL::NetworkService::AbiVersion == 1);
@@ -337,6 +339,10 @@ static_assert(offsetof(D2RL::NetworkService, wrapServerCommand) == 112);
 static_assert(offsetof(D2RL::NetworkService, unwrapServerCommand) == 120);
 static_assert(offsetof(D2RL::NetworkService, wrapOutgoingClientCommand) == 128);
 static_assert(offsetof(D2RL::NetworkService, unwrapOutgoingClientCommand) == 136);
+static_assert(offsetof(D2RL::NetworkService, wrapClientCommandSet) == 144);
+static_assert(offsetof(D2RL::NetworkService, wrapServerCommandSet) == 152);
+static_assert(offsetof(D2RL::NetworkService, wrapOutgoingClientCommandSet) == 160);
+static_assert(offsetof(D2RL::NetworkService, sendClientCommand) == 168);
 // The V1 table of SDK 0.3.0 had 64 bytes. Its end must not move, so a plugin that
 // checks it still loads.
 static_assert(D2RL::NetworkServiceRequiredSize == 64);
@@ -351,7 +357,11 @@ static_assert(D2RL::NetworkServiceWrapServerCommandFieldEnd == 120);
 static_assert(D2RL::NetworkServiceUnwrapServerCommandFieldEnd == 128);
 static_assert(D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd == 136);
 static_assert(D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd == 144);
-static_assert(D2RL::Network::MaxPayloadSize == 4096);
+static_assert(D2RL::NetworkServiceWrapClientCommandSetFieldEnd == 152);
+static_assert(D2RL::NetworkServiceWrapServerCommandSetFieldEnd == 160);
+static_assert(D2RL::NetworkServiceWrapOutgoingClientCommandSetFieldEnd == 168);
+static_assert(D2RL::NetworkServiceSendClientCommandFieldEnd == 176);
+static_assert(D2RL::Network::MaxPayloadSize == 4'096);
 
 // Client command observers: the types and the limits.
 static_assert(static_cast<uint32_t>(D2RL::Network::Result::LimitReached) == 16);
@@ -388,9 +398,14 @@ static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandFlags::None) == 
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandFlags::Handled) == 1);
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandFlags::Dropped) == 2);
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandFlags::Ignored) == 4);
+static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandFlags::Modified) == 8);
 
 // Client command wrappers: the types, the limits, and the layouts.
 static_assert(static_cast<uint32_t>(D2RL::Network::Result::AlreadyRegistered) == 17);
+static_assert(static_cast<uint32_t>(D2RL::Network::Result::WrongThread) == 18);
+static_assert(static_cast<uint32_t>(D2RL::Network::Result::Dropped) == 19);
+static_assert(D2RL::Network::MaxCommandWrapperSetsPerPlugin == 8);
+static_assert(D2RL::Network::MaxCommandWrapperLayersPerOpcode == 64);
 static_assert(D2RL::Network::MaxClientCommandWrappersPerOpcode == 8);
 static_assert(D2RL::Network::MaxClientCommandWrappers == 64);
 static_assert(D2RL::Network::InvalidClientCommandWrapperHandle == 0);
@@ -400,7 +415,7 @@ static_assert(sizeof(D2RL::Network::ClientCommandOutcome) == 4);
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandOutcome::Done) == 1);
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandOutcome::Rejected) == 2);
 static_assert(static_cast<uint32_t>(D2RL::Network::ClientCommandOutcome::PassThrough) == 3);
-static_assert(sizeof(D2RL::Network::ClientCommandRequest) == 48);
+static_assert(sizeof(D2RL::Network::ClientCommandRequest) == 56);
 static_assert(alignof(D2RL::Network::ClientCommandRequest) == 8);
 static_assert(offsetof(D2RL::Network::ClientCommandRequest, structSize) == 0);
 static_assert(offsetof(D2RL::Network::ClientCommandRequest, opcode) == 4);
@@ -410,8 +425,10 @@ static_assert(offsetof(D2RL::Network::ClientCommandRequest, player) == 16);
 static_assert(offsetof(D2RL::Network::ClientCommandRequest, bytes) == 24);
 static_assert(offsetof(D2RL::Network::ClientCommandRequest, callNext) == 32);
 static_assert(offsetof(D2RL::Network::ClientCommandRequest, callNextToken) == 40);
-static_assert(D2RL::Network::ClientCommandRequestSize == 48);
+static_assert(offsetof(D2RL::Network::ClientCommandRequest, callNextWith) == 48);
+static_assert(D2RL::Network::ClientCommandRequestSize == 56);
 static_assert(D2RL::Network::ClientCommandRequestRequiredSize == 48);
+static_assert(D2RL::Network::ClientCommandRequestCallNextWithFieldEnd == 56);
 static_assert(sizeof(D2RL::Network::ClientCommandWrapperRegistration) == 24);
 static_assert(alignof(D2RL::Network::ClientCommandWrapperRegistration) == 8);
 static_assert(offsetof(D2RL::Network::ClientCommandWrapperRegistration, structSize) == 0);
@@ -420,6 +437,16 @@ static_assert(offsetof(D2RL::Network::ClientCommandWrapperRegistration, callback
 static_assert(offsetof(D2RL::Network::ClientCommandWrapperRegistration, userData) == 16);
 static_assert(D2RL::Network::ClientCommandWrapperRegistrationSize == 24);
 static_assert(D2RL::Network::ClientCommandWrapperRegistrationRequiredSize == 24);
+static_assert(sizeof(D2RL::Network::ClientCommandWrapperSetRegistration) == 64);
+static_assert(alignof(D2RL::Network::ClientCommandWrapperSetRegistration) == 8);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, flags) == 4);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, priority) == 8);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, reserved) == 12);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, opcodes) == 16);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, callback) == 48);
+static_assert(offsetof(D2RL::Network::ClientCommandWrapperSetRegistration, userData) == 56);
+static_assert(D2RL::Network::ClientCommandWrapperSetRegistrationSize == 64);
 
 // Outgoing client command wrappers: the types, the limits, and the layouts.
 static_assert(D2RL::Network::MaxOutgoingClientCommandWrappersPerOpcode == 8);
@@ -431,7 +458,7 @@ static_assert(sizeof(D2RL::Network::OutgoingClientCommandOutcome) == 4);
 static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::Done) == 1);
 static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::Rejected) == 2);
 static_assert(static_cast<uint32_t>(D2RL::Network::OutgoingClientCommandOutcome::PassThrough) == 3);
-static_assert(sizeof(D2RL::Network::OutgoingClientCommandRequest) == 48);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandRequest) == 56);
 static_assert(alignof(D2RL::Network::OutgoingClientCommandRequest) == 8);
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, structSize) == 0);
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, opcode) == 4);
@@ -440,8 +467,10 @@ static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, player) == 1
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, bytes) == 24);
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, callNext) == 32);
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, callNextToken) == 40);
-static_assert(D2RL::Network::OutgoingClientCommandRequestSize == 48);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandRequest, callNextWith) == 48);
+static_assert(D2RL::Network::OutgoingClientCommandRequestSize == 56);
 static_assert(D2RL::Network::OutgoingClientCommandRequestRequiredSize == 48);
+static_assert(D2RL::Network::OutgoingClientCommandRequestCallNextWithFieldEnd == 56);
 static_assert(sizeof(D2RL::Network::OutgoingClientCommandWrapperRegistration) == 24);
 static_assert(alignof(D2RL::Network::OutgoingClientCommandWrapperRegistration) == 8);
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, structSize) == 0);
@@ -450,6 +479,16 @@ static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, 
 static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperRegistration, userData) == 16);
 static_assert(D2RL::Network::OutgoingClientCommandWrapperRegistrationSize == 24);
 static_assert(D2RL::Network::OutgoingClientCommandWrapperRegistrationRequiredSize == 24);
+static_assert(sizeof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration) == 64);
+static_assert(alignof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, flags) == 4);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, priority) == 8);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, reserved) == 12);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, opcodes) == 16);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, callback) == 48);
+static_assert(offsetof(D2RL::Network::OutgoingClientCommandWrapperSetRegistration, userData) == 56);
+static_assert(D2RL::Network::OutgoingClientCommandWrapperSetRegistrationSize == 64);
 
 // The layouts of client_commands.h: size, field offsets, and opcodes. These are
 // contracts. A change here is a breaking change for plugins.
@@ -569,6 +608,16 @@ static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, callback
 static_assert(offsetof(D2RL::Network::ServerCommandWrapperRegistration, userData) == 16);
 static_assert(D2RL::Network::ServerCommandWrapperRegistrationSize == 24);
 static_assert(D2RL::Network::ServerCommandWrapperRegistrationRequiredSize == 24);
+static_assert(sizeof(D2RL::Network::ServerCommandWrapperSetRegistration) == 64);
+static_assert(alignof(D2RL::Network::ServerCommandWrapperSetRegistration) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, structSize) == 0);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, flags) == 4);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, priority) == 8);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, reserved) == 12);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, opcodes) == 16);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, callback) == 48);
+static_assert(offsetof(D2RL::Network::ServerCommandWrapperSetRegistration, userData) == 56);
+static_assert(D2RL::Network::ServerCommandWrapperSetRegistrationSize == 64);
 
 // The layouts of server_commands.h: size, field offsets, and opcodes. These are
 // contracts. A change here is a breaking change for plugins.
@@ -921,17 +970,17 @@ static void TestCallThroughCheck() {
 		bool                                 expected;
 	};
 
-	constexpr auto Available = D2RL::ServiceQueryResult::Success;
-	constexpr auto Missing   = D2RL::ServiceQueryResult::Unavailable;
+	constexpr auto   Available = D2RL::ServiceQueryResult::Success;
+	constexpr auto   Missing   = D2RL::ServiceQueryResult::Unavailable;
 	const std::array cases {
-		Case { "Stock bytes pass the call-through check", true, Missing, hook, 0, true },
-		Case { "Only call-through hooks pass the call-through check", false, Available, hook, 2, true },
-		Case { "An untracked range fails the call-through check", false, Available, untracked, 2, false },
-		Case { "A byte patch fails the call-through check", false, Available, patch, 2, false },
-		Case { "A hook without call-through fails the call-through check", false, Available, noCall, 2, false },
-		Case { "More than 16 ranges fail the call-through check", false, Available, hook, 17, false },
-		Case { "Changed bytes without ranges fail the call-through check", false, Available, hook, 0, false },
-		Case { "A missing diagnostics service fails the call-through check", false, Missing, hook, 2, false },
+		Case { "Stock bytes pass the call-through check",                    true,  Missing,   hook,      0,  true  },
+		Case { "Only call-through hooks pass the call-through check",        false, Available, hook,      2,  true  },
+		Case { "An untracked range fails the call-through check",            false, Available, untracked, 2,  false },
+		Case { "A byte patch fails the call-through check",                  false, Available, patch,     2,  false },
+		Case { "A hook without call-through fails the call-through check",   false, Available, noCall,    2,  false },
+		Case { "More than 16 ranges fail the call-through check",            false, Available, hook,      17, false },
+		Case { "Changed bytes without ranges fail the call-through check",   false, Available, hook,      0,  false },
+		Case { "A missing diagnostics service fails the call-through check", false, Missing,   hook,      2,  false },
 	};
 
 	D2RL::PluginApi     api { .apiSize = D2RL::PluginApiSize, .checkExpectedBytes = FakeCheckExpectedBytes, .queryService = QueryFakeDiagnostics };
@@ -1222,6 +1271,13 @@ static void TestNetworkServiceGrowth() {
 	outgoingWrapOnlyLoader.serviceSize          = D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd;
 	Check(D2RL::HasNetworkServiceField(&outgoingWrapOnlyLoader, D2RL::NetworkServiceWrapOutgoingClientCommandFieldEnd), "A table of 136 bytes has wrapOutgoingClientCommand");
 	Check(!D2RL::HasNetworkServiceField(&outgoingWrapOnlyLoader, D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd), "A table of 136 bytes has no unwrapOutgoingClientCommand");
+
+	D2RL::NetworkService outgoingWrapperLoader = newLoader;
+	outgoingWrapperLoader.serviceSize          = D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd;
+	Check(D2RL::HasNetworkServiceField(&outgoingWrapperLoader, D2RL::NetworkServiceUnwrapOutgoingClientCommandFieldEnd), "The 144-byte table of SDK 0.5.0 has unwrapOutgoingClientCommand");
+	Check(!D2RL::HasNetworkServiceField(&outgoingWrapperLoader, D2RL::NetworkServiceWrapClientCommandSetFieldEnd), "The 144-byte table has no wrapClientCommandSet");
+	Check(!D2RL::HasNetworkServiceField(&outgoingWrapperLoader, D2RL::NetworkServiceSendClientCommandFieldEnd), "The 144-byte table has no sendClientCommand");
+	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceSendClientCommandFieldEnd), "The new table has sendClientCommand");
 
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceRequiredSize), "A plugin of SDK 0.3.0 accepts the new table");
 	Check(D2RL::HasNetworkServiceField(&newLoader, D2RL::NetworkServiceObserveClientCommandsFieldEnd), "The new table has observeClientCommands");
