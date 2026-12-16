@@ -45,3 +45,4 @@
 #include <D2RLPlugin/units.h>
 #include <D2RLPlugin/version.h>
 #include <D2RLPlugin/widgets.h>
+#include <D2RLPlugin/world.h>

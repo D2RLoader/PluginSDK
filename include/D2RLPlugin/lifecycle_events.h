@@ -341,6 +341,9 @@ enum class HostEventKind : uint32_t {
 	PlayerLeaving   = 5,
 	/// The start-up of the game is complete.
 	StartupComplete = 6,
+	/// The host finished the stock restart of a dead player in town.
+	/// @since 0.6.0
+	PlayerResurrected = 7,
 };
 
 /// Gives the bit of kind in the events field of a host game or host player listener.
@@ -527,6 +530,173 @@ inline constexpr uint32_t HostPlayerListenerSize = static_cast<uint32_t>(sizeof(
 inline constexpr uint32_t StartupEventSize       = static_cast<uint32_t>(sizeof(StartupEvent));
 inline constexpr uint32_t StartupListenerSize    = static_cast<uint32_t>(sizeof(StartupListener));
 
+/// Describes why the client removed its copy of a unit.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class UnitRemovalReason : uint32_t {
+	/// The client removed the unit locally, or the host does not report removal reasons.
+	Unknown    = 0,
+	/// The host marked the removal as a loss of range. The unit can return with the same handle.
+	OutOfRange = 1,
+	/// A host that reports reasons sent an unmarked removal. The unit can still exist on the host.
+	Gone       = 2,
+};
+
+/// Reports a unit that the client made from host data. D2RLoader fills this notice.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitAppearedEvent {
+	/// The size in bytes. D2RLoader sets it to UnitAppearedEventSize.
+	uint32_t   structSize;
+	uint32_t   reserved;
+	/// The handle of the new client copy. It resolves during the callback.
+	UnitHandle unit;
+};
+
+/// Reports a unit that the client is about to unlink. D2RLoader fills this notice.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitRemovedEvent {
+	/// The size in bytes. D2RLoader sets it to UnitRemovedEventSize.
+	uint32_t          structSize;
+	/// The reason for this removal. An unmarked range removal is Gone on a host that reports reasons.
+	UnitRemovalReason reason;
+	/// The handle of the client copy. It still resolves during the callback.
+	UnitHandle        unit;
+};
+
+/// Receives a notice after the client applies a unit's creation data. Later state messages can still arrive separately.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The pointer is valid only during the call.
+/// @param userData The pointer supplied in UnitAppearedListener. It may be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using UnitAppearedCallback = void(__cdecl*)(const PluginContext* context, const UnitAppearedEvent* event, void* userData) noexcept;
+
+/// Receives a notice before a client copy is unlinked. The listener cannot stop removal.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The notice. The pointer is valid only during the call.
+/// @param userData The pointer supplied in UnitRemovedListener. It may be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using UnitRemovedCallback = void(__cdecl*)(const PluginContext* context, const UnitRemovedEvent* event, void* userData) noexcept;
+
+/// Describes a listener for client unit creation. The plugin fills it for registerUnitAppearedListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitAppearedListener {
+	/// The size in bytes. Set it to UnitAppearedListenerSize.
+	uint32_t             structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t             flags;
+	/// Higher values run first. Ties use plugin load order, then registration order.
+	int32_t              priority;
+	/// Set this field to zero.
+	uint32_t             reserved;
+	/// The function to call. It cannot be null.
+	UnitAppearedCallback callback;
+	/// The pointer D2RLoader gives to the callback. It may be null.
+	void*                userData;
+};
+
+/// Describes a listener for client unit removal. The plugin fills it for registerUnitRemovedListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitRemovedListener {
+	/// The size in bytes. Set it to UnitRemovedListenerSize.
+	uint32_t            structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t            flags;
+	/// Higher values run first. Ties use plugin load order, then registration order.
+	int32_t             priority;
+	/// Set this field to zero.
+	uint32_t            reserved;
+	/// The function to call. It cannot be null.
+	UnitRemovedCallback callback;
+	/// The pointer D2RLoader gives to the callback. It may be null.
+	void*               userData;
+};
+
+/// Identifies the stock drop of a monster death.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class MonsterDropSource : uint32_t {
+	/// The ordinary death drop.
+	Normal   = 0,
+	/// The extra drop of the last Colossal monster.
+	Colossal = 1,
+};
+
+/// Selects whether the stock death drop runs.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class MonsterDropAction : uint32_t {
+	/// Run the native drop.
+	Native = 0,
+	/// Skip this drop. The death notice and other death effects still run.
+	Skip   = 1,
+};
+
+/// Holds the context and editable action for a monster death drop. D2RLoader fills the event.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MonsterDropEvent {
+	/// The size in bytes. D2RLoader sets it to MonsterDropEventSize.
+	uint32_t          structSize;
+	/// The kind of death drop. A listener cannot change it.
+	MonsterDropSource source;
+	/// The action for this drop. It starts at Native.
+	MonsterDropAction action;
+	uint32_t          reserved;
+	/// The monster that died.
+	UnitHandle        monster;
+	/// The unit that killed the monster, or InvalidUnitHandle when unknown.
+	UnitHandle        killer;
+	/// The player the game credits with the drop, or InvalidUnitHandle if there is no player.
+	UnitHandle        creditedPlayer;
+	/// The same hit ID as the CombatService killed notice. Combat::NoHitId when no tracked hit caused the death.
+	uint64_t          hitId;
+};
+
+/// Decides whether one stock monster death drop runs. Change only action.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The decision. The pointer is valid only during the call.
+/// @param userData The pointer supplied in MonsterDropListener. It may be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using MonsterDropCallback = void(__cdecl*)(const PluginContext* context, MonsterDropEvent* event, void* userData) noexcept;
+
+/// Describes a listener for monster death drops. The plugin fills it for registerMonsterDropListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MonsterDropListener {
+	/// The size in bytes. Set it to MonsterDropListenerSize.
+	uint32_t            structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t            flags;
+	/// Higher values run first. Ties use plugin load order, then registration order.
+	int32_t             priority;
+	/// Set this field to zero.
+	uint32_t            reserved;
+	/// The function to call. It cannot be null.
+	MonsterDropCallback callback;
+	/// The pointer D2RLoader gives to the callback. It may be null.
+	void*               userData;
+};
+
+inline constexpr uint32_t UnitAppearedEventSize    = static_cast<uint32_t>(sizeof(UnitAppearedEvent));
+inline constexpr uint32_t UnitAppearedListenerSize = static_cast<uint32_t>(sizeof(UnitAppearedListener));
+inline constexpr uint32_t UnitRemovedEventSize     = static_cast<uint32_t>(sizeof(UnitRemovedEvent));
+inline constexpr uint32_t UnitRemovedListenerSize  = static_cast<uint32_t>(sizeof(UnitRemovedListener));
+inline constexpr uint32_t MonsterDropEventSize     = static_cast<uint32_t>(sizeof(MonsterDropEvent));
+inline constexpr uint32_t MonsterDropListenerSize  = static_cast<uint32_t>(sizeof(MonsterDropListener));
+
 inline constexpr uint32_t DataTablesLoadedEventSize            = static_cast<uint32_t>(sizeof(DataTablesLoadedEvent));
 inline constexpr uint32_t DataTablesLoadedEventRequiredSize    = static_cast<uint32_t>(offsetof(DataTablesLoadedEvent, revision) + sizeof(uint64_t));
 inline constexpr uint32_t DataTablesLoadedListenerSize         = static_cast<uint32_t>(sizeof(DataTablesLoadedListener));
@@ -588,6 +758,9 @@ using RegisterHostGameListenerFn           = Result(__cdecl*)(const PluginContex
 using RegisterHostPlayerListenerFn         = Result(__cdecl*)(const PluginContext* context, const HostPlayerListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterListenerFn                 = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterStartupListenerFn            = Result(__cdecl*)(const PluginContext* context, const StartupListener* listener, ListenerHandle* handle) noexcept;
+using RegisterUnitAppearedListenerFn       = Result(__cdecl*)(const PluginContext* context, const UnitAppearedListener* listener, ListenerHandle* handle) noexcept;
+using RegisterUnitRemovedListenerFn        = Result(__cdecl*)(const PluginContext* context, const UnitRemovedListener* listener, ListenerHandle* handle) noexcept;
+using RegisterMonsterDropListenerFn        = Result(__cdecl*)(const PluginContext* context, const MonsterDropListener* listener, ListenerHandle* handle) noexcept;
 
 static_assert(sizeof(HostEventKind) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<HostGameEvent> && std::is_trivially_copyable_v<HostGameEvent>);
@@ -874,14 +1047,14 @@ struct LifecycleService {
 	/// @when any
 	/// @since 0.6.0
 	Lifecycle::RegisterHostPlayerListenerFn         registerHostPlayerListener;
-	/// Removes a host game, host player, or start-up listener owned by the calling plugin.
+	/// Removes a listener registered in this part of LifecycleService by the calling plugin.
 	///
 	/// The call waits for a running call of the listener on another thread. A listener can remove itself without waiting.
 	/// A plugin can also remove a listener when its phase is Faulted or Closing.
 	/// @param context The non-null plugin context.
-	/// @param handle The handle from registerHostGameListener, registerHostPlayerListener, or registerStartupListener.
+	/// @param handle A handle from a lifecycle registration that uses this removal function.
 	/// @retval Success D2RLoader removed the listener.
-	/// @retval NotFound The handle does not name a listener of these three kinds.
+	/// @retval NotFound The handle does not name a listener that uses this removal function.
 	/// @retval OwnerMismatch The listener belongs to a different plugin.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not get access to the plugin for cleanup.
@@ -912,6 +1085,79 @@ struct LifecycleService {
 	/// @when any
 	/// @since 0.6.0
 	Lifecycle::RegisterStartupListenerFn            registerStartupListener;
+	/// Registers a notice that runs on the client thread after it applies a unit's creation message.
+	///
+	/// The first monster message includes the life ratio, modifiers, and inline stats that the game sends.
+	/// Later state messages still arrive separately. A fault logs the plugin name and the third fault removes the listener.
+	/// Remove the listener with unregisterListener.
+	/// @param context The non-null plugin context.
+	/// @param listener The non-null listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below UnitAppearedListenerSize.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterUnitAppearedListenerFn       registerUnitAppearedListener;
+	/// Registers a notice that runs on the client thread before it unlinks its copy of a unit.
+	///
+	/// UnitRemovalReason explains how to interpret the reason. A fault logs the plugin name and the third fault removes
+	/// the listener. Remove the listener with unregisterListener.
+	/// @param context The non-null plugin context.
+	/// @param listener The non-null listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below UnitRemovedListenerSize.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterUnitRemovedListenerFn        registerUnitRemovedListener;
+	/// Registers a decision on the host game thread before a monster death drop.
+	///
+	/// The Normal decision runs before MonsterDeathEvent. The Colossal decision runs after that notice. Skip stops
+	/// the corresponding drop, including a quest roll of that death. The notice and independent death effects still run.
+	/// A fault logs the plugin name and discards the listener's change. The third fault removes the listener.
+	/// Remove it with unregisterListener.
+	/// @param context The non-null plugin context.
+	/// @param listener The non-null listener description. userData may be null.
+	/// @param handle A non-null pointer that receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument A pointer argument or callback is null, or structSize is below MonsterDropListenerSize.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval Unavailable An internal exception prevented registration.
+	/// @retval CallbackFault A fault occurred during the call.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterMonsterDropListenerFn        registerMonsterDropListener;
+
+	/// Registers a notice after a dead player restarts in town and the game restores both hand skills.
+	/// Use a HostPlayerListener with only the PlayerResurrected event bit.
+	/// @param context The plugin context.
+	/// @param listener The callback and event bit. Set structSize to HostPlayerListenerSize.
+	/// @param output Receives the handle for unregisterListener.
+	/// @retval Success D2RLoader registered the listener.
+	/// @retval InvalidArgument An argument or listener is invalid.
+	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin.
+	/// @retval Unavailable D2RLoader could not store the listener.
+	/// @retval CallbackFault D2RLoader caught a fault reading or writing a value.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Lifecycle::RegisterHostPlayerListenerFn registerPlayerResurrectedListener;
 };
 
 inline constexpr uint32_t LifecycleServiceSize         = static_cast<uint32_t>(sizeof(LifecycleService));
@@ -924,6 +1170,12 @@ inline constexpr uint32_t LifecycleServiceRegisterHostPlayerListenerFieldEnd
     = static_cast<uint32_t>(offsetof(LifecycleService, registerHostPlayerListener) + sizeof(Lifecycle::RegisterHostPlayerListenerFn));
 inline constexpr uint32_t LifecycleServiceUnregisterListenerFieldEnd      = static_cast<uint32_t>(offsetof(LifecycleService, unregisterListener) + sizeof(Lifecycle::UnregisterListenerFn));
 inline constexpr uint32_t LifecycleServiceRegisterStartupListenerFieldEnd = static_cast<uint32_t>(offsetof(LifecycleService, registerStartupListener) + sizeof(Lifecycle::RegisterStartupListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterUnitAppearedListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(LifecycleService, registerUnitAppearedListener) + sizeof(Lifecycle::RegisterUnitAppearedListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterUnitRemovedListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(LifecycleService, registerUnitRemovedListener) + sizeof(Lifecycle::RegisterUnitRemovedListenerFn));
+inline constexpr uint32_t LifecycleServiceRegisterMonsterDropListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(LifecycleService, registerMonsterDropListener) + sizeof(Lifecycle::RegisterMonsterDropListenerFn));
 
 inline auto HasLifecycleServiceField(const LifecycleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == LifecycleService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -951,6 +1203,13 @@ static_assert(LifecycleServiceRegisterHostGameListenerFieldEnd == 80);
 static_assert(LifecycleServiceRegisterHostPlayerListenerFieldEnd == 88);
 static_assert(LifecycleServiceUnregisterListenerFieldEnd == 96);
 static_assert(LifecycleServiceRegisterStartupListenerFieldEnd == 104);
-static_assert(sizeof(LifecycleService) == 104);
+static_assert(offsetof(LifecycleService, registerUnitAppearedListener) == 104);
+static_assert(offsetof(LifecycleService, registerUnitRemovedListener) == 112);
+static_assert(offsetof(LifecycleService, registerMonsterDropListener) == 120);
+static_assert(LifecycleServiceRegisterUnitAppearedListenerFieldEnd == 112);
+static_assert(LifecycleServiceRegisterUnitRemovedListenerFieldEnd == 120);
+static_assert(LifecycleServiceRegisterMonsterDropListenerFieldEnd == 128);
+inline constexpr uint32_t LifecycleServiceRegisterPlayerResurrectedListenerFieldEnd = offsetof(LifecycleService, registerPlayerResurrectedListener) + sizeof(Lifecycle::RegisterHostPlayerListenerFn);
+static_assert(sizeof(LifecycleService) == 136);
 
 }

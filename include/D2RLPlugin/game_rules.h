@@ -34,6 +34,39 @@ enum class Rule : uint32_t {
 	DodgeChanceMaxPercent = 6,
 	/// evade_chance_max_percent: highest chance for Evade to work. Range: 0 to 100. Default: 100.
 	EvadeChanceMaxPercent = 7,
+	/// The starting item limit for a monster death roll.
+	/// @since 0.6.0
+	MonsterDropItemCap = 8,
+	/// Controls how much Magic Find contributes to a Unique roll.
+	/// @since 0.6.0
+	MagicFindUniqueFactor = 9,
+	/// Controls how much Magic Find contributes to a Set roll.
+	/// @since 0.6.0
+	MagicFindSetFactor = 10,
+	/// Controls how much Magic Find contributes to a Rare roll.
+	/// @since 0.6.0
+	MagicFindRareFactor = 11,
+	/// The largest value accepted by the offline players command.
+	/// @since 0.6.0
+	PlayersCommandMax = 12,
+	/// Caps the count used for the monster life bonus, including the count from a Terror Zone.
+	/// @since 0.6.0
+	MonsterLifePlayersMax = 13,
+	/// Caps the count used for the monster experience bonus, including the count from a Terror Zone.
+	/// @since 0.6.0
+	MonsterExperiencePlayersMax = 14,
+	/// Scales the random monster density of each level.
+	/// @since 0.6.0
+	MonsterDensityPercent = 15,
+	/// Scales the minimum and maximum pack thresholds of each level.
+	/// @since 0.6.0
+	UniquePackCountPercent = 16,
+	/// The number of frames Baal waits between preparing and starting the next wave.
+	/// @since 0.6.0
+	BaalWaveDelayFrames = 17,
+	/// The largest number of offers the game tries to place in a gamble inventory.
+	/// @since 0.6.0
+	GambleOfferMax = 18,
 };
 
 /// Reports the outcome of a GameRuleService call.
@@ -65,6 +98,8 @@ using GetTotalMaxStackFn        = Result(__cdecl*)(const PluginContext* context,
 using GetRuntimeMaxSkillLevelFn = Result(__cdecl*)(const PluginContext* context, uint32_t skillId, uint32_t* maximum) noexcept;
 using CanAllocateSkillFn        = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, uint32_t skillId, bool* allowed) noexcept;
 using GetGameRuleFn             = Result(__cdecl*)(const PluginContext* context, Rule rule, int32_t* value) noexcept;
+using IsTownLevelFn = Result(__cdecl*)(const PluginContext* context, uint32_t levelId, bool* town) noexcept;
+using GetActTownFn = Result(__cdecl*)(const PluginContext* context, uint32_t act, uint32_t* levelId) noexcept;
 
 // These return the final rules after table data and D2RLoader changes. Ordinary
 // reads run on the UI thread or in a scheduled game-thread callback.
@@ -330,6 +365,12 @@ struct GameRuleService {
 	/// Reads the game rule in force. A client in a joined game reads the host's rule value.
 	///
 	/// A plugin cannot set a rule value.
+	/// The monster drop limit is 1 to 99. The offline players command maximum is 1 to 8.
+	/// Magic Find factors and monster life or experience caps are 0 to 2147483647.
+	/// A zero factor turns its reduction off. A zero cap keeps the game's count.
+	/// A positive life or experience cap also limits the count that a Terror Zone gives.
+	/// The density and pack percentages are 0 to 1000. The scaled density stops at 10000 and the pack thresholds at 255.
+	/// Baal's wave delay is 0 to 32767 frames. The gamble offer limit is 1 to 100.
 	/// @param context The plugin context. It must not be null.
 	/// @param rule The rule to read.
 	/// @param value Receives the rule value. It must not be null.
@@ -342,6 +383,35 @@ struct GameRuleService {
 	/// @when any
 	/// @since 0.6.0
 	GameRules::GetGameRuleFn             getGameRule;
+
+	/// Checks whether the game treats a level as a town, including plugin registrations.
+	/// @param context The plugin context.
+	/// @param levelId The level ID to check.
+	/// @param town Receives the answer. It must be writable.
+	/// @retval Success D2RLoader wrote the answer.
+	/// @retval InvalidArgument The context, output, or level ID is invalid.
+	/// @retval Unavailable The plugin context is inactive.
+	/// @retval CallbackFault D2RLoader could not write the answer.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	GameRules::IsTownLevelFn isTownLevel;
+
+	/// Reads the active game version's town level for an act.
+	/// @param context The plugin context.
+	/// @param act The zero-based act number.
+	/// @param levelId Receives the level ID. It must be writable.
+	/// @retval Success D2RLoader wrote the town level.
+	/// @retval InvalidArgument An argument or act number is invalid.
+	/// @retval NotFound The active bank does not define the act or town.
+	/// @retval Unavailable The plugin context or game version is unavailable.
+	/// @retval CallbackFault D2RLoader caught a fault.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.6.0
+	GameRules::GetActTownFn getActTown;
 };
 
 inline constexpr uint32_t GameRuleServiceSize                        = static_cast<uint32_t>(sizeof(GameRuleService));
@@ -351,13 +421,17 @@ inline constexpr uint32_t GameRuleServiceRegisterTownRuleFieldEnd    = static_ca
 inline constexpr uint32_t GameRuleServiceUnregisterTownRuleFieldEnd  = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownRule) + sizeof(GameRules::UnregisterTownRuleFn));
 inline constexpr uint32_t GameRuleServiceUnregisterTownLevelFieldEnd = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownLevel) + sizeof(GameRules::UnregisterTownLevelFn));
 inline constexpr uint32_t GameRuleServiceGetGameRuleFieldEnd         = static_cast<uint32_t>(offsetof(GameRuleService, getGameRule) + sizeof(GameRules::GetGameRuleFn));
+inline constexpr uint32_t GameRuleServiceIsTownLevelFieldEnd = offsetof(GameRuleService, isTownLevel) + sizeof(GameRules::IsTownLevelFn);
+inline constexpr uint32_t GameRuleServiceGetActTownFieldEnd = offsetof(GameRuleService, getActTown) + sizeof(GameRules::GetActTownFn);
 
 inline auto HasGameRuleServiceField(const GameRuleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == GameRuleService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<GameRuleService> && std::is_trivially_copyable_v<GameRuleService>);
-static_assert(sizeof(GameRuleService) == 80);
+static_assert(sizeof(GameRuleService) == 96);
+static_assert(offsetof(GameRuleService, isTownLevel) == 80);
+static_assert(offsetof(GameRuleService, getActTown) == 88);
 static_assert(offsetof(GameRuleService, registerTownLevel) == 40);
 static_assert(offsetof(GameRuleService, registerTownRule) == 48);
 static_assert(offsetof(GameRuleService, unregisterTownRule) == 56);

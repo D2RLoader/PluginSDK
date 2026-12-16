@@ -13,22 +13,9 @@ namespace D2RL {
 
 struct PluginContext;
 
-/// Identifies a player, a monster, an object, a missile, an item, or a tile.
-///
-/// The handle is not a native pointer. It holds no owner: a plugin can keep it and give it to another plugin.
-/// D2RLoader finds the unit again at each call. In host scope a call reads the host copy of the unit, and in client
-/// scope the client copy. A handle of a game that ended gives StaleHandle. A handle whose unit is not in the read copy
-/// gives NotFound. On a client this can change: a unit that comes into range again has the same handle.
-/// InvalidUnitHandle (zero) does not identify a unit.
-/// @origin d2rloader
-/// @since 0.6.0
-using UnitHandle = uint64_t;
-
-inline constexpr UnitHandle InvalidUnitHandle = 0;
-
-static_assert(sizeof(UnitHandle) == sizeof(uint64_t));
-
 namespace Units {
+
+inline constexpr uint32_t InvalidUnitId = Lifecycle::InvalidUnitId;
 
 /// Reports the outcome of a UnitService call.
 /// @origin d2rloader
@@ -189,6 +176,13 @@ struct MonsterInfo {
 	uint32_t superUniqueId;
 	/// Reserved. D2RLoader sets it to zero.
 	uint32_t reserved;
+	/// Up to nine MonUMod.txt row IDs in stock order. The first zero ends the list.
+	/// Read this field only when structSize is at least MonsterInfoUniqueModifiersFieldEnd.
+	uint8_t  uniqueModifiers[9];
+	uint8_t  reserved2[3];
+	/// The act in the matching Hireling.txt row, or zero when the monster is not a hireling.
+	/// Read this field only when structSize is at least MonsterInfoHirelingActFieldEnd.
+	uint32_t hirelingAct;
 };
 
 /// Selects the units for forEachUnit. The plugin fills it.
@@ -300,13 +294,16 @@ using ForEachPlayerFn      = Result(__cdecl*)(const PluginContext* context, Play
 using ForEachUnitFn        = Result(__cdecl*)(const PluginContext* context, const UnitQuery* query, UnitCallback callback, void* userData, uint32_t* count) noexcept;
 using GetSessionInfoFn     = Result(__cdecl*)(const PluginContext* context, SessionInfo* info) noexcept;
 using RollUnitRandomFn     = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t range, uint32_t* value) noexcept;
+using IsMonsterOfTypeFn    = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t type, bool* matches) noexcept;
 
 inline constexpr uint32_t UnitInfoSize            = static_cast<uint32_t>(sizeof(UnitInfo));
 inline constexpr uint32_t UnitInfoRequiredSize    = UnitInfoSize;
 inline constexpr uint32_t PlayerInfoSize          = static_cast<uint32_t>(sizeof(PlayerInfo));
 inline constexpr uint32_t PlayerInfoRequiredSize  = PlayerInfoSize;
 inline constexpr uint32_t MonsterInfoSize         = static_cast<uint32_t>(sizeof(MonsterInfo));
-inline constexpr uint32_t MonsterInfoRequiredSize = MonsterInfoSize;
+inline constexpr uint32_t MonsterInfoRequiredSize = 16;
+inline constexpr uint32_t MonsterInfoUniqueModifiersFieldEnd = static_cast<uint32_t>(offsetof(MonsterInfo, uniqueModifiers) + sizeof(MonsterInfo::uniqueModifiers));
+inline constexpr uint32_t MonsterInfoHirelingActFieldEnd = static_cast<uint32_t>(offsetof(MonsterInfo, hirelingAct) + sizeof(uint32_t));
 inline constexpr uint32_t UnitQuerySize           = static_cast<uint32_t>(sizeof(UnitQuery));
 inline constexpr uint32_t UnitQueryRequiredSize   = UnitQuerySize;
 inline constexpr uint32_t SessionInfoSize         = static_cast<uint32_t>(sizeof(SessionInfo));
@@ -336,8 +333,10 @@ static_assert(offsetof(PlayerInfo, classId) == 88);
 static_assert(offsetof(PlayerInfo, partyId) == 96);
 static_assert(offsetof(PlayerInfo, clientId) == 100);
 static_assert(offsetof(PlayerInfo, unitId) == 104);
-static_assert(sizeof(MonsterInfo) == 16);
+static_assert(sizeof(MonsterInfo) == 32);
 static_assert(offsetof(MonsterInfo, superUniqueId) == 8);
+static_assert(offsetof(MonsterInfo, uniqueModifiers) == MonsterInfoRequiredSize);
+static_assert(offsetof(MonsterInfo, hirelingAct) == 28);
 static_assert(sizeof(UnitQuery) == 48);
 static_assert(offsetof(UnitQuery, owner) == 16);
 static_assert(offsetof(UnitQuery, center) == 24);
@@ -513,7 +512,8 @@ struct UnitService {
 	/// @since 0.6.0
 	Units::GetPlayerInfoFn getPlayerInfo;
 
-	/// Copies the monster state of a unit: the type flags and the super unique row.
+	/// Copies the type flags, super unique row, unique modifiers, and hireling act of a monster.
+	/// D2RLoader writes at most the number of bytes supplied in info.structSize.
 	/// @param context The plugin context. It cannot be null.
 	/// @param unit The handle of a monster unit.
 	/// @param info Receives the copy. Set structSize to MonsterInfoSize. It cannot be null.
@@ -627,10 +627,30 @@ struct UnitService {
 	/// @when any
 	/// @since 0.6.0
 	Units::RollUnitRandomFn rollUnitRandom;
+
+	/// Tests the MonType.txt type of a monster, including its parent types.
+	/// @param context The plugin context. It cannot be null.
+	/// @param unit The handle of a monster unit.
+	/// @param type The MonType.txt row in the unit's table bank. Row zero never matches.
+	/// @param matches Receives the result. It cannot be null.
+	/// @retval Success matches has the result.
+	/// @retval InvalidArgument context or matches is null, unit is InvalidUnitHandle, or type is outside the table.
+	/// @retval Unavailable No game session or monster type table is available.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval StaleHandle The handle belongs to a game session that ended.
+	/// @retval NotFound The unit is not in the read copy.
+	/// @retval Unsupported The unit is not a monster, or it has no monster class data.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the unit or wrote matches.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.6.0
+	Units::IsMonsterOfTypeFn isMonsterOfType;
 };
 
 inline constexpr uint32_t UnitServiceSize                       = static_cast<uint32_t>(sizeof(UnitService));
-inline constexpr uint32_t UnitServiceRequiredSize               = UnitServiceSize;
+inline constexpr uint32_t UnitServiceRequiredSize               = 120;
 inline constexpr uint32_t UnitServiceHandleFromIdentityFieldEnd = static_cast<uint32_t>(offsetof(UnitService, handleFromIdentity) + sizeof(Units::HandleFromIdentityFn));
 inline constexpr uint32_t UnitServiceHandleFromPlayerFieldEnd   = static_cast<uint32_t>(offsetof(UnitService, handleFromPlayer) + sizeof(Units::HandleFromPlayerFn));
 inline constexpr uint32_t UnitServiceHandleFromItemFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, handleFromItem) + sizeof(Units::HandleFromItemFn));
@@ -645,6 +665,7 @@ inline constexpr uint32_t UnitServiceForEachPlayerFieldEnd      = static_cast<ui
 inline constexpr uint32_t UnitServiceForEachUnitFieldEnd        = static_cast<uint32_t>(offsetof(UnitService, forEachUnit) + sizeof(Units::ForEachUnitFn));
 inline constexpr uint32_t UnitServiceGetSessionInfoFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, getSessionInfo) + sizeof(Units::GetSessionInfoFn));
 inline constexpr uint32_t UnitServiceRollUnitRandomFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, rollUnitRandom) + sizeof(Units::RollUnitRandomFn));
+inline constexpr uint32_t UnitServiceIsMonsterOfTypeFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, isMonsterOfType) + sizeof(Units::IsMonsterOfTypeFn));
 
 inline auto HasUnitServiceField(const UnitService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == UnitService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -666,6 +687,7 @@ static_assert(offsetof(UnitService, forEachUnit) == 96);
 static_assert(offsetof(UnitService, getSessionInfo) == 104);
 static_assert(offsetof(UnitService, rollUnitRandom) == 112);
 static_assert(UnitServiceRollUnitRandomFieldEnd == 120);
-static_assert(sizeof(UnitService) == 120);
+static_assert(offsetof(UnitService, isMonsterOfType) == 120);
+static_assert(sizeof(UnitService) == 128);
 
 }

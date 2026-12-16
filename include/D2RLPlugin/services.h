@@ -75,6 +75,9 @@ enum class ServiceId : uint32_t {
 	/// Selects PluginDataService for plugin values of the shared, character, game, and unit scopes.
 	/// @since 0.6.0
 	PluginData          = 27,
+	/// Selects WorldService for treasure rolls and world actions.
+	/// @since 0.6.0
+	World               = 28,
 	/// Selects SoundService for playing and listening to game sounds.
 	/// @since 0.6.0
 	Sound               = 29,

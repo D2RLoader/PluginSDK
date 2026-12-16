@@ -373,6 +373,7 @@ const tableIcons: Record<string, string> = {
 	ThreadService: "mdi:clock-fast",
 	UnitService: "mdi:account-box-outline",
 	WidgetService: "mdi:widgets-outline",
+	WorldService: "mdi:map-outline",
 };
 
 function tableFolder(link: string, table: Table): MenuFolder {
