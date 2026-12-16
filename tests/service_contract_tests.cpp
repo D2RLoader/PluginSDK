@@ -64,7 +64,7 @@ static_assert(static_cast<uint32_t>(D2RL::Config::ConfigChangedCause::Write) == 
 static_assert(static_cast<uint32_t>(D2RL::Config::ConfigChangedCause::External) == 2);
 
 // Service IDs and field layouts shared with plugin DLLs.
-static_assert(sizeof(D2RL::ChatCommandService) == 40);
+static_assert(sizeof(D2RL::ChatCommandService) == 56);
 static_assert(alignof(D2RL::ChatCommandService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ChatCommandService::Id) == 22);
 static_assert(D2RL::ChatCommandService::AbiVersion == 1);
@@ -76,8 +76,20 @@ static_assert(offsetof(D2RL::ChatCommandService, reply) == 24);
 static_assert(D2RL::ChatCommandServiceRequiredSize == 32);
 static_assert(offsetof(D2RL::ChatCommandService, postLocalLine) == 32);
 static_assert(D2RL::ChatCommandServicePostLocalLineFieldEnd == 40);
+static_assert(offsetof(D2RL::ChatCommandService, sendChatLine) == 40);
+static_assert(D2RL::ChatCommandServiceSendChatLineFieldEnd == 48);
+static_assert(offsetof(D2RL::ChatCommandService, showUnitSpeech) == 48);
+static_assert(D2RL::ChatCommandServiceShowUnitSpeechFieldEnd == 56);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::NotFound) == 4);
 static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::OwnerMismatch) == 6);
 static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::Busy) == 7);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::WrongThread) == 8);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::NotAuthoritative) == 9);
+static_assert(static_cast<uint32_t>(D2RL::ChatCommands::Result::StaleHandle) == 10);
+static_assert(sizeof(D2RL::ChatCommands::ChatLineDescriptor) == 48);
+static_assert(D2RL::ChatCommands::ChatLineDescriptorRequiredSize == 41);
+static_assert(sizeof(D2RL::ChatCommands::UnitSpeechDescriptor) == 16);
+static_assert(D2RL::ChatCommands::UnitSpeechDescriptorRequiredSize == 16);
 
 static_assert(sizeof(D2RL::CustomTableService) == 40);
 static_assert(alignof(D2RL::CustomTableService) == 8);
@@ -1062,7 +1074,7 @@ static_assert(static_cast<uint32_t>(D2RL::Resources::Result::LimitReached) == 13
 static_assert(D2RL::CustomTables::TableRegistrationRequiredSize == 40);
 static_assert(D2RL::CustomTables::TableRegistrationExtendsTableFieldEnd == 48);
 
-static_assert(sizeof(D2RL::SharedEventService) == 72);
+static_assert(sizeof(D2RL::SharedEventService) == 120);
 static_assert(alignof(D2RL::SharedEventService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::SharedEventService::Id) == 9);
 static_assert(D2RL::SharedEventService::AbiVersion == 1);
@@ -1079,6 +1091,29 @@ static_assert(D2RL::SharedEventServiceGroundItemLabelFieldEnd == 56);
 static_assert(offsetof(D2RL::SharedEventService, registerItemTooltipEditListener) == 56);
 static_assert(offsetof(D2RL::SharedEventService, unregisterItemTooltipEditListener) == 64);
 static_assert(D2RL::SharedEventServiceItemTooltipEditFieldEnd == 72);
+static_assert(offsetof(D2RL::SharedEventService, registerInteractCandidateListener) == 72);
+static_assert(offsetof(D2RL::SharedEventService, unregisterInteractCandidateListener) == 80);
+static_assert(D2RL::SharedEventServiceInteractCandidateFieldEnd == 88);
+static_assert(offsetof(D2RL::SharedEventService, registerHoverDisplayListener) == 88);
+static_assert(offsetof(D2RL::SharedEventService, unregisterHoverDisplayListener) == 96);
+static_assert(D2RL::SharedEventServiceHoverDisplayFieldEnd == 104);
+static_assert(offsetof(D2RL::SharedEventService, registerSkillTooltipListener) == 104);
+static_assert(offsetof(D2RL::SharedEventService, unregisterSkillTooltipListener) == 112);
+static_assert(D2RL::SharedEventServiceSkillTooltipFieldEnd == 120);
+static_assert(D2RL::SharedEvents::GroundItemLabelEventSize == 72);
+static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hint) == 56);
+static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hintLength) == 64);
+static_assert(offsetof(D2RL::SharedEvents::GroundItemLabelEvent, hintCapacity) == 68);
+static_assert(D2RL::SharedEvents::InteractCandidateEventSize == 104);
+static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, score) == 88);
+static_assert(offsetof(D2RL::SharedEvents::InteractCandidateEvent, handle) == 96);
+static_assert(D2RL::SharedEvents::HoverDisplayEventSize == 152);
+static_assert(offsetof(D2RL::SharedEvents::HoverDisplayEvent, linesReplacement) == 136);
+static_assert(D2RL::SharedEvents::SkillTooltipEventSize == 48);
+static_assert(offsetof(D2RL::SharedEvents::SkillTooltipEvent, replacement) == 32);
+static_assert(D2RL::SharedEvents::InteractCandidateListenerSize == 32);
+static_assert(D2RL::SharedEvents::HoverDisplayListenerSize == 32);
+static_assert(D2RL::SharedEvents::SkillTooltipListenerSize == 32);
 
 static_assert(sizeof(D2RL::SkillService) == 56);
 static_assert(alignof(D2RL::SkillService) == 8);

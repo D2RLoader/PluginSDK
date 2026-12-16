@@ -2,6 +2,7 @@
 
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -262,6 +263,7 @@ struct UiMessageListener {
 /// Each listener sees the preceding valid text and palette edit. A fault or invalid edit keeps the preceding text
 /// and palette. To change only the palette, leave replacementLength at zero. The retained text must be valid UTF-8
 /// and fit in replacementCapacity, including the null terminator.
+/// Check structSize against offsetof(GroundItemLabelEvent, hintCapacity) + sizeof(uint32_t) before using the hint fields.
 /// @origin d2rloader
 /// @since 0.5.0
 struct GroundItemLabelEvent {
@@ -289,9 +291,20 @@ struct GroundItemLabelEvent {
 	/// The replacement buffer size in bytes, including room for the null terminator. D2RLoader sets it to 124.
 	/// Do not change it.
 	uint32_t    replacementCapacity;
+	/// The buffer for a UTF-8 hint after the name, for example a button glyph and "Take". Do not change the pointer.
+	/// It contains the preceding valid hint, or an empty string for the first listener. An invalid hint edit leaves it unchanged.
+	/// If the name, space, and hint do not fit together, D2RLoader displays the name alone and retains the hint for later listeners.
+	/// @since 0.6.0
+	char*       hint;
+	/// The hint length in bytes, excluding the null terminator. Set it to zero to remove the hint.
+	/// @since 0.6.0
+	uint32_t    hintLength;
+	/// The hint buffer size in bytes, including the null terminator. D2RLoader sets it to 64. Do not change it.
+	/// @since 0.6.0
+	uint32_t    hintCapacity;
 };
 
-/// Edits the text or color of a ground item label before the game measures it.
+/// Edits the text, color, or hint of a ground item label before the game measures it.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The label event, including the current text and the writable replacement buffer. It is valid only during
 /// the callback.
@@ -422,6 +435,208 @@ struct ItemTooltipEditListener {
 // unregisters every listener when its owner plugin unloads. A listener may
 // unregister itself from its callback.
 
+/// Selects whether a unit can remain a candidate for controller Interact.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class InteractDecision : uint32_t {
+	/// Keep the candidate in native selection with its current score.
+	Native = 0,
+	/// Exclude the candidate from Interact. Later listeners cannot reverse this decision.
+	Reject = 1,
+};
+
+/// Holds a controller Interact candidate and its current score and decision. D2RLoader fills the event.
+///
+/// Each listener sees the preceding score and decision. After the first Reject, later listeners still run.
+/// The event and its pointers are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct InteractCandidateEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to InteractCandidateEventSize.
+	uint32_t         structSize;
+	/// The native target category: 0 player, 1 monster, 2 object, 3 item, 4 room tile, 5 non-attackable monster,
+	/// 6 monster corpse, 7 own pet, 8 ally, 9 player corpse, 10 attackable unit with a hostile relation, 11 unused.
+	uint32_t         category;
+	/// A copy of the candidate's unit information.
+	Units::UnitInfo  unit;
+	/// The decision for this candidate. D2RLoader starts with Native.
+	InteractDecision decision;
+	/// The distance between the local player and the candidate, in subtiles.
+	float            distance;
+	/// The candidate score. D2RLoader starts with the stock score. A score of -1.0 or lower cannot win.
+	float            score;
+	/// The candidate handle for this plugin, or InvalidUnitHandle if no handle is available.
+	UnitHandle       handle;
+};
+
+/// Edits the score or decision only for a controller Interact candidate. A mouse hover does not call this listener.
+///
+/// D2RLoader calls this once per candidate per slot scan in a client update. Return quickly.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The candidate. It is valid only during this call.
+/// @param userData The pointer supplied by the plugin at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using InteractCandidateCallback = void(__cdecl*)(const PluginContext* context, InteractCandidateEvent* event, void* userData) noexcept;
+
+/// Holds the settings a plugin supplies to edit controller Interact candidates.
+/// @origin d2rloader
+/// @since 0.6.0
+struct InteractCandidateListener {
+	/// The size of this structure in bytes. Set it to at least InteractCandidateListenerSize.
+	uint32_t                  structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t                  flags;
+	/// Higher priorities run first. Equal priorities run in registration order.
+	int32_t                   priority;
+	uint32_t                  reserved;
+	/// The function that edits a candidate. It must not be null.
+	InteractCandidateCallback callback;
+	/// A plugin pointer passed unchanged to the callback. It can be null.
+	void*                     userData;
+};
+
+/// Identifies which kind of unit a hover display describes.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class HoverDisplayKind : uint32_t {
+	/// A monster with a name and detail lines.
+	Monster = 0,
+	/// An object, such as a door.
+	Object  = 1,
+	/// A non-player character with a name display.
+	Npc     = 2,
+	/// A player with a name display.
+	Player  = 3,
+};
+
+/// Holds the name and detail lines of a unit hover display. D2RLoader fills the event.
+///
+/// Each listener receives the preceding valid text and color. Write null-terminated UTF-8 without embedded null bytes.
+/// A replacement that consists only of @ followed by a localization key uses that key in the plugin's namespace.
+/// An invalid replacement keeps the preceding text. The event and its pointers are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HoverDisplayEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to HoverDisplayEventSize.
+	uint32_t         structSize;
+	/// The kind of unit display.
+	HoverDisplayKind kind;
+	/// A copy of the hovered unit's information.
+	Units::UnitInfo  unit;
+	/// The unit handle for this plugin, or InvalidUnitHandle if no handle is available.
+	UnitHandle       handle;
+	/// The current null-terminated name, without its outer color marker.
+	const char*      name;
+	/// The name length in UTF-8 bytes, excluding the null terminator.
+	uint32_t         nameLength;
+	/// The native font palette index for the name. Set it to a value from 0 to 38 to change the color.
+	uint32_t         palette;
+	/// The initially empty buffer for a replacement name. Do not change the pointer.
+	char*            nameReplacement;
+	/// The replacement name length in bytes, excluding the null terminator. Leave it at zero to keep the name.
+	uint32_t         nameReplacementLength;
+	/// The name buffer size in bytes, including the null terminator. D2RLoader sets it to 128. Do not change it.
+	uint32_t         nameReplacementCapacity;
+	/// The current monster details, joined with newline bytes and null-terminated. Null for other kinds.
+	const char*      lines;
+	/// The detail text length in UTF-8 bytes, excluding the null terminator. Zero for other kinds.
+	uint32_t         linesLength;
+	/// The replacement detail length in bytes, excluding the null terminator. Leave it at zero to keep the details.
+	uint32_t         linesReplacementLength;
+	/// The initially empty buffer that replaces all monster details. To add a line, copy the existing lines first.
+	/// Null for other kinds. Do not change the pointer.
+	char*            linesReplacement;
+	/// The detail buffer size in bytes, including the null terminator. It is 1024 for monsters and zero for other kinds.
+	/// Do not change it.
+	uint32_t         linesReplacementCapacity;
+	uint32_t         reserved;
+};
+
+/// Edits the name, color, or monster detail lines in a unit hover display.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The display text and unit. It is valid only during this call.
+/// @param userData The pointer supplied by the plugin at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using HoverDisplayCallback = void(__cdecl*)(const PluginContext* context, HoverDisplayEvent* event, void* userData) noexcept;
+
+/// Holds the settings a plugin supplies to edit a unit hover display.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HoverDisplayListener {
+	/// The size of this structure in bytes. Set it to at least HoverDisplayListenerSize.
+	uint32_t             structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t             flags;
+	/// Higher priorities run first. Equal priorities run in registration order.
+	int32_t              priority;
+	uint32_t             reserved;
+	/// The function that edits the hover display. It must not be null.
+	HoverDisplayCallback callback;
+	/// A plugin pointer passed unchanged to the callback. It can be null.
+	void*                userData;
+};
+
+/// Holds the complete displayed skill tooltip. D2RLoader fills the event.
+///
+/// Each listener receives the preceding valid text. An invalid edit keeps that text.
+/// The event and its pointers are valid only during the callback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct SkillTooltipEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to SkillTooltipEventSize.
+	uint32_t    structSize;
+	/// The native skill ID.
+	uint32_t    skillId;
+	/// The number of hard points in the skill.
+	uint32_t    baseLevel;
+	/// The effective skill level, including bonuses, as shown in the tooltip.
+	uint32_t    level;
+	/// The complete current null-terminated tooltip text in native storage order.
+	const char* text;
+	/// The current tooltip length in UTF-8 bytes, excluding the null terminator.
+	uint32_t    length;
+	/// The replacement length in bytes, excluding the null terminator. Leave it at zero to keep the text.
+	uint32_t    replacementLength;
+	/// The initially empty buffer for null-terminated UTF-8 without embedded null bytes. Do not change the pointer.
+	char*       replacement;
+	/// The replacement buffer size in bytes, including the null terminator. D2RLoader sets it to 4096. Do not change it.
+	uint32_t    replacementCapacity;
+	uint32_t    reserved;
+};
+
+/// Edits the complete text of a skill tooltip before display.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The skill and its tooltip text. It is valid only during this call.
+/// @param userData The pointer supplied by the plugin at registration.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using SkillTooltipCallback = void(__cdecl*)(const PluginContext* context, SkillTooltipEvent* event, void* userData) noexcept;
+
+/// Holds the settings a plugin supplies to edit skill tooltips.
+/// @origin d2rloader
+/// @since 0.6.0
+struct SkillTooltipListener {
+	/// The size of this structure in bytes. Set it to at least SkillTooltipListenerSize.
+	uint32_t             structSize;
+	/// Listener flags. Set this field to zero.
+	uint32_t             flags;
+	/// Higher priorities run first. Equal priorities run in registration order.
+	int32_t              priority;
+	uint32_t             reserved;
+	/// The function that edits the tooltip. It must not be null.
+	SkillTooltipCallback callback;
+	/// A plugin pointer passed unchanged to the callback. It can be null.
+	void*                userData;
+};
+
 inline constexpr uint32_t ItemTooltipEventSize            = static_cast<uint32_t>(sizeof(ItemTooltipEvent));
 inline constexpr uint32_t ItemTooltipEventRequiredSize    = ItemTooltipEventSize;
 inline constexpr uint32_t UiMessageEventSize              = static_cast<uint32_t>(sizeof(UiMessageEvent));
@@ -434,15 +649,27 @@ inline constexpr uint32_t GroundItemLabelEventSize        = static_cast<uint32_t
 inline constexpr uint32_t GroundItemLabelListenerSize     = static_cast<uint32_t>(sizeof(GroundItemLabelListener));
 inline constexpr uint32_t ItemTooltipEditEventSize        = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
 inline constexpr uint32_t ItemTooltipEditListenerSize     = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
+inline constexpr uint32_t InteractCandidateEventSize      = static_cast<uint32_t>(sizeof(InteractCandidateEvent));
+inline constexpr uint32_t InteractCandidateListenerSize   = static_cast<uint32_t>(sizeof(InteractCandidateListener));
+inline constexpr uint32_t HoverDisplayEventSize           = static_cast<uint32_t>(sizeof(HoverDisplayEvent));
+inline constexpr uint32_t HoverDisplayListenerSize        = static_cast<uint32_t>(sizeof(HoverDisplayListener));
+inline constexpr uint32_t SkillTooltipEventSize           = static_cast<uint32_t>(sizeof(SkillTooltipEvent));
+inline constexpr uint32_t SkillTooltipListenerSize        = static_cast<uint32_t>(sizeof(SkillTooltipListener));
 
-using RegisterItemTooltipListenerFn       = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterItemTooltipListenerFn     = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
-using RegisterUiMessageListenerFn         = Result(__cdecl*)(const PluginContext* context, const UiMessageListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterUiMessageListenerFn       = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
-using RegisterGroundItemLabelListenerFn   = Result(__cdecl*)(const PluginContext* context, const GroundItemLabelListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterGroundItemLabelListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
-using RegisterItemTooltipEditListenerFn   = Result(__cdecl*)(const PluginContext* context, const ItemTooltipEditListener* listener, ListenerHandle* handle) noexcept;
-using UnregisterItemTooltipEditListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterItemTooltipListenerFn         = Result(__cdecl*)(const PluginContext* context, const ItemTooltipListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterItemTooltipListenerFn       = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterUiMessageListenerFn           = Result(__cdecl*)(const PluginContext* context, const UiMessageListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterUiMessageListenerFn         = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterGroundItemLabelListenerFn     = Result(__cdecl*)(const PluginContext* context, const GroundItemLabelListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterGroundItemLabelListenerFn   = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterItemTooltipEditListenerFn     = Result(__cdecl*)(const PluginContext* context, const ItemTooltipEditListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterItemTooltipEditListenerFn   = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterInteractCandidateListenerFn   = Result(__cdecl*)(const PluginContext* context, const InteractCandidateListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterInteractCandidateListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterHoverDisplayListenerFn        = Result(__cdecl*)(const PluginContext* context, const HoverDisplayListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterHoverDisplayListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterSkillTooltipListenerFn        = Result(__cdecl*)(const PluginContext* context, const SkillTooltipListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterSkillTooltipListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(UiMessageAction) == sizeof(uint32_t));
@@ -461,14 +688,29 @@ static_assert(sizeof(ItemTooltipListener) == 48);
 static_assert(sizeof(UiMessageListener) == 32);
 static_assert(std::is_standard_layout_v<GroundItemLabelEvent> && std::is_trivially_copyable_v<GroundItemLabelEvent>);
 static_assert(std::is_standard_layout_v<GroundItemLabelListener> && std::is_trivially_copyable_v<GroundItemLabelListener>);
-static_assert(sizeof(GroundItemLabelEvent) == 56);
+static_assert(sizeof(GroundItemLabelEvent) == 72);
 static_assert(offsetof(GroundItemLabelEvent, replacement) == 40);
+static_assert(offsetof(GroundItemLabelEvent, hint) == 56);
 static_assert(sizeof(GroundItemLabelListener) == 32);
 static_assert(std::is_standard_layout_v<ItemTooltipEditEvent> && std::is_trivially_copyable_v<ItemTooltipEditEvent>);
 static_assert(std::is_standard_layout_v<ItemTooltipEditListener> && std::is_trivially_copyable_v<ItemTooltipEditListener>);
 static_assert(sizeof(ItemTooltipEditEvent) == 72);
 static_assert(offsetof(ItemTooltipEditEvent, replacement) == 56);
 static_assert(sizeof(ItemTooltipEditListener) == 32);
+static_assert(sizeof(InteractDecision) == 4);
+static_assert(sizeof(HoverDisplayKind) == 4);
+static_assert(std::is_standard_layout_v<InteractCandidateEvent> && std::is_trivially_copyable_v<InteractCandidateEvent>);
+static_assert(std::is_standard_layout_v<HoverDisplayEvent> && std::is_trivially_copyable_v<HoverDisplayEvent>);
+static_assert(std::is_standard_layout_v<SkillTooltipEvent> && std::is_trivially_copyable_v<SkillTooltipEvent>);
+static_assert(std::is_standard_layout_v<InteractCandidateListener> && std::is_trivially_copyable_v<InteractCandidateListener>);
+static_assert(std::is_standard_layout_v<HoverDisplayListener> && std::is_trivially_copyable_v<HoverDisplayListener>);
+static_assert(std::is_standard_layout_v<SkillTooltipListener> && std::is_trivially_copyable_v<SkillTooltipListener>);
+static_assert(sizeof(InteractCandidateEvent) == 104);
+static_assert(sizeof(HoverDisplayEvent) == 152);
+static_assert(sizeof(SkillTooltipEvent) == 48);
+static_assert(sizeof(InteractCandidateListener) == 32);
+static_assert(sizeof(HoverDisplayListener) == 32);
+static_assert(sizeof(SkillTooltipListener) == 32);
 
 }
 
@@ -559,7 +801,7 @@ struct SharedEventService {
 	/// @when any
 	/// @since 0.2.0
 	SharedEvents::UnregisterUiMessageListenerFn       unregisterUiMessageListener;
-	/// Registers a listener that edits the name or color on a ground item label.
+	/// Registers a listener that edits the name, color, or hint on a ground item label.
 	///
 	/// On the UI thread, before D2R measures the label, the callback receives the localized name without its outer
 	/// color marker, the quality, the ethereal flag, the actual socket count, and the palette index. The item
@@ -569,6 +811,9 @@ struct SharedEventService {
 	/// null byte. replacementCapacity includes that byte. Leave replacementLength at zero to keep the name.
 	/// To change only the color, set palette to a value from 0 to 38. The retained name must be valid UTF-8 and
 	/// fit, including its final null byte. The text and replacement pointers are valid only during the callback.
+	///
+	/// A hint does not affect which name edits are valid. If the name, space, and hint do not fit together,
+	/// D2RLoader displays the name alone and retains the hint for later listeners.
 	///
 	/// Higher priorities run first. Equal priorities run in registration order. Each listener sees the preceding
 	/// valid edit. A fault or invalid edit keeps the preceding text and color. D2RLoader removes the listener
@@ -650,6 +895,108 @@ struct SharedEventService {
 	/// @when any
 	/// @since 0.5.0
 	SharedEvents::UnregisterItemTooltipEditListenerFn unregisterItemTooltipEditListener;
+	/// Registers a listener that scores or rejects candidates only for controller Interact. A mouse hover gives no event.
+	///
+	/// The game's type rules still apply. For example, a ground item never replaces a Town Portal as the target,
+	/// regardless of their scores. A changed score decides between candidates that no type rule orders.
+	///
+	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least InteractCandidateListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader could not read listener or write to handle because of a fault.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::RegisterInteractCandidateListenerFn   registerInteractCandidateListener;
+	/// Removes a controller Interact candidate listener.
+	///
+	/// A listener can remove itself. A call from another thread waits for its running callback to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerInteractCandidateListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No Interact candidate listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable D2RLoader could not lock the registry or wait for the callback.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::UnregisterInteractCandidateListenerFn unregisterInteractCandidateListener;
+	/// Registers a listener that edits the name, color, or detail lines in a unit hover display.
+	///
+	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least HoverDisplayListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader could not read listener or write to handle because of a fault.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::RegisterHoverDisplayListenerFn        registerHoverDisplayListener;
+	/// Removes a unit hover display listener.
+	///
+	/// A listener can remove itself. A call from another thread waits for its running callback to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerHoverDisplayListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No hover display listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable D2RLoader could not lock the registry or wait for the callback.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::UnregisterHoverDisplayListenerFn      unregisterHoverDisplayListener;
+	/// Registers a listener that edits the complete text of a skill tooltip.
+	///
+	/// D2RLoader removes the listener after three callback faults or when the plugin unloads.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Use structSize of at least SkillTooltipListenerSize.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success The listener is registered and handle contains its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
+	/// @retval Unavailable D2RLoader could not allocate or save the registration.
+	/// @retval CallbackFault D2RLoader could not read listener or write to handle because of a fault.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::RegisterSkillTooltipListenerFn        registerSkillTooltipListener;
+	/// Removes a skill tooltip listener.
+	///
+	/// A listener can remove itself. A call from another thread waits for its running callback to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerSkillTooltipListener.
+	/// @retval Success The listener is removed.
+	/// @retval NotFound No skill tooltip listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for context.
+	/// @retval Unavailable D2RLoader could not lock the registry or wait for the callback.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::UnregisterSkillTooltipListenerFn      unregisterSkillTooltipListener;
 };
 
 inline constexpr uint32_t SharedEventServiceSize         = static_cast<uint32_t>(sizeof(SharedEventService));
@@ -658,12 +1005,21 @@ inline constexpr uint32_t SharedEventServiceGroundItemLabelFieldEnd
     = static_cast<uint32_t>(offsetof(SharedEventService, unregisterGroundItemLabelListener) + sizeof(SharedEvents::UnregisterGroundItemLabelListenerFn));
 inline constexpr uint32_t SharedEventServiceItemTooltipEditFieldEnd
     = static_cast<uint32_t>(offsetof(SharedEventService, unregisterItemTooltipEditListener) + sizeof(SharedEvents::UnregisterItemTooltipEditListenerFn));
+inline constexpr uint32_t SharedEventServiceInteractCandidateFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterInteractCandidateListener) + sizeof(SharedEvents::UnregisterInteractCandidateListenerFn));
+inline constexpr uint32_t SharedEventServiceHoverDisplayFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterHoverDisplayListener) + sizeof(SharedEvents::UnregisterHoverDisplayListenerFn));
+inline constexpr uint32_t SharedEventServiceSkillTooltipFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterSkillTooltipListener) + sizeof(SharedEvents::UnregisterSkillTooltipListenerFn));
 
 inline auto HasSharedEventServiceField(const SharedEventService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == SharedEventService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<SharedEventService> && std::is_trivially_copyable_v<SharedEventService>);
-static_assert(sizeof(SharedEventService) == 72);
+static_assert(sizeof(SharedEventService) == 120);
+static_assert(offsetof(SharedEventService, registerInteractCandidateListener) == 72);
+static_assert(offsetof(SharedEventService, registerHoverDisplayListener) == 88);
+static_assert(offsetof(SharedEventService, registerSkillTooltipListener) == 104);
 
 }
