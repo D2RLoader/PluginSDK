@@ -6,6 +6,10 @@ hooks on presentation, resizing, queue submission, or swap chain creation.
 It uses `InputService` instead of a Win32 platform backend. Do not replace
 the game window procedure.
 
+D2RLoader loads the Direct3D 12 library that the game uses before the plugins,
+so a plugin imports `d3d12.dll` in the normal way and does not ship its own
+`d3d12.dll`.
+
 ## Build the example
 
 The [sample plugin](../examples/imgui-renderer/imgui_renderer_sample_plugin.cpp)

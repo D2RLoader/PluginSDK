@@ -247,6 +247,10 @@ owns its Dear ImGui context and gets pointer and text input through the SDK.
 The [own renderer guide](../docs/own-renderer.md) shows how to build this opt-in
 example and explains the graphics and input callbacks.
 
+D2RLoader loads the Direct3D 12 library that the game uses before the plugins,
+so a plugin imports `d3d12.dll` in the normal way and does not ship its own
+`d3d12.dll`.
+
 ## Shared events plugin
 
 `shared-events` adds a white line below Durability on an item tooltip. If the
