@@ -1166,7 +1166,7 @@ struct WidgetService {
 	Widgets::SetTabSelectionFn setTabSelection;
 
 	/// Loads a child widget tree and adds it to an open panel of the calling plugin.
-	/// D2RLoader removes the child when the panel closes or the plugin unloads.
+	/// D2RLoader removes the child and its nested layouts when the panel closes or the plugin unloads.
 	/// @param context The plugin context.
 	/// @param parent A widget in an open panel of the calling plugin.
 	/// @param layoutId The local layout ID. D2RLoader loads data/global/ui/layouts/<plugin-id>/<layoutId>hd.json.
