@@ -51,7 +51,7 @@ enum class Result : uint32_t {
 	WrongThread      = 8,
 	/// The handle does not match a canvas in a running frame callback.
 	StaleCanvas      = 9,
-	/// The text is longer than MaxTextBytes or the canvas already has 64 pushed clips.
+	/// The call exceeds a limit on input, drawing, or resources. See the limits for the function.
 	/// @since 0.6.0
 	LimitReached     = 10,
 	/// D2RLoader caught a fault during the service call, for example while reading input or writing output.
@@ -600,7 +600,7 @@ struct FontDescription {
 	FontSource  source;
 	/// Set this to zero.
 	uint32_t    reserved;
-	/// A null-terminated UTF-8 game face, data/ path, or system family name.
+	/// A nonempty UTF-8 game face, data/ path, or system family name. Use at most 512 bytes before the terminating null.
 	const char* name;
 };
 
@@ -1257,8 +1257,11 @@ struct OverlayService {
 	Overlay::LoadImageFn loadImage;
 
 	/// Copies new pixels to an image from createImage. They are visible from the next frame.
-	/// An update during a frame needs memory for a second copy of the changed pixels until that frame ends.
-	/// This copy does not count toward the image limit.
+	///
+	/// D2RLoader copies the input rectangle first. During a frame, the first update of an image allocates a second
+	/// image until the frame ends. Even a one-pixel update can copy the whole image (up to 256 MiB) while other
+	/// image operations wait for the same lock. Later updates in that frame use the same copy. The copy does not
+	/// count toward the image limit.
 	/// @param context The plugin context.
 	/// @param handle The image to update.
 	/// @param rectangle The destination texel rectangle, or null for the whole image.
@@ -1329,7 +1332,8 @@ struct OverlayService {
 	/// @param indexCount Number of indices, a positive multiple of three.
 	/// @retval Success D2RLoader accepted the drawing.
 	/// @retval InvalidArgument A required pointer or canvas is missing, or a vertex, index, or count is invalid.
-	/// @retval LimitReached vertexCount exceeds 65,536.
+	/// @retval LimitReached vertexCount exceeds 65,536, or this call alone needs more than 4,294,967,295 upload bytes
+	/// including the projection, vertices, indices and alignment.
 	/// @retval NotFound No live image has the specified nonzero handle.
 	/// @retval OwnerMismatch The canvas or image belongs to another plugin instance.
 	/// @retval StaleCanvas The canvas is from a different invocation.
@@ -1412,6 +1416,11 @@ struct OverlayService {
 	Overlay::DrawFilledCircleFn drawFilledCircle;
 
 	/// Creates an owned font from a game face, a game resource file, or a system family.
+	///
+	/// Reading a game face or resource file temporarily uses one of the plugin's 16 open game files. This also
+	/// applies when D2RLoader needs to read the global face for a missing glyph. If the read fails temporarily,
+	/// drawing and measurement return the error instead of caching a substitute. D2RLoader can retry the read for
+	/// that font after one second, or use the face as soon as another font loads it.
 	/// @param context The plugin context.
 	/// @param description The font source, name, and fallback options.
 	/// @param handle Receives a font handle to release with releaseFont.
@@ -1419,7 +1428,8 @@ struct OverlayService {
 	/// @retval InvalidArgument A required pointer is null, the request is too small, or the name is invalid.
 	/// @retval Unsupported A source, flag, reserved field, or font format is unsupported.
 	/// @retval NotFound The named font or file does not exist.
-	/// @retval LimitReached The plugin already owns 16 fonts.
+	/// @retval LimitReached The plugin already owns 16 fonts, the font file exceeds 64 MiB, or the plugin already
+	/// has 16 game files open when D2RLoader needs to open another one.
 	/// @retval NotAuthoritative The process runs only the game host.
 	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
 	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
@@ -1457,7 +1467,8 @@ struct OverlayService {
 	/// @param style The text size, layout, colors, and effects.
 	/// @retval Success D2RLoader accepted the text.
 	/// @retval InvalidArgument A required pointer, handle, position, or style value is invalid.
-	/// @retval LimitReached The text is longer than 4,096 bytes or exceeds the drawing limit.
+	/// @retval LimitReached The text exceeds 4,096 bytes, the font has no room for another glyph or outline, or
+	/// D2RLoader could not open the global face because the plugin had 16 game files open.
 	/// @retval NotFound No live font has this handle.
 	/// @retval Unsupported The style has an unsupported option or a nonzero reserved field.
 	/// @retval OwnerMismatch The canvas or font belongs to another plugin instance.
@@ -1482,7 +1493,8 @@ struct OverlayService {
 	/// @param bounds Receives bounds in pixels relative to the draw position.
 	/// @retval Success D2RLoader wrote the bounds.
 	/// @retval InvalidArgument A required pointer, handle, or style value is invalid.
-	/// @retval LimitReached The text is longer than 4,096 bytes or exceeds the layout limit.
+	/// @retval LimitReached The text exceeds 4,096 bytes, the font has no room for another glyph or outline, or
+	/// D2RLoader could not open the global face because the plugin had 16 game files open.
 	/// @retval NotFound No live font has this handle.
 	/// @retval Unsupported The style has an unsupported option or a nonzero reserved field.
 	/// @retval OwnerMismatch The font belongs to another plugin instance.
@@ -1499,15 +1511,16 @@ struct OverlayService {
 
 	/// Reads a named text style from the active layout profile. Read it again after the view mode changes.
 	/// @param context The plugin context.
-	/// @param name A null-terminated UTF-8 style name.
+	/// @param name A nonempty UTF-8 style name without the leading $. Use at most 512 bytes before the terminating null.
 	/// @param font Optional output for an owned font when the profile sets Font. Otherwise receives InvalidFontHandle.
 	/// @param style Required style output. Set structSize to TextStyleSize, flags to None, and reserved to zero before the call.
 	/// @param fields Required output mask of ProfileTextFields bits. An omitted field in style remains zero.
 	/// @retval Success D2RLoader wrote the fields that the profile sets.
 	/// @retval InvalidArgument A required pointer is null, the output is too small, or the name is invalid.
-	/// @retval LimitReached The plugin asked for a font and already owns 16 fonts.
+	/// @retval LimitReached D2RLoader needs to create a requested font and the file exceeds 64 MiB, the plugin
+	/// already owns 16 fonts, or the plugin already has 16 game files open.
 	/// @retval NotReady The game has no active profile.
-	/// @retval NotFound The profile has no style with that name.
+	/// @retval NotFound The profile has no style with that name, or D2RLoader could not find the requested font.
 	/// @retval Unsupported The output flags or reserved value, or a profile field, is unsupported.
 	/// @retval WrongThread The call came from outside the UI thread.
 	/// @retval NotAuthoritative The process runs only the game host.
