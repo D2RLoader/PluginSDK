@@ -746,11 +746,18 @@ struct TransactionResult {
 /// @since 0.2.0
 enum class ExistingItemOperationKind : uint32_t {
 	/// Uses debit to reduce the amount without consuming the whole item.
-	Debit = 1,
+	Debit               = 1,
 	/// Uses edit to change reversible fields on the item.
-	Edit  = 2,
+	Edit                = 2,
 	/// Uses move to place the same item in a storage grid.
-	Move  = 3,
+	Move                = 3,
+	/// Uses place to move the same item to the specified destination.
+	/// An insert into a socket happens after the other operations of the batch.
+	/// @since 0.6.0
+	Place               = 4,
+	/// Uses stashChange to change a material count without an input item.
+	/// @since 0.6.0
+	AdvancedStashChange = 5,
 };
 
 /// Describes a partial debit that the plugin requests in an existing item transaction.
@@ -785,6 +792,16 @@ struct ExistingItemMove {
 	ItemDestination destination;
 };
 
+/// Describes a change to a material count in the transaction player's Advanced Stash.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ExistingItemStashChange {
+	/// The base item class ID of the material.
+	uint32_t classId;
+	/// The signed number of items to add or subtract.
+	int32_t  delta;
+};
+
 inline constexpr uint32_t AllExistingItemEditFields = EditFieldBit(EditField::Durability) | EditFieldBit(EditField::Identified) | EditFieldBit(EditField::ItemLevel);
 
 /// Describes one operation that the plugin requests on an existing item. It keeps the item's handle and native identity.
@@ -803,18 +820,29 @@ struct ExistingItemOperation {
 	ExistingItemOperationKind kind;
 	/// Reserved. Set this field to zero.
 	uint32_t                  reserved;
-	/// The handle of the item to change. Each handle can appear only once in the transaction.
+	/// The handle of the item to change. Each valid handle can appear only once in the transaction.
+	/// Set it to InvalidItemHandle for AdvancedStashChange.
 	ItemHandle                item;
 
 	union {
 		/// The amount to subtract when kind is Debit.
-		ExistingItemDebit debit;
+		ExistingItemDebit       debit;
 		/// The reversible field changes to apply when kind is Edit.
-		ExistingItemEdit  edit;
+		ExistingItemEdit        edit;
 		/// The destination to use when kind is Move.
-		ExistingItemMove  move;
+		ExistingItemMove        move;
 		/// Reserved storage for the union. No value of kind selects this field.
-		uint8_t           reservedData[32];
+		uint8_t                 reservedData[32];
+	};
+
+	// Place reads place. AdvancedStashChange reads stashChange. Other kinds ignore this union.
+	union {
+		/// The destination when kind is Place. The entry must include ExistingItemOperationPlaceFieldEnd.
+		/// @since 0.6.0
+		ItemPlace               place;
+		/// The change to a material count when kind is AdvancedStashChange. The entry must include ExistingItemOperationStashChangeFieldEnd.
+		/// @since 0.6.0
+		ExistingItemStashChange stashChange;
 	};
 };
 
@@ -893,6 +921,29 @@ enum class GroundPickupPlacement : uint32_t {
 	Automatic = 0,
 	/// Puts the item on the player's empty cursor.
 	Cursor    = 1,
+	/// Uses the request's place. The cursor can hold another item.
+	/// @since 0.6.0
+	Place     = 2,
+};
+
+/// Explains why a player could not pick up an item.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class GroundPickupRefusal : uint32_t {
+	/// There was no pickup refusal.
+	None           = 0,
+	/// The item was beyond the requested reach.
+	TooFar         = 1,
+	/// The line between the player and the item was blocked.
+	Blocked        = 2,
+	/// The item did not fit in the destination.
+	NoSpace        = 3,
+	/// The selected placement required an empty cursor.
+	CursorOccupied = 4,
+	/// The game did not let the player take the item.
+	NotAllowed     = 5,
+	/// The item was gone or was no longer on the ground nearby.
+	ItemGone       = 6,
 };
 
 /// Describes a ground item that the plugin wants the player to pick up as with a click. The line to the item must be clear.
@@ -907,10 +958,13 @@ struct GroundPickupRequest {
 	PlayerHandle          player;
 	/// The handle of the ground item. Use InventoryService::forEachGroundItem to find it.
 	ItemHandle            item;
-	/// Selects normal click placement or placement on the cursor.
+	/// Selects normal click placement, the cursor, or a specific container.
 	GroundPickupPlacement placement;
 	/// The reach in subtiles. Zero uses the game's normal reach of 4. The maximum is 50.
 	uint32_t              maxDistance;
+	/// The destination for Place: an automatic or exact place in the player's inventory, belt, or Cube.
+	/// @since 0.6.0
+	ItemPlace             place;
 };
 
 /// Holds the result of a pickup. The plugin supplies the buffer and D2RLoader fills it for pickUpGroundItem.
@@ -918,17 +972,54 @@ struct GroundPickupRequest {
 /// @since 0.5.0
 struct GroundPickupResult {
 	/// The size in bytes. Set it to GroundPickupResultSize before the call. D2RLoader also writes that size.
-	uint32_t      structSize;
+	uint32_t            structSize;
 	/// Pickup result flags. D2RLoader sets this field to zero.
-	uint32_t      flags;
+	uint32_t            flags;
 	/// The surviving item's handle, usually the request handle because the unit ID stays the same.
 	/// D2RLoader initializes it to InvalidItemHandle. It stays invalid if the item is gone or no handle is available.
-	ItemHandle    item;
-	/// Where the surviving item went: Belt, Inventory, or Cursor. D2RLoader initializes it to Unknown before pickup.
+	ItemHandle          item;
+	/// Where the surviving item went. D2RLoader initializes it to Unknown before pickup.
 	/// It stays Unknown if no item survives, for example when a scroll goes into a tome or the player picks up gold.
-	ItemContainer container;
+	ItemContainer       container;
 	/// Reserved. D2RLoader writes zero.
-	uint32_t      reserved;
+	uint32_t            reserved;
+	/// The reason for a pickup refusal, or None. D2RLoader writes it if the buffer includes this field.
+	/// @since 0.6.0
+	GroundPickupRefusal refusal;
+	uint32_t            reserved2;
+};
+
+/// Describes a withdrawal from the player's Advanced Stash. The plugin fills this request.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AdvancedStashWithdrawRequest {
+	/// The size in bytes. Set it to AdvancedStashWithdrawRequestSize.
+	uint32_t     structSize;
+	/// Request flags. Set this field to zero.
+	uint32_t     flags;
+	/// The player whose material count to reduce.
+	PlayerHandle player;
+	/// The base item class ID of the material.
+	uint32_t     classId;
+	/// The positive number of items to withdraw.
+	uint32_t     quantity;
+	/// The destination of the item that the withdrawal creates.
+	ItemPlace    place;
+};
+
+/// Holds the result of a withdrawal. The plugin supplies the buffer and D2RLoader fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AdvancedStashWithdrawResult {
+	/// The size in bytes. Set it to AdvancedStashWithdrawResultSize.
+	uint32_t   structSize;
+	/// Result flags. D2RLoader writes zero.
+	uint32_t   flags;
+	/// The handle of the item that the withdrawal created.
+	ItemHandle item;
+	/// The count left in the Advanced Stash after the withdrawal.
+	uint32_t   remainingCount;
+	uint32_t   reserved;
 };
 
 /// Selects whether the plugin requests a random affix or specifies its ID.
@@ -1085,6 +1176,8 @@ inline constexpr uint32_t TransactionResultRequiredSize                = Transac
 inline constexpr uint32_t ExistingItemOperationSize                    = static_cast<uint32_t>(sizeof(ExistingItemOperation));
 inline constexpr uint32_t ExistingItemOperationRequiredSize            = static_cast<uint32_t>(offsetof(ExistingItemOperation, move) + ItemDestinationRequiredSize);
 inline constexpr uint32_t ExistingItemOperationSharedStashPageFieldEnd = static_cast<uint32_t>(offsetof(ExistingItemOperation, move) + ItemDestinationSharedStashPageFieldEnd);
+inline constexpr uint32_t ExistingItemOperationPlaceFieldEnd           = static_cast<uint32_t>(offsetof(ExistingItemOperation, place) + sizeof(ItemPlace));
+inline constexpr uint32_t ExistingItemOperationStashChangeFieldEnd     = static_cast<uint32_t>(offsetof(ExistingItemOperation, stashChange) + sizeof(ExistingItemStashChange));
 inline constexpr uint32_t ExistingItemTransactionSize                  = static_cast<uint32_t>(sizeof(ExistingItemTransaction));
 inline constexpr uint32_t ExistingItemTransactionRequiredSize          = ExistingItemTransactionSize;
 inline constexpr uint32_t ExistingItemTransactionResultSize            = static_cast<uint32_t>(sizeof(ExistingItemTransactionResult));
@@ -1095,6 +1188,12 @@ inline constexpr uint32_t SplitStackResultSize                         = static_
 inline constexpr uint32_t SplitStackResultRequiredSize                 = SplitStackResultSize;
 inline constexpr uint32_t GroundPickupRequestSize                      = static_cast<uint32_t>(sizeof(GroundPickupRequest));
 inline constexpr uint32_t GroundPickupResultSize                       = static_cast<uint32_t>(sizeof(GroundPickupResult));
+inline constexpr uint32_t GroundPickupRequestPlaceFieldEnd             = static_cast<uint32_t>(offsetof(GroundPickupRequest, place) + sizeof(ItemPlace));
+inline constexpr uint32_t GroundPickupRequestRequiredSize              = static_cast<uint32_t>(offsetof(GroundPickupRequest, place));
+inline constexpr uint32_t GroundPickupResultRequiredSize               = static_cast<uint32_t>(offsetof(GroundPickupResult, refusal));
+inline constexpr uint32_t GroundPickupResultRefusalFieldEnd            = static_cast<uint32_t>(offsetof(GroundPickupResult, refusal) + sizeof(GroundPickupRefusal));
+inline constexpr uint32_t AdvancedStashWithdrawRequestSize             = static_cast<uint32_t>(sizeof(AdvancedStashWithdrawRequest));
+inline constexpr uint32_t AdvancedStashWithdrawResultSize              = static_cast<uint32_t>(sizeof(AdvancedStashWithdrawResult));
 inline constexpr uint32_t DefaultGroundPickupDistance                  = 4;
 inline constexpr uint32_t MaxGroundPickupDistance                      = 50;
 inline constexpr uint32_t AffixAugmentRequestSize                      = static_cast<uint32_t>(sizeof(AffixAugmentRequest));
@@ -1141,6 +1240,8 @@ using AugmentItemAffixFn               = Result(__cdecl*)(const PluginContext* c
 // a cursor item, or the item has no room. On a failure the item stays on the
 // ground.
 using PickUpGroundItemFn               = Result(__cdecl*)(const PluginContext* context, const GroundPickupRequest* request, GroundPickupResult* result) noexcept;
+using WithdrawAdvancedStashItemFn      = Result(__cdecl*)(const PluginContext* context, const AdvancedStashWithdrawRequest* request, AdvancedStashWithdrawResult* result) noexcept;
+using RefreshVendorStockFn             = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, UnitHandle vendor) noexcept;
 // Raw-pointer escape hatch. This requires PluginFlags::NativeHooks and the game
 // thread. The pointer expires when the synchronous callback returns. D2RLoader
 // does not validate or publish changes made through it.
@@ -1216,7 +1317,14 @@ static_assert(sizeof(ExistingItemMove) == 40);
 static_assert(offsetof(ExistingItemOperation, item) == 16);
 static_assert(ExistingItemOperationRequiredSize == 56);
 static_assert(ExistingItemOperationSharedStashPageFieldEnd == 60);
-static_assert(sizeof(ExistingItemOperation) == 64);
+static_assert(offsetof(ExistingItemStashChange, classId) == 0);
+static_assert(offsetof(ExistingItemStashChange, delta) == 4);
+static_assert(sizeof(ExistingItemStashChange) == 8);
+static_assert(offsetof(ExistingItemOperation, stashChange) == 64);
+static_assert(ExistingItemOperationStashChangeFieldEnd == 72);
+static_assert(offsetof(ExistingItemOperation, place) == 64);
+static_assert(ExistingItemOperationPlaceFieldEnd == 112);
+static_assert(sizeof(ExistingItemOperation) == 112);
 static_assert(offsetof(ExistingItemTransaction, operations) == 24);
 static_assert(ExistingItemTransactionRequiredSize == 32);
 static_assert(sizeof(ExistingItemTransaction) == 32);
@@ -1234,9 +1342,30 @@ static_assert(std::is_standard_layout_v<GroundPickupRequest> && std::is_triviall
 static_assert(std::is_standard_layout_v<GroundPickupResult> && std::is_trivially_copyable_v<GroundPickupResult>);
 static_assert(offsetof(GroundPickupRequest, item) == 16);
 static_assert(offsetof(GroundPickupRequest, maxDistance) == 28);
-static_assert(sizeof(GroundPickupRequest) == 32);
+static_assert(offsetof(GroundPickupRequest, place) == 32);
+static_assert(GroundPickupRequestPlaceFieldEnd == 80);
+static_assert(sizeof(GroundPickupRequest) == 80);
 static_assert(offsetof(GroundPickupResult, container) == 16);
-static_assert(sizeof(GroundPickupResult) == 24);
+static_assert(sizeof(GroundPickupRefusal) == sizeof(uint32_t));
+static_assert(offsetof(GroundPickupResult, refusal) == 24);
+static_assert(offsetof(GroundPickupResult, reserved2) == 28);
+static_assert(GroundPickupResultRefusalFieldEnd == 28);
+static_assert(sizeof(GroundPickupResult) == 32);
+static_assert(std::is_standard_layout_v<AdvancedStashWithdrawRequest> && std::is_trivially_copyable_v<AdvancedStashWithdrawRequest>);
+static_assert(offsetof(AdvancedStashWithdrawRequest, structSize) == 0);
+static_assert(offsetof(AdvancedStashWithdrawRequest, flags) == 4);
+static_assert(offsetof(AdvancedStashWithdrawRequest, player) == 8);
+static_assert(offsetof(AdvancedStashWithdrawRequest, classId) == 16);
+static_assert(offsetof(AdvancedStashWithdrawRequest, quantity) == 20);
+static_assert(offsetof(AdvancedStashWithdrawRequest, place) == 24);
+static_assert(sizeof(AdvancedStashWithdrawRequest) == 72);
+static_assert(std::is_standard_layout_v<AdvancedStashWithdrawResult> && std::is_trivially_copyable_v<AdvancedStashWithdrawResult>);
+static_assert(offsetof(AdvancedStashWithdrawResult, structSize) == 0);
+static_assert(offsetof(AdvancedStashWithdrawResult, flags) == 4);
+static_assert(offsetof(AdvancedStashWithdrawResult, item) == 8);
+static_assert(offsetof(AdvancedStashWithdrawResult, remainingCount) == 16);
+static_assert(offsetof(AdvancedStashWithdrawResult, reserved) == 20);
+static_assert(sizeof(AdvancedStashWithdrawResult) == 24);
 static_assert(sizeof(AffixAugmentRequest) == 64);
 static_assert(sizeof(AffixAugmentResult) == 40);
 static_assert(MakeItemCode("r01") == MakeItemCode('r', '0', '1', ' '));
@@ -1414,8 +1543,9 @@ struct ItemService {
 	/// Move accepts inventory, Cube, personal stash, active normal shared-stash tabs, and the current custom page.
 	/// Check SharedStashWrite for moves that use shared stash. Tab numbers start at zero.
 	///
-	/// D2RLoader plans moves together, so items can swap cells. If a move or edit fails after changes begin, D2RLoader
-	/// tries to restore the original items and locations.
+	/// A batch with Place or AdvancedStashChange checks each operation against the result of the earlier operations.
+	/// A batch with only Debit, Edit, or Move still plans moves together, so items can swap cells.
+	/// If a move or edit fails after changes begin, D2RLoader tries to restore the original items and locations.
 	/// @param context The plugin context.
 	/// @param transaction The batch. Pass 1 to 4,096 operations with the same structSize for every operation.
 	/// Set structSize to ExistingItemTransactionSize.
@@ -1424,6 +1554,8 @@ struct ItemService {
 	/// failureIndex is NoFailedOperation if no operation could be identified.
 	/// @retval Success Every operation committed. failureIndex is NoFailedOperation.
 	/// @retval Conflict An item does not fit, or the operations use incompatible grids or custom pages.
+	/// @retval NoSpace The item does not fit at its place, or the material count would exceed capacity.
+	/// @retval InsufficientQuantity The material count is smaller than the requested debit.
 	/// @retval Unsupported A debit would consume the whole item, or the batch uses an unsupported location or grid.
 	/// @retval NotFound A shared-stash tab or custom-page policy registration was not found.
 	/// @retval PolicyRejected The custom page does not allow the item.
@@ -1580,19 +1712,22 @@ struct ItemService {
 	Items::GetItemPreviewTooltipFn          getItemPreviewTooltip;
 	/// Picks up one ground item for a player. D2R moves it and sends the same item packets as for a click.
 	///
-	/// Get the item handle from InventoryService::forEachGroundItem. The cursor must be empty for both placement modes.
+	/// Get the item handle from InventoryService::forEachGroundItem. Automatic and Cursor require an empty cursor.
 	/// Automatic uses normal pickup rules, such as placing a scroll in a tome or a potion in the belt.
 	/// Cursor places the item on the cursor.
+	/// Place uses the specified container and allows an occupied cursor.
 	/// If D2R refuses pickup, the item stays on the ground. A fault after D2R accepts pickup does not undo it.
 	/// @param context The plugin context.
 	/// @param request The player, item, placement, and reach. Set structSize to GroundPickupRequestSize.
 	/// Reach is in subtiles. Zero uses 4, and the maximum is 50.
-	/// @param result Receives the handle and new container. Set structSize to GroundPickupResultSize.
+	/// @param result Receives the handle, new container, and reason for refusal. Set structSize to GroundPickupResultSize.
 	/// @retval Success D2R picked up the item. If it was absorbed, for example gold or a scroll added to a tome, the
 	/// handle is invalid and the container is Unknown. A surviving item usually keeps its handle. The handle can also
 	/// be invalid if D2RLoader could not register it.
 	/// @retval NotFound The resolved item is not on the ground nearby, is not selectable, is out of reach, or is blocked.
 	/// @retval Conflict The cursor is occupied, or D2R refused pickup, for example because the item does not fit.
+	/// @retval NoSpace The item does not fit at the requested place.
+	/// @retval Unsupported Place does not support the requested container or item kind.
 	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid.
 	/// @retval Busy The call did not come from a game callback.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
@@ -1758,7 +1893,50 @@ struct ItemService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
-	Items::GetAllowedBodyLocationsFn getAllowedBodyLocations;
+	Items::GetAllowedBodyLocationsFn   getAllowedBodyLocations;
+	/// Reduces an Advanced Stash count and creates the withdrawn item at a place of the player.
+	/// @param context The plugin context.
+	/// @param request The material, quantity, and destination.
+	/// @param result Receives the item handle and remaining count.
+	/// @retval Success The item was placed and the count changed.
+	/// @retval InsufficientQuantity The count is smaller than the requested amount.
+	/// @retval NoSpace The item does not fit at the destination.
+	/// @retval LimitReached D2RLoader could not keep a handle for the withdrawn item.
+	/// @retval Unsupported The place or item cannot represent the requested withdrawal.
+	/// @retval NotFound The material class or destination could not be found.
+	/// @retval Busy The call is outside a game callback.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the player handle.
+	/// @retval StaleHandle A handle no longer identifies a unit in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval CallbackFault D2RLoader caught a fault during the call. A result write can fail after the withdrawal.
+	/// @retval InvalidArgument A required pointer, size, flag, or argument is invalid.
+	/// @retval Unavailable The player has no Advanced Stash tab, or D2RLoader could not prepare the withdrawal.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Items::WithdrawAdvancedStashItemFn withdrawAdvancedStashItem;
+	/// Makes new stock for the vendor using the player's level. An open trade panel receives the new stock.
+	/// @param context The plugin context.
+	/// @param player The handle of the player who requests the stock.
+	/// @param vendor The unit handle of the vendor.
+	/// @retval Success The game built new stock.
+	/// @retval Busy The call did not come from a game callback, or another player is using the stock.
+	/// @retval InvalidArgument A required handle is invalid.
+	/// @retval NotFound The vendor is no longer in the game.
+	/// @retval Unsupported The unit is not a trade vendor.
+	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
+	/// @retval OwnerMismatch Another plugin owns the player handle.
+	/// @retval StaleHandle A handle no longer identifies a unit in this session.
+	/// @retval NotAuthoritative The session is not a local game or a TCP/IP host.
+	/// @retval Unavailable D2RLoader could not prepare the player or the vendor stock.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Items::RefreshVendorStockFn        refreshVendorStock;
 };
 
 inline constexpr uint32_t ItemServiceSize                   = static_cast<uint32_t>(sizeof(ItemService));
@@ -1772,6 +1950,7 @@ inline constexpr uint32_t ItemServicePreviewTooltipFieldEnd = static_cast<uint32
 inline constexpr uint32_t ItemServiceGroundPickupFieldEnd   = static_cast<uint32_t>(offsetof(ItemService, pickUpGroundItem) + sizeof(Items::PickUpGroundItemFn));
 inline constexpr uint32_t ItemServiceUnitReadsFieldEnd      = static_cast<uint32_t>(offsetof(ItemService, forEachSocketedItem) + sizeof(Items::ForEachSocketedItemFn));
 inline constexpr uint32_t ItemServiceRequirementsFieldEnd   = static_cast<uint32_t>(offsetof(ItemService, getAllowedBodyLocations) + sizeof(Items::GetAllowedBodyLocationsFn));
+inline constexpr uint32_t ItemServiceHostActionsFieldEnd    = static_cast<uint32_t>(offsetof(ItemService, refreshVendorStock) + sizeof(Items::RefreshVendorStockFn));
 
 inline constexpr auto HasItemServiceField(const ItemService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == ItemService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1814,6 +1993,9 @@ static_assert(offsetof(ItemService, getItemRequirements) == 168);
 static_assert(offsetof(ItemService, getAllowedBodyLocations) == 176);
 static_assert(ItemServiceUnitReadsFieldEnd == 168);
 static_assert(ItemServiceRequirementsFieldEnd == 184);
-static_assert(sizeof(ItemService) == 184);
+static_assert(offsetof(ItemService, withdrawAdvancedStashItem) == 184);
+static_assert(offsetof(ItemService, refreshVendorStock) == 192);
+static_assert(ItemServiceHostActionsFieldEnd == 200);
+static_assert(sizeof(ItemService) == 200);
 
 }

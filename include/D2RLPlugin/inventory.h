@@ -756,6 +756,104 @@ static_assert(PlayerPageCharmPolicyConfigurationItemCodeSize == 28);
 static_assert(sizeof(PlayerPageCharmPolicyConfiguration) == 32);
 static_assert(sizeof(ItemFilter) == 16);
 
+/// The number of item move requests that one plugin can have at a time: the requests that wait, the request in flight,
+/// and the requests whose result stays open while the character walks. One more gives LimitReached.
+/// @since 0.6.0
+inline constexpr uint32_t MaxPendingItemMovesPerPlugin = 64;
+/// The time that a request in flight waits for the answer of the host. Without an answer in this time the result is TimedOut.
+/// @since 0.6.0
+inline constexpr uint32_t ItemMoveTimeoutMilliseconds  = 5'000;
+
+/// The final result of an item move request.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ItemMoveOutcome : uint32_t {
+	/// The client copy of the item is at the target.
+	Applied   = 0,
+	/// The host answered, and the item is not at the target. A command wrapper that stopped a command also gives this result.
+	Refused   = 1,
+	/// The host gave no answer in ItemMoveTimeoutMilliseconds.
+	TimedOut  = 2,
+	/// The game ended before the result was known.
+	Cancelled = 3,
+};
+
+/// The result that D2RLoader gives to an ItemMoveCallback.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemMoveResult {
+	/// The size of this structure in bytes. D2RLoader sets it to ItemMoveResultSize.
+	uint32_t        structSize;
+	/// Result flags. D2RLoader sets this field to zero.
+	uint32_t        flags;
+	/// The request ID that requestItemMove returned.
+	uint64_t        requestId;
+	/// The final result of the request.
+	ItemMoveOutcome outcome;
+	/// Reserved. D2RLoader sets this field to zero.
+	uint32_t        reserved;
+	/// The handle of the item after the move, or InvalidItemHandle.
+	ItemHandle      item;
+};
+
+/// Receives the final result of an item move request. D2RLoader calls it one time for each request, on the client thread.
+/// It does not call it after the plugin unloads.
+/// @param context The context of the plugin that made the request.
+/// @param result The result. The pointer is valid only during this callback.
+/// @param userData The pointer from the request. It can be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using ItemMoveCallback = void(__cdecl*)(const PluginContext* context, const ItemMoveResult* result, void* userData) noexcept;
+
+/// Describes one item move for requestItemMove. The plugin fills this structure.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemMoveRequest {
+	/// The size of this structure in bytes. Set it to ItemMoveRequestSize.
+	uint32_t         structSize;
+	/// Request flags. Set this field to zero.
+	uint32_t         flags;
+	/// The item to move. For a vendor item, use the handle from UnitService::toItemHandle.
+	ItemHandle       item;
+	/// The place where the item goes. Set structSize to Items::ItemPlaceSize.
+	Items::ItemPlace target;
+	/// The number of items of a stack to move. Zero moves the whole stack.
+	uint32_t         quantity;
+	/// Reserved. Set this field to zero.
+	uint32_t         reserved;
+	/// Receives the final result. It cannot be null.
+	ItemMoveCallback callback;
+	/// A pointer that D2RLoader passes to callback. It can be null.
+	void*            userData;
+};
+
+inline constexpr uint32_t ItemMoveRequestSize = static_cast<uint32_t>(sizeof(ItemMoveRequest));
+inline constexpr uint32_t ItemMoveResultSize  = static_cast<uint32_t>(sizeof(ItemMoveResult));
+
+using RequestItemMoveFn = Result(__cdecl*)(const PluginContext* context, const ItemMoveRequest* request, uint64_t* requestId) noexcept;
+
+static_assert(sizeof(ItemMoveOutcome) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<ItemMoveRequest> && std::is_trivially_copyable_v<ItemMoveRequest>);
+static_assert(std::is_standard_layout_v<ItemMoveResult> && std::is_trivially_copyable_v<ItemMoveResult>);
+static_assert(offsetof(ItemMoveRequest, structSize) == 0);
+static_assert(offsetof(ItemMoveRequest, flags) == 4);
+static_assert(offsetof(ItemMoveRequest, item) == 8);
+static_assert(offsetof(ItemMoveRequest, target) == 16);
+static_assert(offsetof(ItemMoveRequest, quantity) == 64);
+static_assert(offsetof(ItemMoveRequest, reserved) == 68);
+static_assert(offsetof(ItemMoveRequest, callback) == 72);
+static_assert(offsetof(ItemMoveRequest, userData) == 80);
+static_assert(ItemMoveRequestSize == 88);
+static_assert(offsetof(ItemMoveResult, structSize) == 0);
+static_assert(offsetof(ItemMoveResult, flags) == 4);
+static_assert(offsetof(ItemMoveResult, requestId) == 8);
+static_assert(offsetof(ItemMoveResult, outcome) == 16);
+static_assert(offsetof(ItemMoveResult, reserved) == 20);
+static_assert(offsetof(ItemMoveResult, item) == 24);
+static_assert(ItemMoveResultSize == 32);
+
 }
 
 struct InventoryService {
@@ -1247,6 +1345,59 @@ struct InventoryService {
 	/// @when active
 	/// @since 0.6.0
 	Inventory::GetAdvancedStashClassFn getAdvancedStashClass;
+
+	/// Asks the host to move an item of the local player, with the commands that the game UI sends for the same move.
+	/// The call returns at once. The callback gets the final result later, one time, on the client thread.
+	///
+	/// Supported routes. For these routes, D2RLoader asks the host after the commands when it has handled them. Then it
+	/// reads the client copy of the item: at the target gives Applied, else Refused.
+	/// - The cursor item to a cell of the inventory, the Cube, the stash, or a shared stash tab, to a body location of the
+	///   player or of the mercenary (a swap when the mercenary wears an item there), to a belt slot, to the ground, into a
+	///   socket of an item, or into the Advanced Stash.
+	/// - An item of the inventory, the Cube, the stash, a shared stash tab, the equipment, or the belt to the cursor.
+	/// - An item of the mercenary to the cursor, or to the first free cell of the inventory.
+	/// - A potion of the belt to the first free cell of the inventory, the Cube, the stash, or a shared stash tab, or to
+	///   the ground.
+	/// - Any other move between the places in the first two lines: the item goes through the cursor. D2RLoader sends the
+	///   two commands one after the other, and the route needs an empty cursor.
+	/// - A ground item to the cursor, or to the place that the host selects (the inventory, or the belt for a potion).
+	///   When the item is out of reach, the result stays open while the character walks, and the time limit stops. The
+	///   result comes when the walk ends by any path, also when a new action of the player replaces it. A socket insert
+	///   that makes a runeword can wait in the same way.
+	/// - A withdrawal of a stack of the Advanced Stash to the first free cell of the inventory or the Cube. The result is
+	///   Applied when the count of the stack goes down.
+	///
+	/// A purchase (source Vendor, target the cursor, the inventory, a body location, or a belt slot) and a sale (source
+	/// the cursor or the inventory, target Vendor) need an open vendor panel. The answer of the vendor decides the
+	/// result: success gives Applied, and a refusal gives Refused.
+	///
+	/// quantity: zero or the full count of the stack moves the whole item. Only a withdrawal from the Advanced Stash
+	/// moves a part of a stack. Other values give Unsupported.
+	///
+	/// These cases give Unsupported: any other source and target, an exact cell for a route that uses the first free
+	/// cell (a potion from the belt, an item from the mercenary, a withdrawal), an exact cell for a ground pickup, a
+	/// withdrawal to another place, a vendor route without an open vendor panel, and an item that the Advanced Stash
+	/// does not take.
+	/// One request is in flight at a time for the local player. The requests of all plugins wait in arrival order.
+	/// A command of a request passes the client command wrappers as a plugin command. A wrapper that stops it gives Refused.
+	/// No host answer in ItemMoveTimeoutMilliseconds gives TimedOut. The end of the game gives Cancelled.
+	/// @param context The plugin context.
+	/// @param request The move. Set structSize to ItemMoveRequestSize.
+	/// @param requestId Receives the ID that the result names. It cannot be null.
+	/// @retval Unsupported The game UI has no commands for this route, or the thread is not the client thread of a game.
+	/// @retval InvalidArgument A required argument, the item handle, a place field, or a size is invalid.
+	/// @retval StaleHandle The item handle no longer resolves.
+	/// @retval Conflict The route needs an empty cursor and the cursor holds an item, a request for this item is open, or a
+	/// vendor transaction of the game UI waits for its answer.
+	/// @retval LimitReached The plugin has MaxPendingItemMovesPerPlugin requests.
+	/// @retval WrongThread The call does not run on the client thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Inventory::RequestItemMoveFn requestItemMove;
 };
 
 inline constexpr uint32_t InventoryServiceSize                        = static_cast<uint32_t>(sizeof(InventoryService));
@@ -1265,6 +1416,7 @@ inline constexpr uint32_t InventoryServiceResendInventoryFieldEnd = static_cast<
 inline constexpr uint32_t InventoryServiceUnitItemsFieldEnd       = static_cast<uint32_t>(offsetof(InventoryService, forEachItemOfUnit) + sizeof(Inventory::ForEachItemOfUnitFn));
 inline constexpr uint32_t InventoryServicePlacesFieldEnd          = static_cast<uint32_t>(offsetof(InventoryService, getGoldLimits) + sizeof(Inventory::GetGoldLimitsFn));
 inline constexpr uint32_t InventoryServiceAdvancedStashFieldEnd   = static_cast<uint32_t>(offsetof(InventoryService, getAdvancedStashClass) + sizeof(Inventory::GetAdvancedStashClassFn));
+inline constexpr uint32_t InventoryServiceItemMoveFieldEnd        = static_cast<uint32_t>(offsetof(InventoryService, requestItemMove) + sizeof(Inventory::RequestItemMoveFn));
 
 inline auto HasInventoryServiceField(const InventoryService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == InventoryService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1308,6 +1460,8 @@ static_assert(offsetof(InventoryService, getAdvancedStashClass) == 192);
 static_assert(InventoryServiceUnitItemsFieldEnd == 136);
 static_assert(InventoryServicePlacesFieldEnd == 176);
 static_assert(InventoryServiceAdvancedStashFieldEnd == 200);
-static_assert(sizeof(InventoryService) == 200);
+static_assert(offsetof(InventoryService, requestItemMove) == 200);
+static_assert(InventoryServiceItemMoveFieldEnd == 208);
+static_assert(sizeof(InventoryService) == 208);
 
 }

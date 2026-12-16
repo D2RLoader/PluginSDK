@@ -365,7 +365,7 @@ static_assert(sizeof(D2RL::Input::GameWindowInfo) == 48);
 static_assert(offsetof(D2RL::Input::GameWindowInfo, threadId) == 40);
 static_assert(sizeof(D2RL::Input::WindowEvent) == 72);
 
-static_assert(sizeof(D2RL::InventoryService) == 200);
+static_assert(sizeof(D2RL::InventoryService) == 208);
 static_assert(alignof(D2RL::InventoryService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::InventoryService::Id) == 5);
 static_assert(D2RL::InventoryService::AbiVersion == 1);
@@ -402,8 +402,18 @@ static_assert(D2RL::InventoryServiceUnitItemsFieldEnd == 136);
 static_assert(D2RL::InventoryServicePlacesFieldEnd == 176);
 static_assert(D2RL::InventoryServiceAdvancedStashFieldEnd == 200);
 static_assert(D2RL::Inventory::MaxItemHandleRecordsPerPlugin == 16'384);
+static_assert(offsetof(D2RL::InventoryService, requestItemMove) == 200);
+static_assert(D2RL::InventoryServiceItemMoveFieldEnd == 208);
+static_assert(D2RL::Inventory::MaxPendingItemMovesPerPlugin == 64);
+static_assert(D2RL::Inventory::ItemMoveTimeoutMilliseconds == 5'000);
+static_assert(D2RL::Inventory::ItemMoveRequestSize == 88);
+static_assert(D2RL::Inventory::ItemMoveResultSize == 32);
+static_assert(static_cast<uint32_t>(D2RL::Inventory::ItemMoveOutcome::Applied) == 0);
+static_assert(static_cast<uint32_t>(D2RL::Inventory::ItemMoveOutcome::Refused) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Inventory::ItemMoveOutcome::TimedOut) == 2);
+static_assert(static_cast<uint32_t>(D2RL::Inventory::ItemMoveOutcome::Cancelled) == 3);
 
-static_assert(sizeof(D2RL::ItemService) == 184);
+static_assert(sizeof(D2RL::ItemService) == 200);
 static_assert(alignof(D2RL::ItemService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ItemService::Id) == 15);
 static_assert(D2RL::ItemService::AbiVersion == 1);
