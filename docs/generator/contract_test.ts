@@ -60,6 +60,9 @@ function appendField(contract: Contract) {
 }
 
 const exception: Exception = { kind: "value", path: "0.5.0/constants/Limit", release: "0.6.0", reason: "Approved limit change" };
+const probe = { kind: "probe hash", path: "0.5.0/probe/files/plugin.cpp", release: "0.6.0", reason: "Approved probe change" };
+const pinned = { ...probe, newHash: "a".repeat(64) };
+const replaceProbe = (_: Contract, baseline: Baseline) => { baseline.probe!.files["plugin.cpp"] = pinned.newHash; };
 const changeLimit = (contract: Contract) => { contract.constants.Limit++; };
 type Case = [label: string, edit: (next: Contract, baseline: Baseline) => void, diagnostic?: string, exceptions?: Exception[]];
 const cases: Case[] = [
@@ -98,8 +101,10 @@ const cases: Case[] = [
 	["missing probe file", (_, baseline) => { delete baseline.probe!.files["plugin.cpp"]; }, "removed: 0.5.0/probe/files/plugin.cpp"],
 	["listed exception", changeLimit, "Exception (0.6.0): value: 0.5.0/constants/Limit", [exception]],
 	["unmatched exception", () => {}, "Unused exception (0.6.0): value: 0.5.0/constants/Limit", [exception]],
-	["probe exception with another new hash", (_, baseline) => { baseline.probe!.files["plugin.cpp"] = "later"; }, "FAIL: probe hash: 0.5.0/probe/files/plugin.cpp",
-		[{ kind: "probe hash", path: "0.5.0/probe/files/plugin.cpp", release: "0.6.0", reason: "Approved probe change", newHash: "new" }]],
+	["exact probe exception", replaceProbe, `Exception (0.6.0): probe hash: ${probe.path}`, [pinned]],
+	["missing replacement hash", replaceProbe, `FAIL: probe hash: ${probe.path}`, [probe]],
+	["unused probe exception", () => {}, `Unused exception (0.6.0): probe hash: ${probe.path}`, [pinned]],
+	["later probe change", (_, baseline) => { baseline.probe!.files["plugin.cpp"] = "b".repeat(64); }, `FAIL: probe hash: ${probe.path}`, [pinned]],
 ];
 
 for (const [label, edit, diagnostic, exceptions = []] of cases) {

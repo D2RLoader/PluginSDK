@@ -178,10 +178,12 @@ function compareContract(baseline: Baseline, current: Contract, report: Report) 
 	compareEntries(before.probe?.files ?? {}, baseline.probe?.files ?? {}, files, (key, a, b) => change(files, "probe hash", key, a, b));
 }
 
-// A probe hash exception with newHash accepts only that hash, so a later change of the file fails again.
+// A probe exception must pin the full replacement digest, also for callers outside the CLI.
 function covers(entry: Exception, { kind, path, detail }: Difference): boolean {
 	if (entry.kind !== kind || entry.path !== path) return false;
-	return entry.newHash === undefined || detail.endsWith(` -> ${entry.newHash}`);
+	if (kind !== "probe hash") return entry.newHash === undefined;
+	if (!entry.newHash || !/^[0-9a-f]{64}$/.test(entry.newHash)) return false;
+	return detail.endsWith(` -> ${entry.newHash}`);
 }
 
 export function checkContracts(baselines: Baseline[], current: Contract, exceptions: Exception[]) {
