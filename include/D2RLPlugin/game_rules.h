@@ -115,17 +115,18 @@ struct TownRule {
 
 // registerTownLevel makes a level a town for each game check that asks whether
 // a level is a town, and a valid result of a town rule for the act of the
-// level. Call it only while the plugin loads.
-// Another time returns Unavailable. levelId must be 1 to 65535. A stock town
+// level. Call it while the plugin loads, or since 0.6.0 also in a data tables
+// loaded listener. Another time returns Unavailable. levelId must be 1 to 65535. A stock town
 // returns Success and changes nothing. The level stays a town until each
 // plugin that registered it unloads.
 //
 // Rule registrations made during load start after load succeeds. D2RLoader
 // removes every rule when its owner plugin unloads. A rule may unregister
 // itself from its callback.
-using RegisterTownLevelFn  = Result(__cdecl*)(const PluginContext* context, uint32_t levelId) noexcept;
-using RegisterTownRuleFn   = Result(__cdecl*)(const PluginContext* context, const TownRule* rule, TownRuleHandle* handle) noexcept;
-using UnregisterTownRuleFn = Result(__cdecl*)(const PluginContext* context, TownRuleHandle handle) noexcept;
+using RegisterTownLevelFn   = Result(__cdecl*)(const PluginContext* context, uint32_t levelId) noexcept;
+using RegisterTownRuleFn    = Result(__cdecl*)(const PluginContext* context, const TownRule* rule, TownRuleHandle* handle) noexcept;
+using UnregisterTownRuleFn  = Result(__cdecl*)(const PluginContext* context, TownRuleHandle handle) noexcept;
+using UnregisterTownLevelFn = Result(__cdecl*)(const PluginContext* context, uint32_t levelId) noexcept;
 
 inline constexpr uint32_t TownRuleEventSize    = static_cast<uint32_t>(sizeof(TownRuleEvent));
 inline constexpr uint32_t TownRuleSize         = static_cast<uint32_t>(sizeof(TownRule));
@@ -223,13 +224,17 @@ struct GameRuleService {
 	GameRules::CanAllocateSkillFn        canAllocateSkill;
 	/// Registers a level as a town for the game's town checks.
 	///
-	/// The level stays a town until all plugins that registered it unload. A town rule can choose the level if it has
-	/// a Levels.txt row for the act of the arrival.
+	/// The level stays a town until all plugins that registered it unload or remove it with unregisterTownLevel. A town
+	/// rule can choose the level if it has a Levels.txt row for the act of the arrival.
+	///
+	/// Call it while the plugin loads, or since 0.6.0 also in a listener of registerDataTablesLoadedListener, also after
+	/// a reload of the tables. A plugin can then read its towns from a table.
 	/// @param context The plugin context. It must not be null.
 	/// @param levelId The level ID, from 1 to 65535 inclusive.
 	/// @retval Success D2RLoader accepted the registration. Stock towns 1, 40, 75, 103, and 109 need no change.
 	/// @retval InvalidArgument context is null or levelId is outside 1 to 65535.
-	/// @retval Unavailable The plugin is not loading, or D2RLoader could not get access to it or save the registration.
+	/// @retval Unavailable The plugin is not loading and the call is not in its data tables loaded listener, or D2RLoader
+	/// could not get access to it or save the registration.
 	/// @retval CallbackFault D2RLoader caught a fault during the call.
 	/// @side shared
 	/// @thread any
@@ -282,25 +287,45 @@ struct GameRuleService {
 	/// @when any
 	/// @since 0.5.0
 	GameRules::UnregisterTownRuleFn      unregisterTownRule;
+	/// Removes the town registration of a level that this plugin made with registerTownLevel.
+	///
+	/// The level stays a town while another plugin keeps its registration. Call it while the plugin loads, or in a
+	/// listener of registerDataTablesLoadedListener, also after a reload of the tables.
+	/// @param context The plugin context. It must not be null.
+	/// @param levelId The level ID, from 1 to 65535 inclusive.
+	/// @retval Success D2RLoader removed the registration of this plugin. A stock town gives Success and does not change.
+	/// @retval NotFound This plugin has no registration for levelId.
+	/// @retval InvalidArgument context is null or levelId is outside 1 to 65535.
+	/// @retval Unavailable The plugin is not loading and the call is not in its data tables loaded listener, or D2RLoader
+	/// could not get access to it.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when load
+	/// @since 0.6.0
+	GameRules::UnregisterTownLevelFn     unregisterTownLevel;
 };
 
-inline constexpr uint32_t GameRuleServiceSize                       = static_cast<uint32_t>(sizeof(GameRuleService));
-inline constexpr uint32_t GameRuleServiceRequiredSize               = 40;
-inline constexpr uint32_t GameRuleServiceRegisterTownLevelFieldEnd  = static_cast<uint32_t>(offsetof(GameRuleService, registerTownLevel) + sizeof(GameRules::RegisterTownLevelFn));
-inline constexpr uint32_t GameRuleServiceRegisterTownRuleFieldEnd   = static_cast<uint32_t>(offsetof(GameRuleService, registerTownRule) + sizeof(GameRules::RegisterTownRuleFn));
-inline constexpr uint32_t GameRuleServiceUnregisterTownRuleFieldEnd = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownRule) + sizeof(GameRules::UnregisterTownRuleFn));
+inline constexpr uint32_t GameRuleServiceSize                        = static_cast<uint32_t>(sizeof(GameRuleService));
+inline constexpr uint32_t GameRuleServiceRequiredSize                = 40;
+inline constexpr uint32_t GameRuleServiceRegisterTownLevelFieldEnd   = static_cast<uint32_t>(offsetof(GameRuleService, registerTownLevel) + sizeof(GameRules::RegisterTownLevelFn));
+inline constexpr uint32_t GameRuleServiceRegisterTownRuleFieldEnd    = static_cast<uint32_t>(offsetof(GameRuleService, registerTownRule) + sizeof(GameRules::RegisterTownRuleFn));
+inline constexpr uint32_t GameRuleServiceUnregisterTownRuleFieldEnd  = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownRule) + sizeof(GameRules::UnregisterTownRuleFn));
+inline constexpr uint32_t GameRuleServiceUnregisterTownLevelFieldEnd = static_cast<uint32_t>(offsetof(GameRuleService, unregisterTownLevel) + sizeof(GameRules::UnregisterTownLevelFn));
 
 inline auto HasGameRuleServiceField(const GameRuleService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == GameRuleService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<GameRuleService> && std::is_trivially_copyable_v<GameRuleService>);
-static_assert(sizeof(GameRuleService) == 64);
+static_assert(sizeof(GameRuleService) == 72);
 static_assert(offsetof(GameRuleService, registerTownLevel) == 40);
 static_assert(offsetof(GameRuleService, registerTownRule) == 48);
 static_assert(offsetof(GameRuleService, unregisterTownRule) == 56);
+static_assert(offsetof(GameRuleService, unregisterTownLevel) == 64);
 static_assert(GameRuleServiceRegisterTownLevelFieldEnd == 48);
 static_assert(GameRuleServiceRegisterTownRuleFieldEnd == 56);
 static_assert(GameRuleServiceUnregisterTownRuleFieldEnd == 64);
+static_assert(GameRuleServiceUnregisterTownLevelFieldEnd == 72);
 
 }

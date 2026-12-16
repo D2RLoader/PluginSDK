@@ -134,7 +134,7 @@ static_assert(offsetof(D2RL::EncounterService, unregisterProvider) == 16);
 static_assert(offsetof(D2RL::EncounterService, runTestSpawn) == 24);
 static_assert(D2RL::EncounterServiceRequiredSize == 32);
 
-static_assert(sizeof(D2RL::GameRuleService) == 64);
+static_assert(sizeof(D2RL::GameRuleService) == 72);
 static_assert(alignof(D2RL::GameRuleService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::GameRuleService::Id) == 11);
 static_assert(D2RL::GameRuleService::AbiVersion == 1);
@@ -148,7 +148,7 @@ static_assert(offsetof(D2RL::GameRuleService, registerTownLevel) == 40);
 static_assert(offsetof(D2RL::GameRuleService, registerTownRule) == 48);
 static_assert(offsetof(D2RL::GameRuleService, unregisterTownRule) == 56);
 static_assert(D2RL::GameRuleServiceRequiredSize == 40);
-static_assert(D2RL::GameRuleServiceSize == 64);
+static_assert(D2RL::GameRuleServiceSize == 72);
 static_assert(D2RL::GameRuleServiceRegisterTownLevelFieldEnd == 48);
 static_assert(D2RL::GameRuleServiceRegisterTownRuleFieldEnd == 56);
 static_assert(D2RL::GameRuleServiceUnregisterTownRuleFieldEnd == 64);
