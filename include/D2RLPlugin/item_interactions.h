@@ -1221,6 +1221,8 @@ struct ItemInteractionService {
 	///
 	/// The host game thread reports changes to player and ground items. Only the host reports Created in D2RLoader 1.4.2.
 	/// Each stock action sends one notice for the change. A plugin action sends the same notice with origin Plugin.
+	/// For a prepared item change, the host sends notices only as it applies the changes. A later decision can
+	/// run before an earlier notice. Picking up gold does not send a separate Created notice for excess gold.
 	/// The client thread reports changes it learns about. If an update can also give the client its first copy of an item,
 	/// the client reports it only if it knew the item before the update or still tracks its removal from the old place.
 	/// A new ground item or an item made directly in the inventory gives no client notice when it first arrives.
@@ -1303,7 +1305,9 @@ struct ItemInteractionService {
 	/// Registers a decision before the host rolls the quality and affixes of a new item.
 	///
 	/// On the host game thread, the plugin can change the item level, quality, and whether the item is ethereal or
-	/// identified. Each listener sees the edits of the listeners before it. The game generates the item with the result.
+	/// identified. Each listener sees earlier edits. A decision does not guarantee that the item will appear.
+	/// For example, during gold pickup the host can ask about a new pile and then discard it. The game always
+	/// identifies an excess pile that it places, even if a listener asked to leave it unidentified.
 	///
 	/// D2RLoader logs a callback fault or an invalid edit and restores the game's inputs before the next listener runs.
 	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
@@ -1391,6 +1395,8 @@ struct ItemInteractionService {
 	/// Use inputs that agree on both sides. For example, for Buy, set price to nativePrice / 2 on both sides.
 	/// If you apply a discount only when vendor is valid, the price shown can differ from the price charged.
 	/// In single player one plugin can receive both calls. The game can price many items in one frame, so return quickly.
+	/// A price check does not confirm a trade. For a queued trade, use the ItemMoveResult. The client can calculate
+	/// the price again at dispatch, and the host can refuse a different price.
 	///
 	/// D2RLoader logs a callback fault or a negative price and restores the game's price before the next listener runs.
 	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
