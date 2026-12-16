@@ -73,9 +73,8 @@ enum class Result : uint32_t {
 	/// The message would exceed the channel's message count or byte limit.
 	RateLimited       = 15,
 	/// An observer or wrapper registration would exceed a limit.
-	/// observeClientCommands checks MaxClientCommandObserversPerPlugin and MaxClientCommandObservers.
-	/// observeServerCommands checks MaxServerCommandObserversPerPlugin and MaxServerCommandObservers.
-	/// The wrap functions check MaxCommandWrapperSetsPerPlugin and MaxCommandWrapperLayersPerOpcode.
+	/// Each plugin has separate limits of MaxClientCommandObserversPerPlugin and MaxServerCommandObserversPerPlugin.
+	/// Wrappers check MaxCommandWrapperLayersPerOpcode. Sets also check MaxCommandWrapperSetsPerPlugin per direction.
 	/// @since 0.4.0
 	LimitReached      = 16,
 	/// The plugin already has a wrapper of this kind for the opcode. Remove it before registering a replacement.
@@ -229,9 +228,9 @@ using ClientCommandObserverHandle = uint64_t;
 
 inline constexpr ClientCommandObserverHandle InvalidClientCommandObserverHandle = 0;
 
-// One plugin may register at most 8 observers. All plugins together may register
-// at most 64. A call over a limit returns Result::LimitReached.
+// The ninth client command observer of one plugin gives Result::LimitReached.
 inline constexpr uint32_t MaxClientCommandObserversPerPlugin = 8;
+// The former total for all plugins. D2RLoader no longer applies this limit.
 inline constexpr uint32_t MaxClientCommandObservers          = 64;
 
 // The value of ClientCommandEvent::clientId when the host knows no client for the
@@ -575,10 +574,10 @@ using ServerCommandObserverHandle = uint64_t;
 
 inline constexpr ServerCommandObserverHandle InvalidServerCommandObserverHandle = 0;
 
-// One plugin may register at most 8 observers. All plugins together may register at
-// most 64. These limits are separate from the limits of the client command
-// observers. A call over a limit returns Result::LimitReached.
+// The ninth server command observer of one plugin gives Result::LimitReached.
+// Client command observers do not count toward this limit.
 inline constexpr uint32_t MaxServerCommandObserversPerPlugin = 8;
+// The former total for all plugins. D2RLoader no longer applies this limit.
 inline constexpr uint32_t MaxServerCommandObservers          = 64;
 
 /// Identifies who handled a server command, or who decided not to handle it.
@@ -1262,8 +1261,8 @@ using GetPeerPlayerFn     = Result(__cdecl*)(const PluginContext* context, Chann
 //
 // Returns Success and writes the handle. Returns InvalidArgument for a null
 // pointer, a small structSize, flags that are not 0, an empty opcode mask, or a
-// null callback. Returns LimitReached when a limit is used up, and OwnerInactive
-// when the plugin is unloading.
+// null callback. Returns LimitReached when this plugin has 8 client command
+// observers, and OwnerInactive when the plugin is unloading.
 using ObserveClientCommandsFn   = Result(__cdecl*)(const PluginContext* context, const ClientCommandObserverRegistration* registration, ClientCommandObserverHandle* handle) noexcept;
 // Stops an observer. When it returns, the callback is not running and is never
 // called again. If another thread is inside the callback, the call waits until
@@ -1326,7 +1325,8 @@ using UnwrapClientCommandFn = Result(__cdecl*)(const PluginContext* context, Cli
 // Returns Success and writes the handle. Returns InvalidArgument for a null
 // pointer, a small structSize, flags that are not 0, an empty opcode mask, a mask
 // that holds an opcode of 0xAF or more, or a null callback. Returns LimitReached
-// when a limit is used up, and OwnerInactive when the plugin is unloading.
+// when this plugin has 8 server command observers, and OwnerInactive when the
+// plugin is unloading.
 using ObserveServerCommandsFn   = Result(__cdecl*)(const PluginContext* context, const ServerCommandObserverRegistration* registration, ServerCommandObserverHandle* handle) noexcept;
 // Stops an observer. When it returns, the callback is not running and is never
 // called again. If another thread is inside the callback, the call waits until that
@@ -1843,7 +1843,7 @@ struct NetworkService {
 	/// and flags to 0.
 	/// @param handle Receives the observer handle.
 	/// @retval Success handle has the new observer handle.
-	/// @retval LimitReached This plugin already has 8 client command observers, or all plugins together have 64.
+	/// @retval LimitReached This plugin already has 8 client command observers.
 	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, flags is not 0,
 	/// or the opcode mask is empty.
 	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
@@ -1934,7 +1934,7 @@ struct NetworkService {
 	/// and flags to 0.
 	/// @param handle Receives the observer handle.
 	/// @retval Success handle has the new observer handle.
-	/// @retval LimitReached This plugin already has 8 server command observers, or all plugins together have 64.
+	/// @retval LimitReached This plugin already has 8 server command observers.
 	/// @retval InvalidArgument A pointer or the callback is null, structSize is too small, flags is not 0,
 	/// or the opcode mask is empty or contains an opcode above 0xAE.
 	/// @retval OwnerInactive D2RLoader could not get a live lease for the plugin.
