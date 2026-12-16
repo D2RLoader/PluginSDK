@@ -409,8 +409,7 @@ struct PluginApi {
 	/// @retval NotFound This plugin has no listener with that handle.
 	/// @retval InvalidArgument The context is null or the handle is zero.
 	/// @retval Unavailable D2RLoader could not complete the removal.
-	/// @retval OwnerInactive The plugin is not loading or active.
-	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for this context.
 	/// @side shared
 	/// @thread any
 	/// @when any
