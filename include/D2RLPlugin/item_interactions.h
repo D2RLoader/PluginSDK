@@ -383,7 +383,7 @@ enum class ItemChangeOrigin : uint32_t {
 enum class ItemSource : uint32_t {
 	/// The event does not give a source.
 	None    = 0,
-	/// The item came from a monster.
+	/// The item came from a monster. This includes Find Item, even on a quest monster.
 	Monster = 1,
 	/// The item came from an object, such as a chest.
 	Object  = 2,
@@ -393,7 +393,8 @@ enum class ItemSource : uint32_t {
 	Gamble  = 4,
 	/// The Horadric Cube recipe made the item.
 	Cube    = 5,
-	/// A quest made the item.
+	/// The game used a known quest treasure class or quest object roll. Both generation and the host's
+	/// Created notice report Quest for that roll. Other quest rewards may have a different source.
 	Quest   = 6,
 	/// A plugin asked to create the item.
 	Plugin  = 7,
@@ -536,9 +537,11 @@ struct ItemGenerationEvent {
 	ItemSource     source;
 	/// The game's class ID for the base item.
 	uint32_t       classId;
-	/// The unit that produces the item, such as a monster or a chest.
+	/// The unit that produces the item, or InvalidUnitHandle if there is none. For a quest roll this is
+	/// the monster or object that supplied the treasure, even if another roll starts during the callback.
 	UnitHandle     sourceUnit;
-	/// The player associated with the generation request.
+	/// The player credited for the roll or creation, or InvalidUnitHandle if unknown. For example, when
+	/// a player's pet makes the kill, the game can credit its owner.
 	UnitHandle     player;
 	/// The item level used to generate the item. The plugin can change it before the roll.
 	uint32_t       itemLevel;
