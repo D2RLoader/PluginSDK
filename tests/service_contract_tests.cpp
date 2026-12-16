@@ -863,6 +863,29 @@ static_assert(offsetof(D2RL::SharedEventService, registerItemTooltipEditListener
 static_assert(offsetof(D2RL::SharedEventService, unregisterItemTooltipEditListener) == 64);
 static_assert(D2RL::SharedEventServiceItemTooltipEditFieldEnd == 72);
 
+static_assert(sizeof(D2RL::SkillService) == 56);
+static_assert(alignof(D2RL::SkillService) == 8);
+static_assert(static_cast<uint32_t>(D2RL::SkillService::Id) == 26);
+static_assert(D2RL::SkillService::AbiVersion == 1);
+static_assert(offsetof(D2RL::SkillService, getSkillLevel) == 8);
+static_assert(offsetof(D2RL::SkillService, getActiveSkills) == 16);
+static_assert(offsetof(D2RL::SkillService, forEachSkill) == 24);
+static_assert(offsetof(D2RL::SkillService, evaluateSkillCalc) == 32);
+static_assert(offsetof(D2RL::SkillService, findSkillCalcField) == 40);
+static_assert(offsetof(D2RL::SkillService, evaluateCalc) == 48);
+static_assert(D2RL::SkillServiceRequiredSize == 56);
+static_assert(D2RL::SkillServiceEvaluateCalcFieldEnd == 56);
+static_assert(D2RL::Skills::ActiveSkillsSize == 56);
+static_assert(D2RL::Skills::SkillEntrySize == 32);
+static_assert(D2RL::Skills::NoSkill == 0xFFFFFFFFU);
+static_assert(D2RL::Skills::SkillFromItem == 1U && D2RL::Skills::SkillHasCharges == 2U);
+static_assert(static_cast<uint32_t>(D2RL::Skills::LevelKind::Effective) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::PrgCalc1) == 1);
+static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::AuraRangeCalc) == 5);
+static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::PetMax) == 26);
+static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::Calc1) == 37);
+static_assert(static_cast<uint32_t>(D2RL::Skills::SkillCalcField::ELenSymPerCalc) == 53);
+
 static_assert(sizeof(D2RL::ThreadService) == 24);
 static_assert(alignof(D2RL::ThreadService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ThreadService::Id) == 13);
@@ -1956,6 +1979,7 @@ auto main() -> int {
 	TestService<D2RL::SharedEventService>(9);
 	TestService<D2RL::StatService>(24);
 	TestService<D2RL::UnitService>(25);
+	TestService<D2RL::SkillService>(26);
 	TestService<D2RL::ThreadService>(13);
 	TestService<D2RL::WidgetService>(12);
 	TestRawQuery();

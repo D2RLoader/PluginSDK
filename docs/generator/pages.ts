@@ -364,6 +364,7 @@ const tableIcons: Record<string, string> = {
 	PluginCommunicationService: "mdi:connection",
 	ResourceService: "mdi:folder-zip-outline",
 	SharedEventService: "mdi:broadcast",
+	SkillService: "mdi:star-four-points-outline",
 	StatService: "mdi:chart-bar",
 	ThreadService: "mdi:clock-fast",
 	UnitService: "mdi:account-box-outline",

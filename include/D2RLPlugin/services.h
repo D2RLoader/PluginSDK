@@ -69,6 +69,9 @@ enum class ServiceId : uint32_t {
 	/// Selects UnitService for unit handles and reads of units, players, and the game session.
 	/// @since 0.6.0
 	Unit                = 25,
+	/// Selects SkillService for skill levels, selected skills, and skill calculations of a unit.
+	/// @since 0.6.0
+	Skill               = 26,
 };
 
 /// Reports the outcome of a service query. D2RLoader returns one of these values.

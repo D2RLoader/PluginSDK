@@ -35,6 +35,7 @@
 #include <D2RLPlugin/server_commands.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/shared_events.h>
+#include <D2RLPlugin/skills.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
 #include <D2RLPlugin/units.h>
