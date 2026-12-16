@@ -73,7 +73,7 @@ enum class Result : uint32_t {
 	NotAuthoritative = 11,
 	/// The token is stale, belongs to another thread, or is not the current invocation.
 	OutsideCallback  = 12,
-	/// The plugin is active, but the operation is available only during its load.
+	/// The plugin is active but the operation requires the load phase, or removing a binding would cause a circular wait.
 	Busy             = 13,
 };
 
@@ -1060,12 +1060,18 @@ struct GameFunctionService {
 	/// @since 0.6.0
 	GameFunctions::AiIdleFn aiIdle;
 
-	/// Retires the binding immediately without editing a live row. Plugin unload retires its bindings the same way.
+	/// Retires a row binding without editing the live row. It does not unregister the named function.
 	///
-	/// The owner can also remove a binding during plugin cleanup. Removal waits only for calls on other threads,
-	/// including when a callback removes its own binding. An existing adapter, including one the game retained, calls
-	/// the previous function with the current arguments if callable. Otherwise it supplies the native empty result as
-	/// far as that site allows. A skill description adapter gives no line until the next table load.
+	/// An accepted removal stops new calls through this binding immediately. It waits for calls through this binding
+	/// on other threads. Calls on this thread can finish after removal returns, including a callback that removes its
+	/// own binding. Keep the callback data valid while the function is registered and until all its calls finish.
+	///
+	/// You can call this function during cleanup. D2RLoader normally retires the bindings before it calls the plugin's
+	/// unload routine. A missing handle does not tell you whether a call is still running.
+	///
+	/// After retirement, an existing adapter, including one the game retained, calls the previous function with the
+	/// current arguments if callable. Otherwise it supplies the native empty result as far as that site allows.
+	/// A skill description adapter gives no line until the next table load.
 	///
 	/// After removal, unload, or fault retirement, the adapter cannot undo work that happens before the call. This includes
 	/// skill presence, cost, and movement checks, host missile link checks and removal, object operation prechecks, item
@@ -1077,10 +1083,12 @@ struct GameFunctionService {
 	/// @param context The plugin context that owns the binding.
 	/// @param binding The handle from bindFunctionToRow.
 	/// @retval Success D2RLoader retired the binding.
-	/// @retval NotFound No current binding has this nonzero handle, for example after removal.
+	/// @retval Busy This removal would make callbacks wait for each other through row binding removals. This call leaves
+	/// the binding unchanged. Keep the handle and callback data. Retry after the callback returns.
+	/// @retval NotFound No current binding has this nonzero handle, including a binding already retired at unload.
 	/// @retval OwnerMismatch The binding belongs to another plugin load.
-	/// @retval InvalidArgument A required argument fails validation.
-	/// @retval OwnerInactive D2RLoader could not obtain a permitted owner lease.
+	/// @retval InvalidArgument The context is null or the binding handle is zero.
+	/// @retval OwnerInactive D2RLoader could not obtain a cleanup lease, for example after the plugin unload finished.
 	/// @side shared
 	/// @thread any
 	/// @when any
