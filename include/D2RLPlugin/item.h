@@ -1150,6 +1150,8 @@ struct AffixAugmentResult {
 ///
 /// The call runs synchronously on the game thread and requires PluginFlags::NativeHooks.
 /// D2RLoader does not validate or publish changes that the callback makes to the unit.
+/// When you rebuild a plugin, change the nativeItem parameter from void* to Native::Unit*.
+/// The binary interface is unchanged. If you use your own unit type, cast the pointer inside the callback.
 /// @param context The non-null plugin context passed to editNativeItem.
 /// @param nativeItem The non-null pointer to the native item unit. It is valid only during this call.
 /// @param userData The pointer passed to editNativeItem. It may be null.
