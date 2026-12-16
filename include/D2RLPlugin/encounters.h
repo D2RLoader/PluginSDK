@@ -25,7 +25,7 @@ namespace Encounters {
 /// @since 0.2.0
 using ProviderHandle = uint64_t;
 
-/// Identifies one typed encounter listener. D2RLoader assigns it when the listener registers.
+/// Identifies one typed listener. EncounterService and WorldService share listener handles, but not provider handles.
 /// @origin d2rloader
 /// @since 0.6.0
 using ListenerHandle = uint64_t;
@@ -62,13 +62,13 @@ enum class Result : uint32_t {
 	InvalidArgument = 1,
 	/// The requested operation is not supported.
 	Unsupported     = 2,
-	/// No registered provider matches the given handle.
+	/// No matching registration, unit or room exists.
 	NotFound        = 3,
 	/// A provider occupies the registration slot, or the test spawn call is not on the game thread with a current game.
 	Busy            = 4,
 	/// D2RLoader could not obtain access to the plugin in a phase that permits the operation.
 	OwnerInactive   = 5,
-	/// The provider belongs to a different plugin or to an earlier load of the plugin.
+	/// The registration belongs to a different plugin or to an earlier load of the plugin.
 	OwnerMismatch   = 6,
 	/// The call encountered a fault, for example when it tried to write the output.
 	CallbackFault   = 7,
@@ -276,15 +276,15 @@ struct AuraRequest {
 
 /// Holds the current aura choices. Before the first callback, they match the choices in the request.
 ///
-/// Change the choices and return Success to use them. An invalid choice or a different result keeps the choices
-/// accepted before this callback. The decision pointer is valid only during the callback.
+/// Change the choices and return Success to use them. An invalid choice restores the original auras.
+/// A defined result other than Success keeps the previous choices. The pointer is valid only during the callback.
 /// @origin d2rloader
 /// @since 0.4.0
 struct AuraDecision {
 	/// The size in bytes. D2RLoader sets it to AuraDecisionSize. Keep it at least this large to change the choices.
 	uint32_t structSize;
 	uint32_t reserved;
-	/// The primary and secondary choices, in that order. D2RLoader accepts both entries or keeps the previous choices.
+	/// The primary and secondary choices, in that order. D2RLoader checks both entries together.
 	/// A plugin can supply a secondary aura even for a monster that is not a Herald and has no modifier policy.
 	Aura     auras[2];
 };
@@ -292,7 +292,7 @@ struct AuraDecision {
 /// Chooses whether to replace a Herald when the host processes a queued Herald spawn.
 /// The host also calls it for HeraldReplacement tests.
 ///
-/// Return a result other than Success to keep the accepted decision. If the final decision has no replacement,
+/// Return a defined result other than Success to keep the accepted decision. If the final decision has no replacement,
 /// a natural spawn uses the original choice and a forced replacement test fails.
 /// @param context The context of the plugin that registered the callback.
 /// @param request The spawn details. This pointer is valid only during the callback.
@@ -320,7 +320,7 @@ using DecideHeraldFn = Result(__cdecl*)(const PluginContext* context, const Hera
 /// Chooses changes for a natural monster spawn in an active Terror Zone with a positive Herald tier.
 /// The host also calls it for HeraldBossGroup tests.
 ///
-/// A failure keeps the accepted decision.
+/// A defined result other than Success keeps the accepted decision.
 /// @param context The context of the plugin that registered the callback.
 /// @param request The monster and area details. This pointer is valid only during the callback.
 /// @param decision The accepted group settings to copy or change. This pointer is valid only during the callback.
@@ -349,7 +349,7 @@ using DecideBossFn   = Result(__cdecl*)(const PluginContext* context, const Boss
 /// @param request The monster and its initial aura choices. This pointer is valid only during the callback.
 /// @param decision The accepted choices that the plugin can change. This pointer is valid only during the callback.
 /// @param userData The pointer from the registration. It may be null.
-/// @retval Success D2RLoader uses both entries if the decision is valid. Otherwise it keeps the previous choices.
+/// @retval Success D2RLoader uses both entries if the decision is valid. Otherwise it restores the original auras.
 /// @retval InvalidArgument D2RLoader keeps the previous choices.
 /// @retval Unsupported D2RLoader keeps the previous choices.
 /// @retval NotFound D2RLoader keeps the previous choices.
@@ -881,8 +881,9 @@ struct EncounterService {
 	///
 	/// D2RLoader activates the callbacks when the plugin finishes loading, or immediately if the plugin is active.
 	/// Each provider callback runs as a listener of its kind at priority zero.
-	/// It sees the accepted decision so far. A result other than Success discards its changes. A caught fault
-	/// discards its changes and writes a log line. D2RLoader removes the provider after its third fault.
+	/// A defined result other than Success, including CallbackFault, discards only this callback's edits.
+	/// A plugin fault, an unknown result or an invalid edit with Success restores the original game decision for the
+	/// next listener. D2RLoader logs each fault and removes the provider after three faults across its callbacks.
 	///
 	/// The host calls decideHerald when it creates a Herald. The callback chooses whether to replace the Herald
 	/// and can set the replacement's minions, loot source, health, and extra modifiers.
@@ -958,8 +959,9 @@ struct EncounterService {
 	/// Registers a decision before the host creates a Herald, including a Herald requested by runTestSpawn.
 	///
 	/// The listeners run by descending priority, then by plugin load and registration order. Each sees the accepted
-	/// decision so far. Success accepts its changes. Any other result or a fault discards its changes. The last
-	/// accepted decision is used. D2RLoader removes a listener after its third fault.
+	/// decision so far. A defined result other than Success discards only this listener's edits. A plugin fault,
+	/// an unknown result or an invalid edit with Success restores the original Herald decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback, priority, and user data. Set structSize to HeraldListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener. It must be writable.
@@ -978,8 +980,9 @@ struct EncounterService {
 	/// Registers a decision before the host adds boss bonuses or clones, including a boss group requested by runTestSpawn.
 	///
 	/// The listeners run by descending priority, then by plugin load and registration order. Each sees the accepted
-	/// decision so far. Success accepts its changes. Any other result or a fault discards its changes. The last
-	/// accepted decision is used. D2RLoader removes a listener after its third fault.
+	/// decision so far. A defined result other than Success discards only this listener's edits. A plugin fault,
+	/// an unknown result or an invalid edit with Success restores the original boss decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback, priority, and user data. Set structSize to BossListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener. It must be writable.
@@ -998,8 +1001,9 @@ struct EncounterService {
 	/// Registers a decision before the host assigns auras to a monster with Aura Enchanted.
 	///
 	/// The listeners run by descending priority, then by plugin load and registration order. Each sees the accepted
-	/// decision so far. Success accepts valid changes. Any other result or a fault discards its changes. The last
-	/// accepted decision is used. D2RLoader removes a listener after its third fault.
+	/// decision so far. A defined result other than Success discards only this listener's edits. A plugin fault,
+	/// an unknown result or an invalid edit with Success restores the original auras for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback, priority, and user data. Set structSize to MonsterAuraListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener. It must be writable.
@@ -1015,16 +1019,16 @@ struct EncounterService {
 	/// @since 0.6.0
 	Encounters::RegisterMonsterAuraListenerFn registerMonsterAuraListener;
 
-	/// Removes a typed encounter listener and waits for its running callbacks on other threads.
+	/// Removes a typed listener and waits for its running callbacks on other threads.
 	/// A callback can remove its own listener.
 	/// @param context The plugin context.
-	/// @param handle A handle from an encounter listener registration.
+	/// @param handle An EncounterService or WorldService listener handle. A provider handle does not identify a listener.
 	/// @retval Success D2RLoader removed the listener.
 	/// @retval InvalidArgument context is null or handle is InvalidListenerHandle.
 	/// @retval NotFound The handle does not identify a registered listener.
 	/// @retval OwnerMismatch The listener belongs to another plugin.
 	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin for cleanup.
-	/// @retval Unavailable D2RLoader could not access the listener registration.
+	/// @retval Unavailable D2RLoader could not complete the removal or wait for callbacks.
 	/// @side shared
 	/// @thread any
 	/// @when any
@@ -1042,6 +1046,7 @@ struct EncounterService {
 	/// A monster that returns to range does not trigger another notice. A host removal other than range loss
 	/// ends that copy's history. A new monster lifetime or player connection starts new history.
 	/// D2RLoader records the first send even when no listener is registered.
+	/// A plugin fault does not undo the send. D2RLoader removes this listener on its third fault.
 	///
 	/// For a private channel, the host learns a remote PeerHandle in HostMessageCallback after that peer
 	/// sends its first message. The host has no connect notice or peer list for the channel. NetworkService::sendToClient
@@ -1068,6 +1073,10 @@ struct EncounterService {
 	/// It also runs at the two boss score routines before the caller compares candidate scores. Reject removes the candidate
 	/// from that check. It does not require the monster to select a replacement. The same candidate can be checked again.
 	/// A stored target, a separate AI callback, or a scripted choice can bypass these checks. Keep callback work short.
+	///
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original target decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback, priority, and user data. Set structSize to MonsterTargetListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener. It must be writable.
@@ -1093,8 +1102,9 @@ struct EncounterService {
 	/// class, it must match that row. The next listener receives the accepted row and class together.
 	/// Other map presets with a superunique ID can report a decision without allowing edits.
 	/// Skip prevents the native allocation but does not undo earlier RNG or caller work.
-	/// D2RLoader discards an invalid edit and logs once per listener.
-	/// D2RLoader removes a listener after its third caught fault.
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original spawn decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback, priority, and user data. Set structSize to MonsterSpawnListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener. It must be writable.

@@ -18,7 +18,7 @@ namespace World {
 /// @origin d2rloader
 /// @since 0.6.0
 using Result = Encounters::Result;
-/// Identifies a listener registered by the plugin.
+/// Identifies one typed listener. WorldService and EncounterService share listener handles, but not provider handles.
 /// @origin d2rloader
 /// @since 0.6.0
 using ListenerHandle = Encounters::ListenerHandle;
@@ -218,7 +218,7 @@ inline constexpr uint32_t LevelEntryDecisionSize = sizeof(LevelEntryDecision);
 /// @param decision The current decision, which the plugin may change.
 /// @param userData The pointer supplied at registration.
 /// @retval Success D2RLoader reads the deny choice.
-/// @return Other results keep the previous choice.
+/// @return Other defined results keep the previous choice.
 /// @side server
 /// @thread game
 /// @origin d2rloader
@@ -314,7 +314,7 @@ struct ObjectOperateEvent {
 /// @param decision The current decision. The plugin may change it.
 /// @param userData The pointer supplied at registration.
 /// @retval Success D2RLoader checks the selected action.
-/// @return Other results leave the decision unchanged.
+/// @return Other defined results leave the decision unchanged.
 /// @side server
 /// @thread game
 /// @origin d2rloader
@@ -394,7 +394,7 @@ inline constexpr uint32_t NpcServiceCanHandle = 1;
 /// @param decision The current decision, which the plugin may change.
 /// @param userData The pointer supplied at registration.
 /// @retval Success D2RLoader checks the selected action.
-/// @return Other results leave the decision unchanged.
+/// @return Other defined results leave the decision unchanged.
 /// @side server
 /// @thread game
 /// @origin d2rloader
@@ -480,7 +480,7 @@ struct TreasureRollDecision {
 	TreasureRollAction action;
 	/// The selected loaded treasure class row.
 	uint32_t treasureClass;
-	/// The signed Picks value. Edits are limited to -99 through 99. Zero means one attempt.
+	/// The signed Picks value. Keep the supplied value or set -99 through 99, even for Skip. Zero means one attempt.
 	int32_t picks;
 	/// The item limit. Use 1 through 6 for a buffered roll, or 1 through 99 otherwise.
 	uint32_t itemLimit;
@@ -494,7 +494,7 @@ struct TreasureRollDecision {
 /// @side server
 /// @thread game
 /// @retval Success D2RLoader checks and applies the edits.
-/// @return Other results keep the earlier decision.
+/// @return Other defined results keep the earlier decision.
 /// @origin d2rloader
 /// @since 0.6.0
 using TreasureRollCallback = Result(__cdecl*)(const PluginContext* context, const TreasureRollEvent* event, TreasureRollDecision* decision, void* userData) noexcept;
@@ -557,6 +557,10 @@ struct WorldService {
 
 	/// Registers a decision before the host rolls a loaded treasure class.
 	/// A later listener sees the accepted decision of each earlier listener.
+	///
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original roll inputs for the next listener. The game does not roll again.
+	/// Each such fault counts once. D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback and priority. Set structSize to TreasureRollListenerRegistrationSize.
 	/// @param handle Receives the listener handle. It must be writable.
@@ -573,14 +577,18 @@ struct WorldService {
 	World::RegisterTreasureRollListenerFn registerTreasureRollListener;
 
 	/// Removes a treasure roll listener and waits for its callbacks on other threads to finish.
+	///
+	/// This call and unregisterListener accept the same typed listener handles from WorldService and EncounterService.
+	/// They do not remove a provider. A callback can remove its own listener.
 	/// @param context The plugin context.
-	/// @param handle The handle from registerTreasureRollListener.
+	/// @param handle The listener handle, normally from registerTreasureRollListener.
 	/// @retval Success D2RLoader removed the listener.
-	/// @retval InvalidArgument The context or handle is invalid.
+	/// @retval InvalidArgument The context is null or the handle is zero.
 	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin.
 	/// @retval OwnerMismatch The listener belongs to a different plugin.
-	/// @retval NotFound The listener does not exist.
-	/// @side server
+	/// @retval NotFound The handle does not identify a registered listener.
+	/// @retval Unavailable D2RLoader could not complete the removal or wait for callbacks.
+	/// @side shared
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
@@ -636,7 +644,7 @@ struct WorldService {
 	/// @retval Unavailable D2RLoader could not copy the room list.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
-	/// @retval CallbackFault A visitor faulted or D2RLoader could not read or write a value.
+	/// @retval CallbackFault A visitor faulted or returned an unknown value, or D2RLoader could not read or write a value.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -656,7 +664,7 @@ struct WorldService {
 	/// @retval Unavailable D2RLoader could not copy the unit list.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
-	/// @retval CallbackFault A visitor faulted or D2RLoader could not read or write a value.
+	/// @retval CallbackFault A visitor faulted or returned an unknown value, or D2RLoader could not read or write a value.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -743,6 +751,10 @@ struct WorldService {
 
 	/// Registers a decision before a supported exit, portal, waypoint, or plugin move changes the player's level.
 	/// Native travel may have loaded the arrival room before the decision.
+	///
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original entry decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback and priority. Set structSize to LevelEntryListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener.
@@ -758,15 +770,17 @@ struct WorldService {
 	/// @since 0.6.0
 	World::RegisterLevelEntryListenerFn registerLevelEntryListener;
 
-	/// Removes a world listener and waits for its callbacks on other threads to finish.
+	/// Removes a typed listener and waits for its callbacks on other threads to finish.
+	/// A callback can remove its own listener.
 	/// @param context The plugin context.
-	/// @param handle The listener handle.
+	/// @param handle A WorldService or EncounterService listener handle. A provider handle does not identify a listener.
 	/// @retval Success D2RLoader removed the listener.
-	/// @retval InvalidArgument The context or handle is invalid.
+	/// @retval InvalidArgument The context is null or the handle is zero.
 	/// @retval NotFound The listener is no longer registered.
 	/// @retval OwnerMismatch The listener belongs to another plugin.
 	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin.
-	/// @side server
+	/// @retval Unavailable D2RLoader could not complete the removal or wait for callbacks.
+	/// @side shared
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
@@ -836,6 +850,10 @@ struct WorldService {
 	/// Registers a decision before the host runs a player's object operation.
 	/// Native runs the selected stock or GameFunctionService function. Deny and Handled skip either function.
 	/// Handled returns success to the caller without running the stock function.
+	///
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original operation decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback and priority. Set structSize to ObjectOperateListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener.
@@ -918,10 +936,14 @@ struct WorldService {
 
 	/// Registers a decision before the host runs a supported NPC service.
 	///
-	/// Handled is valid only when the event has NpcServiceCanHandle. D2RLoader discards an unsupported edit and logs it once.
+	/// Handled is valid only when the event has NpcServiceCanHandle.
 	/// Respec and heal set this flag. A later release can set the flag for more services.
 	/// Handled respec skips the stock reset and does not spend a quest respec. The command returns success, with no gold cost.
 	/// Handled heal skips the stock restoration and its updates or sound. The stock quest dialog and record were already sent.
+	///
+	/// A defined result other than Success discards only this listener's edits. A plugin fault, an unknown result or
+	/// an invalid edit with Success restores the original NPC service decision for the next listener.
+	/// D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback and priority. Set structSize to NpcServiceListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener.
@@ -999,6 +1021,8 @@ struct WorldService {
 
 	/// Registers a host notice after a level layout is generated, before all of its rooms need to be active.
 	/// A level that the game generates again can produce another notice.
+	///
+	/// A plugin fault does not undo generation. D2RLoader removes this listener on its third fault.
 	/// @param context The plugin context.
 	/// @param registration The callback and priority. Set structSize to LevelGeneratedListenerRegistrationSize.
 	/// @param handle Receives the handle for unregisterListener.
