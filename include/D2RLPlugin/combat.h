@@ -52,7 +52,8 @@ enum class Result : uint32_t {
 	/// A unit handle belongs to a game that ended. Nothing changed.
 	/// @since 0.6.0
 	StaleHandle      = 10,
-	/// The call is not possible now. Nothing changed. Call it again later, for example after the listener returned.
+	/// The requested change could not start. A listener may already have run. Wait for the enclosing operation
+	/// to finish, then check the current state before trying again.
 	/// @since 0.6.0
 	Busy             = 11,
 	/// The object that the call would create exists already. Nothing changed. The same call fails until the existing
@@ -331,6 +332,7 @@ enum class ProcResult : uint32_t {
 /// When result is Pending, the listener can set action to Cancel. The final result is Cast, Failed, or Cancelled.
 /// D2RLoader ignores edits to a final result event. It checks the active listeners again for that event,
 /// including listeners that did not receive Pending because an earlier listener cancelled the cast.
+/// During item preparation, Pending runs immediately. A discarded cast sends no final event.
 /// Handler 20 sends no event when ItemTgtDo requires a target but there is none.
 /// @origin d2rloader
 /// @since 0.4.0
@@ -1780,7 +1782,8 @@ struct SkillDoEvent {
 	uint32_t          reserved;
 };
 
-/// Reports the result of a cast. D2RLoader sends it once per cast that got a start event.
+/// Reports the result of a cast that got a start event. A cast prepared for an item change sends its result
+/// only when D2RLoader applies that change.
 /// @origin d2rloader
 /// @since 0.6.0
 struct SkillResultEvent {
@@ -2075,7 +2078,7 @@ struct ActiveSkillListener {
 enum class MissileCreateAction : uint32_t {
 	/// Keep the native creation path.
 	Native = 0,
-	/// Stops the missile if SkillEventCanSkip is set. If the flag is clear, Skip has no effect and the game creates the missile.
+	/// Stops allocation only if SkillEventCanSkip is set. Otherwise the listener cannot cancel creation.
 	///
 	/// In 1.4.2, the flag is set for createMissile, the host Frozen Orb burst, and the game's host paths for single,
 	/// batch, and linked missiles. On the client it is set for the Frozen Orb do and hit paths.
@@ -2083,13 +2086,13 @@ enum class MissileCreateAction : uint32_t {
 	Skip   = 1,
 };
 
-/// Describes a missile immediately before allocation. The listener can set action.
+/// Describes a missile creation attempt. Only SkillEventCanSkip permits cancellation.
 /// @origin d2rloader
 /// @since 0.6.0
 struct MissileCreateEvent {
 	/// The size in bytes. D2RLoader sets it to MissileCreateEventSize.
 	uint32_t            structSize;
-	/// Skip stops the missile if SkillEventCanSkip is set. If the flag is clear, Skip has no effect and the game creates the missile.
+	/// Skip prevents allocation only if SkillEventCanSkip is set. Continuing does not guarantee creation.
 	///
 	/// In 1.4.2, the flag is set for createMissile, the host Frozen Orb burst, and the game's host paths for single,
 	/// batch, and linked missiles. On the client it is set for the Frozen Orb do and hit paths.
@@ -2120,9 +2123,9 @@ struct MissileCreateEvent {
 	uint64_t            castId;
 };
 
-/// Receives a missile creation decision before the game allocates the unit. Only changes to action are used.
+/// Receives a missile creation decision or notice. Only a decision with SkillEventCanSkip accepts Skip.
 /// @param context The plugin context.
-/// @param event The decision. It is valid only during the call.
+/// @param event The decision or notice. It is valid only during the call.
 /// @param userData The pointer that the plugin gave in the listener.
 /// @side shared
 /// @thread owner
@@ -2750,6 +2753,8 @@ struct CombatService {
 	/// After a successful roll and before the cast, result is Pending. Set action to Cancel to stop the cast and the rest
 	/// of the Pending callbacks. The second event reports Cast, Failed, or Cancelled. It also reaches registered
 	/// listeners that missed Pending because a listener cancelled the cast. D2RLoader ignores changes in the second event.
+	/// For a proc prepared during an item change, the second event waits until D2RLoader applies the change.
+	/// It can arrive after later decisions. If preparation fails, there is no second event.
 	///
 	/// Cast means skill setup and start handlers ran, even if the skill has no effect. The caster owns the item stat
 	/// unless the skill uses ItemTgtDo. Then the target casts it. An ItemTgtDo proc without a target sends no event.
@@ -2984,7 +2989,7 @@ struct CombatService {
 	/// Deals a hit from a source to a target with six damage amounts. The hit passes the hit listeners with HitPlugin.
 	///
 	/// This is the supported way to replay or forward a hit. During a hit, including Crushing Blow and proc callbacks,
-	/// you can apply damage to a different target. Wait until the callbacks return to hit the same target again.
+	/// only a different target can take a new hit. Even then, an indirect effect can conflict with a pending change.
 	/// For a when-struck proc, the hit target is the item owner. The proc can target the attacker.
 	///
 	/// With resistance, the game uses the missile or skill hit form. ApplyNoResistance uses the melee hit form with
@@ -3006,8 +3011,9 @@ struct CombatService {
 	/// @retval Unsupported request.flags has an unknown bit.
 	/// @retval InvalidArgument A pointer is null, a size is too small, an amount is negative, or a unit is not a player
 	/// or a monster.
-	/// @retval Busy The call came from a combat listener of a hit on the same target. Nothing changed. Call it again
-	/// after the listener returned, for example from a game loop callback.
+	/// @retval Busy A hit callback is active for this target, or the hit needs a value reserved by an item change.
+	/// This can include the attacker's life for retaliation or a cast ID for a proc. Wait for the hit or item change
+	/// to finish before considering another hit.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
 	/// @retval WrongThread The call did not come from the host game thread.
 	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
@@ -3118,6 +3124,7 @@ struct CombatService {
 	/// @param request The state. Set structSize to TimedStateRequestSize. It cannot be null.
 	/// @param result Receives the action and the listId. Set structSize to TimedStateResultSize. It cannot be null.
 	/// @retval Success The listeners ran. result.action is Reject when the unit got no list.
+	/// @retval Busy A pending change reserves the state, a list it can replace, or a value the effect can change.
 	/// @retval Unsupported request.flags or a reserved field is not zero.
 	/// @retval InvalidArgument A pointer is null, a size is too small, stateId is not a States.txt row, the duration is
 	/// negative, statCount is above MaxTimedStateStats, a statId is above 32,767, or unit is not a player or a monster.
@@ -3141,6 +3148,7 @@ struct CombatService {
 	/// @param unit The unit that has the list.
 	/// @param listId The listId from StatListInfo, a timed state event, or applyTimedState.
 	/// @retval Success The list ended.
+	/// @retval Busy A pending change needs the list or a value that removing it would change.
 	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
 	/// @retval InvalidArgument context is null or listId is zero.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
@@ -3161,6 +3169,7 @@ struct CombatService {
 	/// @param listId The listId of a timed list of the unit.
 	/// @param framesLeft The game frames until the end, at 25 frames per second. Zero ends the list at the next frame.
 	/// @retval Success The list has the new expiry.
+	/// @retval Busy A pending change prevents updating this list or its timer.
 	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
 	/// @retval InvalidArgument context is null or listId is zero.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
@@ -3183,6 +3192,7 @@ struct CombatService {
 	/// @param layer The layer of the stat. Most stats use layer zero.
 	/// @param value The new value of the stat in the list.
 	/// @retval Success The list has the new value.
+	/// @retval Busy A pending change prevents writing this list or a value that depends on it.
 	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
 	/// @retval InvalidArgument context is null, listId is zero, or statId is above 32,767.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
@@ -3245,6 +3255,7 @@ struct CombatService {
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
 	/// @retval WrongThread The call did not come from the host game thread.
 	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Busy A pending change blocks the aura or an effect of its first immediate pulse.
 	/// @retval Unavailable The host game thread has no active game, or D2RLoader could not add the aura's stat list.
 	/// @retval StaleHandle The unit handle belongs to a game that ended.
 	/// @retval NotFound The unit is not in the game.
@@ -3263,6 +3274,7 @@ struct CombatService {
 	/// @param context The plugin context.
 	/// @param aura The handle from startAura.
 	/// @retval Success The aura ended.
+	/// @retval Busy D2RLoader is transferring the aura, or a pending change prevents its removal.
 	/// @retval NotFound The aura already ended or the handle is unknown.
 	/// @retval OwnerMismatch Another plugin started the aura.
 	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
@@ -3339,8 +3351,9 @@ struct CombatService {
 	Combat::RegisterSkillDoListenerFn registerSkillDoListener;
 
 	/// Registers a listener for the outcome of a host cast. D2RLoader calls it after the final decision or effect.
+	/// A prepared item effect gives no result event if the item change fails before transfer.
 	///
-	/// Events are guaranteed only for casts that start after registration.
+	/// Register before the cast starts to receive its result when the game applies it.
 	/// A cast that starts earlier can give later events or no events.
 	///
 	/// If the listener faults, D2RLoader logs the fault. D2RLoader removes the listener after its third fault.
@@ -3367,6 +3380,7 @@ struct CombatService {
 	/// @param request The cast request. Set structSize to CastSkillRequestSize and flags to zero.
 	/// @param result Receives the cast outcome and ID. Set structSize to CastSkillResultSize before the call.
 	/// @retval Success The host attempted the cast. See result for the outcome.
+	/// @retval Busy A pending change blocks the cast or a possible effect. The host did not attempt the cast.
 	/// @retval InvalidArgument An argument is null, a size is too small, a handle is invalid, or a value is out of range.
 	/// @retval Unsupported Request flags are nonzero.
 	/// @retval WrongThread The call did not come from the host game thread.
@@ -3409,6 +3423,7 @@ struct CombatService {
 	/// @param frames The duration, from 0 through MaxSkillCooldownFrames.
 	/// @retval Success D2RLoader set the cooldown.
 	/// @retval Refused The player is dead and frames is positive. The cooldown did not change.
+	/// @retval Busy A pending change prevents writing or clearing the cooldown or updating its timers.
 	/// @retval InvalidArgument A handle is invalid, the unit is not a player, the row is unknown, or frames is out of range.
 	/// @retval WrongThread The call came from outside the game and UI threads.
 	/// @retval Unavailable There is no active game or the game could not create the cooldown.
@@ -3466,6 +3481,7 @@ struct CombatService {
 	/// @retval Success The game applied the selection.
 	/// @retval NotFound The player or item is missing, or the player lacks that skill and item combination at a positive level.
 	/// @retval Refused The skill does not allow that hand or is the internal left-hand swing skill (row 5).
+	/// @retval Busy A pending change reserves the skill or the hand's selection.
 	/// @retval InvalidArgument An argument is null or invalid, or skillId is unknown.
 	/// @retval WrongThread The call came from outside the game and UI threads.
 	/// @retval NotAuthoritative The call came from the client copy of the game.
@@ -3497,6 +3513,7 @@ struct CombatService {
 	/// @retval Refused The requested rank is above the limit, the player lacks points or does not meet the requirements,
 	/// the point calculation cannot give a valid balance, or the base rank is already zero on removal. Nothing changes.
 	/// @retval InvalidArgument A pointer is null, the handle does not identify a player, delta is zero, or skillId is unknown.
+	/// @retval Busy A pending change reserves the skill or prevents updating the player's skill points.
 	/// @retval Unsupported flags has an unknown bit.
 	/// @retval WrongThread The call came from outside the game and UI threads.
 	/// @retval NotAuthoritative The call came from the client copy of the game.
@@ -3511,9 +3528,11 @@ struct CombatService {
 	/// @when active
 	/// @since 0.6.0
 	Combat::ChangeSkillRankFn               changeSkillRank;
-	/// Registers a listener before missile allocation. D2RLoader does not call it for missiles reconstructed from a host message.
+	/// Registers a missile creation listener. Missiles reconstructed from a host message do not call it.
 	///
 	/// The first Skip stops the listeners and prevents allocation when SkillEventCanSkip is set. Otherwise Skip has no effect.
+	/// For a missile prepared by an item effect aimed at a point, this is a notice only. It runs during transfer,
+	/// possibly after another skill decision. It cannot cancel the missile and does not run if preparation fails.
 	///
 	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
 	/// next listener. D2RLoader removes the listener after its third fault.
@@ -3536,9 +3555,11 @@ struct CombatService {
 	/// Creation and the call to the sender occur before this function returns.
 	/// @param context The plugin context.
 	/// @param request The missile to create. Set structSize to MissileRequestSize and flags to zero.
-	/// @param missile Receives the new missile handle on Success or InvalidUnitHandle on Refused.
+	/// @param missile Receives the new missile handle on Success or InvalidUnitHandle on Refused or Busy.
 	/// @retval Success D2RLoader created the missile, called the sender, and wrote the handle.
 	/// @retval Refused A missile listener selected Skip.
+	/// @retval Busy After the listener decision, a pending change blocked allocation. It can reserve the game's
+	/// random seed, a missile ID or space on the map. Another attempt can call the listener again.
 	/// @retval InvalidArgument An argument is null, the size is too small, the level is outside 0 through 255,
 	/// the row is unknown, the source skill ID is out of range, or a unit handle or owner type is invalid.
 	/// The game sends the missile level to the client in one byte.
