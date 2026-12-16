@@ -64,7 +64,8 @@ enum class Result : uint32_t {
 	Unsupported     = 2,
 	/// No matching registration, unit or room exists.
 	NotFound        = 3,
-	/// A provider occupies the registration slot, or the test spawn call is not on the game thread with a current game.
+	/// A provider occupies the slot, the test spawn call is not on the game thread with a current game,
+	/// or a pending operation reserves a resource that this Encounter or World call needs.
 	Busy            = 4,
 	/// D2RLoader could not obtain access to the plugin in a phase that permits the operation.
 	OwnerInactive   = 5,
@@ -947,7 +948,9 @@ struct EncounterService {
 	/// @retval SpawnFailed No monster spawned, or an exception stopped setup of a boss group.
 	/// @retval InvalidArgument A pointer argument is null, a structSize is too small, the action is unknown,
 	/// the group settings are invalid, or HeraldBossGroup did not get a valid provider decision and modifier policy.
-	/// @retval Busy The call did not come from the game thread with a current game.
+	/// @retval Busy The call did not come from the game thread with a current game, or the selected Herald or
+	/// group needs the game's reserved random seed. A decision callback may already have run. D2RLoader did not
+	/// start the spawn or write result.
 	/// @retval OwnerInactive D2RLoader could not obtain access to a plugin that is loading or active.
 	/// @retval CallbackFault D2RLoader caught a fault during the call, for example when writing the result.
 	/// @side server
@@ -1196,6 +1199,8 @@ struct EncounterService {
 	/// @retval NotFound The owner or active room is missing, or a callback removed the new monster.
 	/// @retval StaleHandle The owner handle belongs to a game session that ended.
 	/// @retval SpawnFailed A listener skipped the spawn or the game could not place the monster.
+	/// @retval Busy After the spawn decision and room check, the selected monster needs the game's reserved random
+	/// seed. The host wrote InvalidUnitHandle to monster and did not attempt placement.
 	/// @retval Unavailable There is no host game or the native tables are unavailable.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
@@ -1222,6 +1227,8 @@ struct EncounterService {
 	/// @retval NotFound The owner or its active room is missing, or a callback removed the pet.
 	/// @retval StaleHandle The owner handle belongs to a game session that ended.
 	/// @retval SpawnFailed A listener skipped the summon, or the game could not create and register the pet.
+	/// @retval Busy The summon passed the decision and capacity checks, the owner's tile has a room, and another
+	/// operation reserved the game's random seed needed to create the pet. The host wrote InvalidUnitHandle to pet.
 	/// @retval Unavailable There is no host game or the native tables are unavailable.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
