@@ -289,6 +289,7 @@ static_assert(sizeof(D2RL::GameRuleService) == 96);
 static_assert(D2RL::GameRuleServiceIsTownLevelFieldEnd == 88);
 static_assert(D2RL::GameRuleServiceGetActTownFieldEnd == 96);
 static_assert(static_cast<uint32_t>(D2RL::ServiceId::World) == 28);
+static_assert(D2RL::WorldService::AbiVersion == 1);
 static_assert(D2RL::WorldServiceFindFreeTileFieldEnd == 64);
 static_assert(D2RL::WorldServiceRegisterLevelGeneratedListenerFieldEnd == 192);
 static_assert(static_cast<uint32_t>(D2RL::World::Result::ActionFailed) == 18);
@@ -2171,7 +2172,7 @@ static auto __cdecl Query(const D2RL::PluginContext* context, D2RL::ServiceId id
 
 template <typename Service>
 static void TestService(uint32_t expectedId) {
-	Service             table {};
+	Service             table { .serviceSize = sizeof(Service), .serviceVersion = Service::AbiVersion };
 	D2RL::PluginApi     api { .apiSize = D2RL::PluginApiSize, .queryService = Query };
 	D2RL::PluginContext context { .contextSize = D2RL::PluginContextSize, .abiVersion = D2RL_PLUGIN_ABI_VERSION, .api = &api };
 	state = { .context = &context, .table = &table, .expectedId = expectedId, .expectedVersion = Service::AbiVersion };
@@ -3130,6 +3131,7 @@ auto main() -> int {
 	TestService<D2RL::EncounterService>(18);
 	TestService<D2RL::GameFunctionService>(30);
 	TestService<D2RL::GameRuleService>(11);
+	TestService<D2RL::GraphicsService>(31);
 	TestService<D2RL::HttpService>(16);
 	TestService<D2RL::InputService>(7);
 	TestService<D2RL::InventoryService>(5);
@@ -3150,6 +3152,7 @@ auto main() -> int {
 	TestService<D2RL::SoundService>(29);
 	TestService<D2RL::ThreadService>(13);
 	TestService<D2RL::WidgetService>(12);
+	TestService<D2RL::WorldService>(28);
 	TestRawQuery();
 	TestPluginServiceLease();
 	TestCallThroughCheck();

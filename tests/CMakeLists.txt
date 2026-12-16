@@ -1,8 +1,8 @@
 set(D2RLPLUGIN_PUBLIC_HEADERS
 	api chat_commands client_commands combat console context core_exports custom_tables data_tables diagnostics encounters
-	game_rules graphics handles hooks http input inventory item item_interactions lifecycle lifecycle_events
-	localization logging mutations network panels patching reimplementation_exports
-	overlay plugin_communication resource resources server_commands services shared_events stats threads version widgets
+	game_functions game_rules graphics handles hooks http input inventory item item_interactions lifecycle lifecycle_events
+	localization logging mutations native_types network overlay panels patching plugin_communication plugin_data plugin_files
+	reimplementation_exports resource resources server_commands services shared_events skills sounds stats threads units version widgets world
 )
 set(D2RLPLUGIN_HEADER_TEST_SOURCES)
 set(D2RLPLUGIN_HEADER_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/header-tests")
