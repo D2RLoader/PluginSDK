@@ -601,10 +601,13 @@ struct WorldService {
 	/// @param request The player, class and source. Set structSize to TreasureRollRequestSize.
 	/// @param count Receives the number of items created, which can be zero. It must be writable.
 	/// @retval Success The roll completed, including when a listener skipped it.
+	/// @retval Busy After any listener decisions, the selected class could drop an item but another operation
+	/// reserved the game's random seed, next item ID or its table bucket. No pick ran and count is zero.
 	/// @retval InvalidArgument An argument or request field is invalid.
 	/// @retval NotFound A unit or active room does not exist.
 	/// @retval StaleHandle A unit handle belongs to a game session that ended.
-	/// @retval Unavailable There is no host game or the native tables are unavailable.
+	/// @retval Unavailable There is no host game, the native tables are unavailable, or D2RLoader could not
+	/// prepare the item creation check.
 	/// @retval OwnerInactive D2RLoader could not obtain access to the plugin.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
 	/// @retval NotAuthoritative The call came from client scope.
@@ -705,6 +708,8 @@ struct WorldService {
 	/// @param levelId The destination level.
 	/// @param point The exact point in subtiles, or null to use the stock arrival place.
 	/// @retval Success The player arrived.
+	/// @retval Busy The route passed the entry checks, but a pending change reserves this player's path target.
+	/// The move did not start. An entry listener may already have run.
 	/// @retval ActionFailed Stock travel did not complete. The game can have made the changes described above.
 	/// @retval Unsupported The requested route is unavailable, or a listener denied entry before the move.
 	/// @retval NotFound The player, a required room, or a clear point is missing.
@@ -831,12 +836,15 @@ struct WorldService {
 	/// @param object The object to operate.
 	/// @param flags Zero or OperateObjectSkipCloseRange.
 	/// @retval Success The operation completed or a plugin handled it.
+	/// @retval Busy A stock handler selected directly or by automatic fallback could create a unit or drop an item,
+	/// but another operation reserved the game's random seed or the item ID or table bucket needed for a drop.
+	/// A separate replay refused inside a plugin callback does not by itself give this result.
 	/// @retval ActionFailed The native worker refused the operation or did not complete it. Its stock effects can remain.
 	/// @retval Unsupported The room, state, or range gates refused the operation before it started.
 	/// @retval InvalidArgument An argument, unit type, or flag is invalid.
 	/// @retval NotFound A unit is missing.
 	/// @retval StaleHandle A handle belongs to a game session that ended.
-	/// @retval Unavailable There is no host game.
+	/// @retval Unavailable There is no host game or D2RLoader could not prepare the creation check.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval NotAuthoritative The call came from client scope.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
@@ -878,10 +886,12 @@ struct WorldService {
 	/// @param shrineType The loaded Shrines.txt row, as returned by getObjectInfo.
 	/// @param sourceObject A same-game object or InvalidUnitHandle when the effect needs no object.
 	/// @retval Success The stock handler ran. Placement inside the handler can still fail.
+	/// @retval Busy The effect could create a unit or drop an item, but another operation reserved the game's
+	/// random seed or the item ID or table bucket needed for a drop. The shrine handler did not run.
 	/// @retval InvalidArgument An input, row, handler, source, or recipient is invalid.
 	/// @retval NotFound A requested unit does not exist.
 	/// @retval StaleHandle A handle belongs to a game session that ended.
-	/// @retval Unavailable There is no host game.
+	/// @retval Unavailable There is no host game or D2RLoader could not prepare the creation check.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval NotAuthoritative The call came from client scope.
 	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
