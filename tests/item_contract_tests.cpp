@@ -41,7 +41,7 @@ static_assert(D2RL::ItemInteractions::ItemInteractionEventRequiredSize == 56);
 static_assert(D2RL::ItemInteractions::ItemInteractionListenerRequiredSize == 32);
 static_assert(D2RL::ItemInteractions::ItemInteractionListenerSize == 40);
 static_assert(D2RL::ItemInteractions::ItemInteractionListenerContainerMaskFieldEnd == 36);
-static_assert(D2RL::ItemInteractionServiceSize == 32);
+static_assert(D2RL::ItemInteractionServiceSize == 40);
 static_assert(D2RL::ItemInteractionServiceSupportedContainerMaskFieldEnd == 28);
 static_assert(D2RL::Mutations::BytePatchRequestRequiredSize == 48);
 static_assert(D2RL::Mutations::Rel32PatchRequestRequiredSize == 48);

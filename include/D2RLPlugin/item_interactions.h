@@ -201,14 +201,124 @@ static_assert(offsetof(ItemInteractionListener, containerMask) == 32);
 static_assert(ItemInteractionListenerContainerMaskFieldEnd == 36);
 static_assert(sizeof(ItemInteractionListener) == 40);
 
+/// The answer of a plugin to a question of the game about an item. Several item events use it.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ItemDecision : uint32_t {
+	/// Keep the game's own answer. This is the value when the event reaches the first listener.
+	Native = 0,
+	/// Say no, also when the game says yes.
+	Deny   = 1,
+	/// Say yes, also when the game says no.
+	Allow  = 2,
+};
+
+/// The question that an auto pickup event asks.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class AutoPickupPhase : uint32_t {
+	/// May the item enter the list of the auto pickup? The game asks this for each nearby item that is not gold,
+	/// in each scan of the client, so the callback must return quickly. Allow lets the item enter the list as
+	/// gold does, with the same range and delays. Native and Deny keep it out.
+	Admit = 0,
+	/// May the auto pickup take this item now? The game asks this for each item of the list whose delay is over,
+	/// gold too, before it sends the pickup. Deny removes the item from the list without a pickup, and the next
+	/// item in the list can be taken in the same pass. Native and Allow take the item.
+	Take  = 1,
+};
+
+/// Describes one auto pickup question. D2RLoader fills it before each listener runs.
+///
+/// The event pointer is valid only during the callback. Each listener sees the decision of the listeners before it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AutoPickupEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to AutoPickupEventSize.
+	uint32_t        structSize;
+	/// Event flags. D2RLoader sets this field to zero.
+	uint32_t        flags;
+	/// The client unit of the player who picks up the item.
+	UnitHandle      player;
+	/// The client unit of the item on the ground.
+	UnitHandle      item;
+	/// The question of this event.
+	AutoPickupPhase phase;
+	/// The game's four-byte base item code. Compare it with Items::MakeItemCode.
+	uint32_t        code;
+	/// The game's quality of the item.
+	Items::Quality  quality;
+	/// The primary row of the base item in ItemTypes.
+	uint32_t        typeId;
+	/// One when the item is gold, zero for every other item. Admit events always have zero.
+	uint32_t        isGold;
+	/// The answer. Change it in the callback. It starts at Native.
+	ItemDecision    decision;
+};
+
+/// Receives an auto pickup question.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The event. It cannot be null and is valid only during the call. Write the answer to decision.
+/// @param userData The pointer supplied in AutoPickupListener. It may be null.
+/// @side client
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using AutoPickupCallback = void(__cdecl*)(const PluginContext* context, AutoPickupEvent* event, void* userData) noexcept;
+
+/// Holds the settings that a plugin supplies to registerAutoPickupListener.
+///
+/// D2RLoader copies the settings during registration. A listener registered during loading starts when the plugin is active.
+/// D2RLoader removes the listener when the plugin unloads.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AutoPickupListener {
+	/// The size of this structure in bytes. Set it to AutoPickupListenerSize.
+	uint32_t           structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t           flags;
+	/// The order for this listener. Higher numbers run first. Equal priorities run in plugin load order, then in registration order.
+	int32_t            priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t           reserved;
+	/// The function to call for each auto pickup question. It must not be null.
+	AutoPickupCallback callback;
+	/// The pointer D2RLoader passes unchanged to the callback. It may be null.
+	void*              userData;
+};
+
+using RegisterAutoPickupListenerFn = Result(__cdecl*)(const PluginContext* context, const AutoPickupListener* listener, ListenerHandle* handle) noexcept;
+
+inline constexpr uint32_t AutoPickupEventSize    = static_cast<uint32_t>(sizeof(AutoPickupEvent));
+inline constexpr uint32_t AutoPickupListenerSize = static_cast<uint32_t>(sizeof(AutoPickupListener));
+
+static_assert(sizeof(ItemDecision) == sizeof(uint32_t));
+static_assert(sizeof(AutoPickupPhase) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<AutoPickupEvent> && std::is_trivially_copyable_v<AutoPickupEvent>);
+static_assert(std::is_standard_layout_v<AutoPickupListener> && std::is_trivially_copyable_v<AutoPickupListener>);
+static_assert(offsetof(AutoPickupEvent, structSize) == 0);
+static_assert(offsetof(AutoPickupEvent, flags) == 4);
+static_assert(offsetof(AutoPickupEvent, player) == 8);
+static_assert(offsetof(AutoPickupEvent, item) == 16);
+static_assert(offsetof(AutoPickupEvent, phase) == 24);
+static_assert(offsetof(AutoPickupEvent, code) == 28);
+static_assert(offsetof(AutoPickupEvent, quality) == 32);
+static_assert(offsetof(AutoPickupEvent, typeId) == 36);
+static_assert(offsetof(AutoPickupEvent, isGold) == 40);
+static_assert(offsetof(AutoPickupEvent, decision) == 44);
+static_assert(sizeof(AutoPickupEvent) == 48);
+static_assert(offsetof(AutoPickupListener, priority) == 8);
+static_assert(offsetof(AutoPickupListener, callback) == 16);
+static_assert(offsetof(AutoPickupListener, userData) == 24);
+static_assert(sizeof(AutoPickupListener) == 32);
+
 }
 
 struct ItemInteractionService {
 	static constexpr ServiceId Id         = ServiceId::ItemInteraction;
 	static constexpr uint32_t  AbiVersion = 1;
 
-	uint32_t                               serviceSize;
-	uint32_t                               serviceVersion;
+	uint32_t                                       serviceSize;
+	uint32_t                                       serviceVersion;
 	/// Registers a listener that runs on the UI thread before D2R handles an existing item activation.
 	///
 	/// Higher priorities run first, and listeners with the same priority run in registration order. The callback
@@ -235,7 +345,7 @@ struct ItemInteractionService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	ItemInteractions::RegisterListenerFn   registerListener;
+	ItemInteractions::RegisterListenerFn           registerListener;
 	/// Removes a listener. If its callback is running, waits for it to finish unless that callback makes this call.
 	/// @param context The context of the plugin that owns the listener. It must not be null.
 	/// @param handle The listener handle from registerListener. It must not be InvalidHandle.
@@ -249,14 +359,47 @@ struct ItemInteractionService {
 	/// @thread any
 	/// @when any
 	/// @since 0.2.0
-	ItemInteractions::UnregisterListenerFn unregisterListener;
-	uint32_t                               supportedContainerMask;
-	uint32_t                               reserved;
+	ItemInteractions::UnregisterListenerFn         unregisterListener;
+	uint32_t                                       supportedContainerMask;
+	uint32_t                                       reserved;
+	/// Registers a listener for the auto pickup of the client (the "Auto Gold" option of the game).
+	///
+	/// The listener answers two questions. Admit: may an item that is not gold enter the pickup list? Take: may the
+	/// auto pickup take an item of the list now? Higher priorities run first. Each listener sees the decision of the
+	/// listeners before it, and the last decision applies.
+	///
+	/// The auto pickup takes an admitted item with a direct pickup that puts the item into the inventory, the belt,
+	/// or a tome, also when the inventory panel is open. If the item does not fit, it stays on the ground and the
+	/// auto pickup tries it again after its delay. Gold keeps the game's own pickup.
+	///
+	/// When the carried gold is full, the game stops the whole auto pickup. While at least one listener is
+	/// registered, only gold waits, and admitted items are still taken.
+	///
+	/// The Admit question runs for each nearby item in each scan, so the callback must return quickly. The event
+	/// gives unit handles, which hold no record. The callback runs on the client thread. D2RLoader catches a fault
+	/// in the callback, writes a log line, and keeps the decision of the listeners before it. With no listener,
+	/// the auto pickup behaves as in the game.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The listener settings. The pointer must not be null. Set structSize to AutoPickupListenerSize.
+	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
+	/// @retval Success handle has the new listener handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is less than AutoPickupListenerSize.
+	/// @retval OwnerInactive context is null, or D2RLoader could not acquire access to a loading or active plugin for this context.
+	/// @retval Unavailable D2RLoader caught an exception while it created or saved the registration.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the listener or wrote the handle.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	ItemInteractions::RegisterAutoPickupListenerFn registerAutoPickupListener;
 };
 
 inline constexpr uint32_t ItemInteractionServiceSize                           = static_cast<uint32_t>(sizeof(ItemInteractionService));
 inline constexpr uint32_t ItemInteractionServiceRequiredSize                   = 24;
 inline constexpr uint32_t ItemInteractionServiceSupportedContainerMaskFieldEnd = static_cast<uint32_t>(offsetof(ItemInteractionService, supportedContainerMask) + sizeof(uint32_t));
+inline constexpr uint32_t ItemInteractionServiceAutoPickupFieldEnd
+    = static_cast<uint32_t>(offsetof(ItemInteractionService, registerAutoPickupListener) + sizeof(ItemInteractions::RegisterAutoPickupListenerFn));
 
 inline auto HasItemInteractionServiceField(const ItemInteractionService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == ItemInteractionService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -267,6 +410,8 @@ static_assert(offsetof(ItemInteractionService, registerListener) == 8);
 static_assert(ItemInteractionServiceRequiredSize == 24);
 static_assert(offsetof(ItemInteractionService, supportedContainerMask) == 24);
 static_assert(ItemInteractionServiceSupportedContainerMaskFieldEnd == 28);
-static_assert(sizeof(ItemInteractionService) == 32);
+static_assert(offsetof(ItemInteractionService, registerAutoPickupListener) == 32);
+static_assert(ItemInteractionServiceAutoPickupFieldEnd == 40);
+static_assert(sizeof(ItemInteractionService) == 40);
 
 }
