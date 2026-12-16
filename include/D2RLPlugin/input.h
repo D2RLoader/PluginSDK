@@ -1522,6 +1522,28 @@ using RegisterWindowListenerFn = Result(__cdecl*)(const PluginContext* context, 
 
 using UnregisterListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle listener) noexcept;
 
+/// Requests hold-to-repeat for the built-in cube_transmute action. The plugin supplies the timing.
+/// @origin d2rloader
+/// @since 0.6.0
+struct CubeTransmuteRepeat {
+	/// The size of this structure in bytes. Set it to at least CubeTransmuteRepeatSize.
+	uint32_t structSize;
+	/// Set to zero.
+	uint32_t flags;
+	/// Milliseconds after the first press before the first repeat. Use a positive value.
+	uint32_t delayMs;
+	/// Milliseconds between repeats. Use a positive value. A late frame sends at most one repeat.
+	uint32_t intervalMs;
+};
+
+inline constexpr uint32_t CubeTransmuteRepeatSize = sizeof(CubeTransmuteRepeat);
+static_assert(std::is_standard_layout_v<CubeTransmuteRepeat> && std::is_trivially_copyable_v<CubeTransmuteRepeat>);
+static_assert(sizeof(CubeTransmuteRepeat) == 16);
+static_assert(offsetof(CubeTransmuteRepeat, delayMs) == 8);
+static_assert(offsetof(CubeTransmuteRepeat, intervalMs) == 12);
+
+using SetCubeTransmuteRepeatFn = Result(__cdecl*)(const PluginContext* context, const CubeTransmuteRepeat* repeat) noexcept;
+
 } // namespace Input
 
 struct InputService {
@@ -1940,6 +1962,27 @@ struct InputService {
 	/// @when any
 	/// @since 0.6.0
 	Input::UnregisterListenerFn          unregisterListener;
+	/// Sets or clears this plugin's request to repeat Transmute Horadric Cube while the player holds its binding.
+	///
+	/// D2RLoader copies one request per plugin. The first active plugin in load order with a request sets the timing.
+	/// The press still sends Convert once to the open Cube or Bank panel. Only a handled key or mouse button press
+	/// can repeat. Wheel steps never repeat. The game checks each transmute as usual.
+	///
+	/// Release, loss of focus, a change of target panel or a change of the selected request stops the repeat.
+	/// Unloading the selected plugin also stops it. A new request needs a new press.
+	/// @param context The plugin context. It must not be null.
+	/// @param repeat The timing to copy, or null to remove the request.
+	/// @retval Success D2RLoader saved the request or the plugin has no request left. This does not promise a transmute.
+	/// @retval InvalidArgument context is null, the structure is too small, or a time is zero.
+	/// @retval Unsupported flags is not zero.
+	/// @retval CallbackFault D2RLoader could not read the timing.
+	/// @retval OwnerInactive D2RLoader could not obtain access for this plugin.
+	/// @retval Unavailable D2RLoader could not lock or update the requests.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Input::SetCubeTransmuteRepeatFn      setCubeTransmuteRepeat;
 };
 
 inline constexpr uint32_t InputServiceSize                          = static_cast<uint32_t>(sizeof(InputService));
@@ -1966,6 +2009,7 @@ inline constexpr uint32_t InputServiceSetClipboardTextFieldEnd            = stat
 inline constexpr uint32_t InputServiceGetGameWindowInfoFieldEnd           = static_cast<uint32_t>(offsetof(InputService, getGameWindowInfo) + sizeof(Input::GetGameWindowInfoFn));
 inline constexpr uint32_t InputServiceRegisterWindowListenerFieldEnd      = static_cast<uint32_t>(offsetof(InputService, registerWindowListener) + sizeof(Input::RegisterWindowListenerFn));
 inline constexpr uint32_t InputServiceUnregisterListenerFieldEnd          = static_cast<uint32_t>(offsetof(InputService, unregisterListener) + sizeof(Input::UnregisterListenerFn));
+inline constexpr uint32_t InputServiceSetCubeTransmuteRepeatFieldEnd      = static_cast<uint32_t>(offsetof(InputService, setCubeTransmuteRepeat) + sizeof(Input::SetCubeTransmuteRepeatFn));
 
 namespace Input {
 
@@ -2079,7 +2123,9 @@ static_assert(offsetof(InputService, getGameWindowInfo) == 160);
 static_assert(offsetof(InputService, registerWindowListener) == 168);
 static_assert(offsetof(InputService, unregisterListener) == 176);
 static_assert(InputServiceUnregisterListenerFieldEnd == 184);
-static_assert(sizeof(InputService) == 184);
+static_assert(offsetof(InputService, setCubeTransmuteRepeat) == 184);
+static_assert(InputServiceSetCubeTransmuteRepeatFieldEnd == 192);
+static_assert(sizeof(InputService) == 192);
 static_assert(offsetof(Input::ActionEvent, device) == 32);
 static_assert(Input::ActionEventDeviceFieldEnd == 36);
 static_assert(sizeof(Input::ActionEvent) == 40);

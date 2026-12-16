@@ -355,7 +355,12 @@ static_assert(offsetof(D2RL::HttpService, send) == 8);
 static_assert(offsetof(D2RL::HttpService, cancel) == 16);
 static_assert(D2RL::HttpServiceRequiredSize == 24);
 
-static_assert(sizeof(D2RL::InputService) == 184);
+static_assert(sizeof(D2RL::InputService) == 192);
+static_assert(sizeof(D2RL::Input::CubeTransmuteRepeat) == 16);
+static_assert(offsetof(D2RL::Input::CubeTransmuteRepeat, delayMs) == 8);
+static_assert(offsetof(D2RL::Input::CubeTransmuteRepeat, intervalMs) == 12);
+static_assert(offsetof(D2RL::InputService, setCubeTransmuteRepeat) == 184);
+static_assert(D2RL::InputServiceSetCubeTransmuteRepeatFieldEnd == 192);
 static_assert(alignof(D2RL::InputService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::InputService::Id) == 7);
 static_assert(D2RL::InputService::AbiVersion == 1);

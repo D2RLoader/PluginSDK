@@ -37,6 +37,15 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		return false;
 	}
 
+	if (D2RL::HasInputServiceField(input, D2RL::InputServiceSetCubeTransmuteRepeatFieldEnd) && input->setCubeTransmuteRepeat != nullptr) {
+		const D2RL::Input::CubeTransmuteRepeat repeat {
+			.structSize = D2RL::Input::CubeTransmuteRepeatSize,
+			.delayMs    = 600,
+			.intervalMs = 250,
+		};
+		if (input->setCubeTransmuteRepeat(context, &repeat) != D2RL::Input::Result::Success) return false;
+	}
+
 	const D2RL::Input::ActionRegistration registration {
 		.structSize       = D2RL::Input::ActionRegistrationSize,
 		.logicalId        = "sample-action",
