@@ -240,6 +240,13 @@ Build it with:
 cmake --build build --target D2RLInputActionSamplePlugin
 ```
 
+## Dear ImGui renderer plugin
+
+`imgui-renderer` draws a button and a text field over the game UI. The plugin
+owns its Dear ImGui context and gets pointer and text input through the SDK.
+The [own renderer guide](../docs/own-renderer.md) shows how to build this opt-in
+example and explains the graphics and input callbacks.
+
 ## Shared events plugin
 
 `shared-events` adds a white line below Durability on an item tooltip. If the
@@ -317,7 +324,8 @@ feature needs both.
 | Inventory | `item-transaction`, `game-rules` |
 | Network | `network-ping`, `client-commands`, `client-command-wrapper`, `server-commands`, `server-command-wrapper` |
 | HTTPS | `https` |
-| Input | `input-action` |
+| Input | `input-action`, `imgui-renderer` |
+| Graphics | `imgui-renderer` |
 | Data Table | `data-tables` |
 | Shared Event | `shared-events` |
 | Diagnostics | `patching` |

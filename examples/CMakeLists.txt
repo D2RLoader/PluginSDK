@@ -76,6 +76,12 @@ d2rlplugin_add_sample(D2RLInputActionSamplePlugin "d2rl-input-action-sample"
 	input-action/input_action_sample_plugin.rc
 )
 
+set(D2RLPLUGIN_IMGUI_SOURCE_DIR "" CACHE PATH "Dear ImGui 1.77 source directory for the opt-in renderer sample.")
+option(D2RLPLUGIN_IMGUI_SAMPLE_CHECK "Expose the Dear ImGui sample's check export in Debug builds." OFF)
+if(D2RLPLUGIN_IMGUI_SOURCE_DIR)
+	add_subdirectory(imgui-renderer)
+endif()
+
 d2rlplugin_add_sample(D2RLSharedEventsSamplePlugin "d2rl-shared-events-sample"
 	shared-events/shared_events_sample_plugin.cpp
 	shared-events/shared_events_sample_plugin.rc
