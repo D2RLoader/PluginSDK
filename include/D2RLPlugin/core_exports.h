@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/native_types.h>
 #include <cstddef>
 #include <cstdint>
 
@@ -56,17 +57,17 @@ inline constexpr uint32_t CommandHidden       = 0x00000001U;
 inline constexpr uint32_t SuppressCommandEcho = 0x00000002U;
 
 struct CommandContext {
-	uint32_t    structSize;
-	uint32_t    inputLength;
-	uint32_t    nameLength;
-	uint32_t    argsLength;
-	const char* input;
-	const char* name;
-	const char* args;
-	void*       runtimeGame;
+	uint32_t             structSize;
+	uint32_t             inputLength;
+	uint32_t             nameLength;
+	uint32_t             argsLength;
+	const char*          input;
+	const char*          name;
+	const char*          args;
+	Native::RuntimeGame* runtimeGame;
 };
 
-using CommandCallback = CommandResult(__fastcall*)(void* client, const CommandContext* command, void* userData);
+using CommandCallback = CommandResult(__fastcall*)(Native::Client* client, const CommandContext* command, void* userData);
 
 struct CommandRegistration {
 	uint32_t        structSize;
@@ -313,6 +314,7 @@ inline constexpr ExportInfo ExecuteConsoleCommandInfo { "ExecuteConsoleCommand",
 inline constexpr ExportInfo PrepareHostEnvironmentInfo { "PrepareHostEnvironment", 15 };
 
 static_assert(sizeof(CommandContext) == 48);
+static_assert(offsetof(CommandContext, runtimeGame) == 40);
 static_assert(sizeof(CommandRegistration) == 72);
 static_assert(sizeof(CVarContext) == 48);
 static_assert(sizeof(CVarRegistration) == 56);

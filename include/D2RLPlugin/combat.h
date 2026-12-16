@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/lifecycle_events.h>
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -82,12 +83,12 @@ struct CrushingBlowEvent {
 	Lifecycle::UnitIdentity attacker;
 	/// The identity of the unit that loses life.
 	Lifecycle::UnitIdentity target;
-	/// The native Game object for this hit.
-	void*                   game;
-	/// The native Unit object for the attacker, or null if there is no source.
-	void*                   attackerUnit;
-	/// The native Unit object for the target.
-	void*                   targetUnit;
+	/// The native Game object for this hit. It is valid only during the callback.
+	Native::Game*           game;
+	/// The native Unit object for the attacker, or null if there is no source. It is valid only during the callback.
+	Native::Unit*           attackerUnit;
+	/// The native Unit object for the target. It is valid only during the callback.
+	Native::Unit*           targetUnit;
 	/// The positive divisor for the target's life, after target type, boss, player count, and ranged adjustments.
 	int32_t                 divisor;
 	/// The target's life before this effect, in 8.8 fixed point.
@@ -148,12 +149,12 @@ struct TimedStateEvent {
 	Lifecycle::UnitIdentity source;
 	/// The identity of the unit that receives the state.
 	Lifecycle::UnitIdentity target;
-	/// The native Game object for the state application.
-	void*                   game;
-	/// The native Unit object for the source, or null if there is no source.
-	void*                   sourceUnit;
-	/// The native Unit object that receives the state.
-	void*                   targetUnit;
+	/// The native Game object for the state application. It is valid only during the callback.
+	Native::Game*           game;
+	/// The native Unit object for the source, or null if there is no source. It is valid only during the callback.
+	Native::Unit*           sourceUnit;
+	/// The native Unit object that receives the state. It is valid only during the callback.
+	Native::Unit*           targetUnit;
 	/// The game's skill ID for the effect. Burn supplies zero. Poison supplies the skill ID of the hit.
 	uint32_t                skillId;
 	/// The level to store with the state. A listener can use it to store a count for an ordinary state.
@@ -192,9 +193,9 @@ struct TimedStateEvent {
 	/// With no source, the type is Invalid.
 	/// @since 0.5.0
 	Lifecycle::UnitIdentity sourceRootOwner;
-	/// The native Unit object for sourceRootOwner, or null if there is no source.
+	/// The native Unit object for sourceRootOwner, or null if there is no source. It is valid only during the callback.
 	/// @since 0.5.0
-	void*                   sourceRootOwnerUnit;
+	Native::Unit*           sourceRootOwnerUnit;
 };
 
 // The game's effect handler table has the handlers 1 to 40. ItemStatCost.txt
@@ -221,37 +222,37 @@ enum class ItemEffectAction : uint32_t {
 /// @since 0.4.0
 struct ItemEffectEvent {
 	/// The size of the event in bytes. D2RLoader sets it to ItemEffectEventSize.
-	uint32_t                structSize;
+	uint32_t                  structSize;
 	/// Event flags. D2RLoader sets this field to zero.
-	uint32_t                flags;
+	uint32_t                  flags;
 	/// The game's effect handler index, from 1 to LastItemEffectHandler.
-	uint32_t                handler;
+	uint32_t                  handler;
 	/// The game's unit event number, such as the event selected by itemevent1 or itemevent2 for an item stat.
-	uint32_t                eventType;
+	uint32_t                  eventType;
 	/// The identity of the unit that has the effect. Its type is Invalid if the caller supplies no owner.
-	Lifecycle::UnitIdentity owner;
+	Lifecycle::UnitIdentity   owner;
 	/// The identity of the other unit in the event. Its type is Invalid if the event has no other unit.
-	Lifecycle::UnitIdentity target;
-	/// The native Game pointer supplied to the effect handler.
-	void*                   game;
-	/// The native Unit pointer for the owner, or null if no owner is supplied.
-	void*                   ownerUnit;
-	/// The native Unit pointer for the other unit, or null if there is none.
-	void*                   targetUnit;
+	Lifecycle::UnitIdentity   target;
+	/// The native Game pointer supplied to the effect handler. It is valid only during the callback.
+	Native::Game*             game;
+	/// The native Unit pointer for the owner, or null if no owner is supplied. It is valid only during the callback.
+	Native::Unit*             ownerUnit;
+	/// The native Unit pointer for the other unit, or null if there is none. It is valid only during the callback.
+	Native::Unit*             targetUnit;
 	/// The game's damage data for the unit event, if supplied. It can be null and is valid only during the callback.
-	const void*             damage;
+	const Native::DamageData* damage;
 	/// The argument supplied to the handler. For an item stat, bits 32 to 47 hold the stat ID.
 	/// Bits 0 to 31 hold the stat layer.
-	uint64_t                argument;
+	uint64_t                  argument;
 	/// The first signed 32-bit parameter of the handler. Item stat registrations supply zero.
-	int32_t                 arg1;
+	int32_t                   arg1;
 	/// The second signed 32-bit parameter of the handler. Item stat registrations supply zero.
 	/// Handler 9 reads the bits of this parameter as the cast ID.
-	int32_t                 arg2;
+	int32_t                   arg2;
 	/// The rule for the handler call. D2RLoader starts with Native. The listener can change it.
-	ItemEffectAction        action;
+	ItemEffectAction          action;
 	/// Reserved for future use. D2RLoader sets it to zero.
-	uint32_t                reserved;
+	uint32_t                  reserved;
 };
 
 /// Selects what happens to a pending item skill cast. The listener can change this action while the result is Pending.
@@ -304,14 +305,15 @@ struct ProcCastEvent {
 	Lifecycle::UnitIdentity caster;
 	/// The identity of the target unit. Its type is Invalid for a cast with no target unit.
 	Lifecycle::UnitIdentity target;
-	/// The native Game object in which the item effect runs.
-	void*                   game;
-	/// The native Unit object that supplies the item stat.
-	void*                   ownerUnit;
-	/// The native Unit object that will cast or attempted to cast the skill.
-	void*                   casterUnit;
+	/// The native Game object in which the item effect runs. It is valid only during the callback.
+	Native::Game*           game;
+	/// The native Unit object that supplies the item stat. It is valid only during the callback.
+	Native::Unit*           ownerUnit;
+	/// The native Unit object that will cast or attempted to cast the skill. It is valid only during the callback.
+	Native::Unit*           casterUnit;
 	/// The native Unit pointer for the target. It is null if the cast uses a position instead of a target unit.
-	void*                   targetUnit;
+	/// It is valid only during the callback.
+	Native::Unit*           targetUnit;
 	/// The game frame at the start of Pending. The game runs at 25 frames per second.
 	uint32_t                gameFrame;
 	/// The skill level decoded from the layer of the triggering item stat.
@@ -352,12 +354,12 @@ struct ReflectedDamageEvent {
 	Lifecycle::UnitIdentity owner;
 	/// The identity of the original attacker, which receives the reflected damage.
 	Lifecycle::UnitIdentity attacker;
-	/// The native Game object in which the damage is reflected.
-	void*                   game;
-	/// The native Unit object that supplies the reflected damage.
-	void*                   ownerUnit;
-	/// The native Unit object that takes the reflected damage.
-	void*                   attackerUnit;
+	/// The native Game object in which the damage is reflected. It is valid only during the callback.
+	Native::Game*           game;
+	/// The native Unit object that supplies the reflected damage. It is valid only during the callback.
+	Native::Unit*           ownerUnit;
+	/// The native Unit object that takes the reflected damage. It is valid only during the callback.
+	Native::Unit*           attackerUnit;
 	/// The damage to apply in the game's 8.8 fixed-point format, where 256 is one hit point. The listener can edit it.
 	/// After all listeners run, zero or a negative value prevents the damage.
 	int32_t                 damage;
@@ -409,10 +411,10 @@ struct SkillCostEvent {
 	uint32_t                skillId;
 	/// The identity of the player who would pay for the cast.
 	Lifecycle::UnitIdentity caster;
-	/// The native Game pointer obtained from the caster.
-	void*                   game;
-	/// The native Unit object for the player who would pay.
-	void*                   casterUnit;
+	/// The native Game pointer obtained from the caster. It is valid only during the callback.
+	Native::Game*           game;
+	/// The native Unit object for the player who would pay. It is valid only during the callback.
+	Native::Unit*           casterUnit;
 	/// The skill level used to calculate the original cost.
 	int32_t                 level;
 	/// The cost in the game's 8.8 fixed-point format, where 256 is one point of the resource. The listener can change it.
@@ -468,12 +470,13 @@ struct DamageEvent {
 	Lifecycle::UnitIdentity attacker;
 	/// The identity of the defender that receives the hit.
 	Lifecycle::UnitIdentity target;
-	/// The native Game pointer from the resistance calculation.
-	void*                   game;
+	/// The native Game pointer from the resistance calculation. It is valid only during the callback.
+	Native::Game*           game;
 	/// The native Unit pointer for the source of the hit, or null if the game supplies no attacker.
-	void*                   attackerUnit;
-	/// The native Unit pointer for the defender.
-	void*                   targetUnit;
+	/// It is valid only during the callback.
+	Native::Unit*           attackerUnit;
+	/// The native Unit pointer for the defender. It is valid only during the callback.
+	Native::Unit*           targetUnit;
 	/// The positive amount of this component before resistance, in 8.8 fixed point.
 	int32_t                 baseDamage;
 	/// The amount the game will use for this component, in 8.8 fixed point. The listener can change it.

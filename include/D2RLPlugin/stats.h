@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/lifecycle_events.h>
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/units.h>
 #include <cstddef>
@@ -96,7 +97,7 @@ struct StatRuleEvent {
 	/// The unit type, unit ID, and class ID of the player or monster that owns the stat.
 	Lifecycle::UnitIdentity owner;
 	/// The game Unit object that owns the stat. This pointer is non-null and valid only during the callback.
-	void*                   ownerUnit;
+	Native::Unit*           ownerUnit;
 	/// The result of the game's calculation before D2RLoader applies plugin rules for this stat.
 	int32_t                 nativeValue;
 	/// The proposed effective value. The first callback receives nativeValue. Later callbacks receive the last
@@ -293,9 +294,9 @@ using StatListCallback = Units::Visit(__cdecl*)(const PluginContext* context, co
 // player's base stats, with the new value.
 using RegisterStatRuleFn   = Result(__cdecl*)(const PluginContext* context, const StatRule* rule, RuleHandle* handle) noexcept;
 using UnregisterStatRuleFn = Result(__cdecl*)(const PluginContext* context, RuleHandle handle) noexcept;
-using ReadUnitStatFn       = Result(__cdecl*)(const PluginContext* context, void* unit, uint32_t statId, uint32_t layer, ValueKind kind, int32_t* value) noexcept;
-using RefreshUnitStatFn    = Result(__cdecl*)(const PluginContext* context, void* unit, uint32_t statId) noexcept;
-using SetUnitStatFn        = Result(__cdecl*)(const PluginContext* context, void* unit, uint32_t statId, uint32_t layer, int32_t value) noexcept;
+using ReadUnitStatFn       = Result(__cdecl*)(const PluginContext* context, Native::Unit* unit, uint32_t statId, uint32_t layer, ValueKind kind, int32_t* value) noexcept;
+using RefreshUnitStatFn    = Result(__cdecl*)(const PluginContext* context, Native::Unit* unit, uint32_t statId) noexcept;
+using SetUnitStatFn        = Result(__cdecl*)(const PluginContext* context, Native::Unit* unit, uint32_t statId, uint32_t layer, int32_t value) noexcept;
 using ReadStatFn           = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t statId, uint32_t layer, ValueKind kind, int32_t* value) noexcept;
 using ReadVitalsFn         = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, StatVitals* vitals) noexcept;
 using ForEachStatFn        = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, ValueKind kind, StatCallback callback, void* userData, uint32_t* count) noexcept;

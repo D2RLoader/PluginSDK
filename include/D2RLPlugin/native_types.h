@@ -42,6 +42,13 @@ struct DrlgLevel;
 /// @since 0.6.0
 struct Client;
 
+/// The game state of the local client while it is in a game, also when the process is not the host.
+///
+/// The SDK does not define the layout.
+/// @origin game
+/// @since 0.6.0
+struct RuntimeGame;
+
 /// The damage of one hit, before the game applies it to the target.
 ///
 /// The SDK does not define the layout.

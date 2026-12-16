@@ -1,5 +1,6 @@
 #pragma once
 
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -218,27 +219,27 @@ struct Aura {
 /// @since 0.4.0
 struct AuraRequest {
 	/// The size in bytes. D2RLoader sets it to AuraRequestSize.
-	uint32_t structSize;
+	uint32_t      structSize;
 	/// AuraRequestBound means the Bind Demon replacement rule applies. AuraRequestHerald marks a Herald.
 	/// AuraRequestHasPolicy means the initial aura choices came from a ModifierPolicy.
-	uint32_t flags;
+	uint32_t      flags;
 	/// The game's unit ID for this monster.
-	uint32_t unitId;
+	uint32_t      unitId;
 	/// The monster's class ID, which identifies its MonStats.txt row.
-	uint32_t classId;
+	uint32_t      classId;
 	/// The monster's level stat, with a minimum of 1.
-	int32_t  monsterLevel;
+	int32_t       monsterLevel;
 	/// The seed for the initial aura choice. The native rule uses the name seed.
 	/// The policy roll uses the exclusive OR of unitId and the game's initial seed.
-	uint32_t seed;
-	/// A borrowed pointer to the host's D2R::Game::Game.
-	void*    game;
-	/// A borrowed pointer to the monster's D2R::Game::Unit.
-	void*    unit;
+	uint32_t      seed;
+	/// A borrowed pointer to the host's D2R::Game::Game. It is valid only during the callback.
+	Native::Game* game;
+	/// A borrowed pointer to the monster's D2R::Game::Unit. It is valid only during the callback.
+	Native::Unit* unit;
 	/// The initial choices from the retail rule or the modifier policy. Slot 0 is the primary aura.
 	/// Slot 1 can hold a secondary aura for a Herald or when a modifier policy is present.
-	Aura     nativeAuras[2];
-	uint32_t reserved[2];
+	Aura          nativeAuras[2];
+	uint32_t      reserved[2];
 };
 
 /// Holds the aura choices after decideAura. D2RLoader fills it with the request's choices before the callback.

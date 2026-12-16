@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <D2RLPlugin/native_types.h>
 #include <cstddef>
 #include <cstdint>
 
@@ -31,7 +32,7 @@ struct ExportInfo {
 /// @return The level ID, or 0 when unit is null or the unit has no room or no level.
 /// @thread owner
 /// @since 0.2.0
-using GetLevelIdFromUnitFn                                                   = int32_t(__fastcall*)(const void* unit) noexcept;
+using GetLevelIdFromUnitFn                                                   = int32_t(__fastcall*)(const Native::Unit* unit) noexcept;
 /// Returns the ID of the level of an active room, for example the room context of a unit.
 ///
 /// Call it on the thread that owns the room: the game thread for a room of the host game, the UI thread for a client room.
@@ -40,7 +41,7 @@ using GetLevelIdFromUnitFn                                                   = i
 /// @return The level ID, or 0 when roomContext is null or the room has no logical room or no level.
 /// @thread owner
 /// @since 0.2.0
-using GetLevelIdFromRoomContextFn                                            = int32_t(__fastcall*)(const void* roomContext) noexcept;
+using GetLevelIdFromRoomContextFn                                            = int32_t(__fastcall*)(const Native::ActiveRoom* roomContext) noexcept;
 inline constexpr int32_t ItemHandednessOneHanded                             = 1;
 inline constexpr int32_t ItemHandednessTwoHanded                             = 2;
 inline constexpr int32_t ItemHandednessOneOrTwoHand                          = 3;
@@ -63,7 +64,7 @@ inline constexpr uint8_t ItemHandednessForceOneHandedPolicy                  = 1
 /// ItemHandednessOneHanded also when item is null, is not an item, or has no Misc row.
 /// @thread owner
 /// @since 0.2.0
-using GetItemHandednessForUnitFn                                             = int32_t(__fastcall*)(void* unit, void* item, uint8_t policy) noexcept;
+using GetItemHandednessForUnitFn                                             = int32_t(__fastcall*)(Native::Unit* unit, Native::Unit* item, uint8_t policy) noexcept;
 inline constexpr uint32_t CanEquipItemPairEnforceCharStatsOffHandRestriction = 0x01;
 /// Tells if a unit can hold two items in its two hands at the same time, with the item-pair rules of D2R 3.2.
 ///
@@ -87,7 +88,7 @@ inline constexpr uint32_t CanEquipItemPairEnforceCharStatsOffHandRestriction = 0
 /// @return true when the unit can hold both items, false when it cannot.
 /// @thread owner
 /// @since 0.2.0
-using CanEquipItemPairFn                                                     = bool(__fastcall*)(void* unit, void* firstItem, void* secondItem, int32_t bodyLocation, uint32_t flags) noexcept;
+using CanEquipItemPairFn                    = bool(__fastcall*)(Native::Unit* unit, Native::Unit* firstItem, Native::Unit* secondItem, int32_t bodyLocation, uint32_t flags) noexcept;
 /// Returns a new cast-group ID of a game. The game uses this ID to track damage and the next-hit delay of one cast.
 ///
 /// The counter of the game goes from 0x7FFFFFFE back to 1. The function changes the counter of the game,
@@ -96,7 +97,7 @@ using CanEquipItemPairFn                                                     = b
 /// @return The new cast-group ID, or 0xFFFFFFFF when game is null.
 /// @thread game
 /// @since 0.2.0
-using GenerateUnitCastIdFn                                                   = uint32_t(__fastcall*)(void* game) noexcept;
+using GenerateUnitCastIdFn                  = uint32_t(__fastcall*)(Native::Game* game) noexcept;
 /// Sets the cast-group ID of a unit, for example a missile. Get a new ID from GenerateUnitCastId.
 ///
 /// The function does nothing when unit is null.
@@ -106,10 +107,10 @@ using GenerateUnitCastIdFn                                                   = u
 /// @param castId The cast-group ID.
 /// @thread owner
 /// @since 0.2.0
-using SetUnitCastIdFn                                                        = void(__fastcall*)(void* unit, uint32_t castId) noexcept;
-inline constexpr uint8_t GameVersionClassic                                  = 1;
-inline constexpr uint8_t GameVersionLod                                      = 2;
-inline constexpr uint8_t GameVersionRotw                                     = 3;
+using SetUnitCastIdFn                       = void(__fastcall*)(Native::Unit* unit, uint32_t castId) noexcept;
+inline constexpr uint8_t GameVersionClassic = 1;
+inline constexpr uint8_t GameVersionLod     = 2;
+inline constexpr uint8_t GameVersionRotw    = 3;
 /// Reads the constants value of one MonUMod row from the loaded data tables.
 ///
 /// The function reads the data tables, so call it on the thread that loaded them while they are loaded.
@@ -121,7 +122,7 @@ inline constexpr uint8_t GameVersionRotw                                     = 3
 /// the tables are not loaded, or rowId is outside the table.
 /// @thread owner
 /// @since 0.2.0
-using TryGetMonumodConstantFn                                                = bool(__fastcall*)(uint8_t gameVersion, uint32_t rowId, int32_t* outValue) noexcept;
+using TryGetMonumodConstantFn               = bool(__fastcall*)(uint8_t gameVersion, uint32_t rowId, int32_t* outValue) noexcept;
 /// Rolls the chance of a unit to cast Amplify Damage. On success, it curses the targets in a radius around the unit.
 ///
 /// The chance is the constants value of MonUMod row 34. With the 3.2 curse rule of the setting
@@ -134,7 +135,7 @@ using TryGetMonumodConstantFn                                                = b
 /// @param unit The unit that casts the curse (D2R Unit), usually a monster, or null.
 /// @thread game
 /// @since 0.2.0
-using CastAmplifyDamageFn                                                    = void(__fastcall*)(void* game, void* unit) noexcept;
+using CastAmplifyDamageFn                   = void(__fastcall*)(Native::Game* game, Native::Unit* unit) noexcept;
 /// Returns the zero-based act of a level from the Act column of its Levels row.
 ///
 /// The game function that this export replaces uses the start levels of the acts instead.
@@ -146,7 +147,7 @@ using CastAmplifyDamageFn                                                    = v
 /// or the act of the row is 5 or more.
 /// @thread owner
 /// @since 0.5.0
-using GetActFromLevelIdFn                                                    = uint8_t(__fastcall*)(uint8_t gameVersion, int32_t levelId) noexcept;
+using GetActFromLevelIdFn                   = uint8_t(__fastcall*)(uint8_t gameVersion, int32_t levelId) noexcept;
 /// Places a preset in an outdoor level that the game generates now. It tries the inner cells of the level in a random order.
 ///
 /// The order comes from the seed of the level, and the function advances that seed. At the first cell that the placement
@@ -163,7 +164,7 @@ using GetActFromLevelIdFn                                                    = u
 /// @return 1 when the function placed the preset, 0 when no cell accepted it.
 /// @thread owner
 /// @since 0.5.0
-using PlaceOutdoorPresetGroupFn = uint32_t(__fastcall*)(uint8_t gameVersion, void* level, int32_t presetId, int32_t variant, int32_t offset, int32_t flags) noexcept;
+using PlaceOutdoorPresetGroupFn             = uint32_t(__fastcall*)(uint8_t gameVersion, Native::DrlgLevel* level, int32_t presetId, int32_t variant, int32_t offset, int32_t flags) noexcept;
 
 // Same layout as D2R's blz::string_view. `data` need not end with NUL.
 struct StringView {

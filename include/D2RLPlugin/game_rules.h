@@ -2,6 +2,7 @@
 
 #include <D2RLPlugin/handles.h>
 #include <D2RLPlugin/inventory.h>
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -60,24 +61,24 @@ using TownRuleHandle = uint64_t;
 /// @since 0.5.0
 struct TownRuleEvent {
 	/// The size of this structure in bytes. D2RLoader sets it to TownRuleEventSize.
-	uint32_t     structSize;
+	uint32_t      structSize;
 	/// Event flags. D2RLoader sets this field to zero.
-	uint32_t     flags;
+	uint32_t      flags;
 	/// The game Game object for the arrival. This pointer is valid only during the callback.
-	void*        game;
+	Native::Game* game;
 	/// The arrival player's handle for this plugin. It is InvalidPlayerHandle for a preset blue portal
 	/// or when D2RLoader cannot supply a handle.
-	PlayerHandle player;
+	PlayerHandle  player;
 	/// The Levels.txt ID of the player's current level, or of the portal object's level for a preset blue portal.
-	uint32_t     sourceLevelId;
+	uint32_t      sourceLevelId;
 	/// The game's index of the act whose town is being chosen, from 0 to 4.
-	uint32_t     act;
+	uint32_t      act;
 	/// The town level ID from ActInfo.txt that the game uses for this act without plugin rules.
-	uint32_t     defaultTown;
+	uint32_t      defaultTown;
 	/// The current destination level ID. The first rule receives defaultTown. Later rules receive the last result.
 	/// Use defaultTown or a stock or registered town with a Levels.txt row for this act.
 	/// An invalid choice resets the destination to defaultTown. D2RLoader logs at most one warning per registered rule.
-	uint32_t     town;
+	uint32_t      town;
 };
 
 /// Lets a plugin choose the destination town during arrival processing on the game server thread.

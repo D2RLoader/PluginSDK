@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/handles.h>
+#include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -867,7 +868,7 @@ struct AffixAugmentResult {
 /// @thread caller
 /// @origin d2rloader
 /// @since 0.2.0
-using NativeItemEditCallback = void(__cdecl*)(const PluginContext* context, void* nativeItem, void* userData) noexcept;
+using NativeItemEditCallback = void(__cdecl*)(const PluginContext* context, Native::Unit* nativeItem, void* userData) noexcept;
 
 inline constexpr uint32_t PropertySpecSize                             = static_cast<uint32_t>(sizeof(PropertySpec));
 inline constexpr uint32_t ItemDestinationSize                          = static_cast<uint32_t>(sizeof(ItemDestination));
