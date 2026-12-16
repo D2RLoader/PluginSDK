@@ -252,8 +252,7 @@ struct ResourceService {
 	/// mark, double quote, less than, greater than, or vertical bar.
 	///
 	/// A resource registered during plugin load starts as Staged. It becomes Active when D2RLoader commits
-	/// the plugin's resources. A new resource is immediately Active if the plugin already has an active
-	/// resource record. If the plugin finishes loading without a resource record, later registrations stay Staged.
+	/// the plugin's resources after a successful load. A resource registered after the load is Active at once.
 	///
 	/// An active registration takes the place of the same file in the plugin's companion MPQ, and the active mod
 	/// can still override it. D2RLoader removes the remaining registrations when the plugin unloads.

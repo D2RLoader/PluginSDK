@@ -857,6 +857,7 @@ struct WidgetService {
 
 	/// Sets the target and command for a button click, an input change, an input Enter, or a dropdown change.
 	///
+	/// This call sends no message. It only sets the route that the widget uses when the event occurs later.
 	/// Call it after each open of the panel. For these events, omit the matching message field from the layout
 	/// and read the UiMessageEvent that results.
 	/// @param context The plugin context.
@@ -864,7 +865,7 @@ struct WidgetService {
 	/// @param event The event to send.
 	/// @param target The message target. A nonempty name of at most 127 bytes.
 	/// @param command The message command. A nonempty name of at most 127 bytes.
-	/// @retval Success The widget sends the event to this target and command.
+	/// @retval Success The widget now sends the event to this target and command when the event occurs.
 	/// @retval Unsupported The widget does not have this event. Click needs a ButtonWidget, InputChanged and InputReturn
 	/// need an InputTextBoxWidget, and DropdownChanged needs a DropdownListWidget.
 	/// @retval InvalidArgument context, target, or command is null, handle is InvalidHandle, target or command is empty or

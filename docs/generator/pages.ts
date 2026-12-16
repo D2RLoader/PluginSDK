@@ -366,6 +366,7 @@ const tableIcons: Record<string, string> = {
 	ResourceService: "mdi:folder-zip-outline",
 	SharedEventService: "mdi:broadcast",
 	SkillService: "mdi:star-four-points-outline",
+	SoundService: "mdi:volume-high",
 	StatService: "mdi:chart-bar",
 	ThreadService: "mdi:clock-fast",
 	UnitService: "mdi:account-box-outline",

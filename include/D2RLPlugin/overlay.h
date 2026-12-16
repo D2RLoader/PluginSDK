@@ -131,11 +131,13 @@ struct Frame {
 };
 
 /// Lets a plugin draw an overlay during the local client's render pass.
+///
+/// D2RLoader calls it on the render thread, the thread that draws the frame. Use the canvas only in this callback.
 /// @param context The context of the plugin that registered the callback.
 /// @param frame The current overlay frame. This pointer is valid only until the callback returns.
 /// @param userData The pointer supplied in CallbackRegistration. It can be null.
 /// @side client
-/// @thread ui
+/// @thread render
 /// @origin d2rloader
 /// @since 0.3.0
 using FrameCallback = void(__cdecl*)(const PluginContext* context, const Frame* frame, void* userData) noexcept;
