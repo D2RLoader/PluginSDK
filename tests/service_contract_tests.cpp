@@ -1593,7 +1593,7 @@ static_assert(static_cast<uint32_t>(D2RL::Threads::Result::OwnerMismatch) == 8);
 static_assert(sizeof(D2RL::Threads::HostFrameCallbackRegistration) == 40);
 static_assert(sizeof(D2RL::Threads::ClientUpdateCallbackRegistration) == 40);
 
-static_assert(sizeof(D2RL::UnitService) == 128);
+static_assert(sizeof(D2RL::UnitService) == 136);
 static_assert(alignof(D2RL::UnitService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::UnitService::Id) == 25);
 static_assert(D2RL::UnitService::AbiVersion == 1);
@@ -1614,6 +1614,11 @@ static_assert(offsetof(D2RL::UnitService, rollUnitRandom) == 112);
 static_assert(D2RL::UnitServiceRequiredSize == 120);
 static_assert(offsetof(D2RL::UnitService, isMonsterOfType) == 120);
 static_assert(D2RL::UnitServiceIsMonsterOfTypeFieldEnd == 128);
+static_assert(offsetof(D2RL::UnitService, withNativePlayer) == 128);
+static_assert(D2RL::UnitServiceWithNativePlayerFieldEnd == 136);
+static_assert(std::is_same_v<D2RL::Units::NativePlayerCallback, void(__cdecl*)(const D2RL::PluginContext*, D2RL::Native::Game*, D2RL::Native::Unit*, void*) noexcept>);
+static_assert(
+	std::is_same_v<decltype(D2RL::UnitService::withNativePlayer), D2RL::Units::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::PlayerHandle, D2RL::Units::NativePlayerCallback, void*) noexcept>);
 static_assert(D2RL::Units::InvalidUnitId == D2RL::Lifecycle::InvalidUnitId);
 static_assert(D2RL::UnitServiceRollUnitRandomFieldEnd == 120);
 static_assert(D2RL::Units::UnitInfoSize == 72);

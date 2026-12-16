@@ -284,6 +284,20 @@ using PlayerCallback = Visit(__cdecl*)(const PluginContext* context, const Playe
 /// @since 0.6.0
 using UnitCallback = Visit(__cdecl*)(const PluginContext* context, const UnitInfo* info, void* userData) noexcept;
 
+/// Receives the host game and one player for the duration of a withNativePlayer call.
+///
+/// Do not keep either pointer or pass it to another thread. The SDK does not define their layouts.
+/// Native layouts can change between builds. Use the service functions to change game state.
+/// @param context The plugin context passed to withNativePlayer.
+/// @param game The current host game. It is not null.
+/// @param player The host unit of the requested player. It is not null.
+/// @param userData The pointer passed to withNativePlayer. It can be null.
+/// @side server
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using NativePlayerCallback = void(__cdecl*)(const PluginContext* context, Native::Game* game, Native::Unit* player, void* userData) noexcept;
+
 using HandleFromIdentityFn = Result(__cdecl*)(const PluginContext* context, const Lifecycle::UnitIdentity* identity, UnitHandle* handle) noexcept;
 using HandleFromPlayerFn   = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, UnitHandle* handle) noexcept;
 using HandleFromItemFn     = Result(__cdecl*)(const PluginContext* context, ItemHandle item, UnitHandle* handle) noexcept;
@@ -299,6 +313,7 @@ using ForEachUnitFn        = Result(__cdecl*)(const PluginContext* context, cons
 using GetSessionInfoFn     = Result(__cdecl*)(const PluginContext* context, SessionInfo* info) noexcept;
 using RollUnitRandomFn     = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t range, uint32_t* value) noexcept;
 using IsMonsterOfTypeFn    = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t type, bool* matches) noexcept;
+using WithNativePlayerFn   = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, NativePlayerCallback callback, void* userData) noexcept;
 
 inline constexpr uint32_t UnitInfoSize                       = static_cast<uint32_t>(sizeof(UnitInfo));
 inline constexpr uint32_t UnitInfoRequiredSize               = UnitInfoSize;
@@ -670,6 +685,30 @@ struct UnitService {
 	/// @when any
 	/// @since 0.6.0
 	Units::IsMonsterOfTypeFn isMonsterOfType;
+
+	/// Calls the plugin once with the native host game and player before this function returns.
+	///
+	/// The pointers expire when the callback returns. This function never supplies a client copy.
+	/// @param context The plugin context. It cannot be null.
+	/// @param player A PlayerHandle that this plugin owns.
+	/// @param callback The function to call. It cannot be null.
+	/// @param userData A pointer for the callback. It can be null.
+	/// @retval Success The callback returned normally.
+	/// @retval InvalidArgument context or callback is null, or player is InvalidPlayerHandle.
+	/// @retval OwnerMismatch Another plugin or an earlier load of this plugin owns the handle.
+	/// @retval StaleHandle The handle is unknown, the session changed, or the player is gone.
+	/// @retval NotFound The host player is hidden, belongs to another game, or no longer matches the handle.
+	/// @retval Unsupported The unit is a player body or a shared stash helper.
+	/// @retval Unavailable The host game or the player handle table is unavailable.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval NotAuthoritative The call came from client scope.
+	/// @retval CallbackFault D2RLoader caught a fault while resolving the player or running the callback.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Units::WithNativePlayerFn withNativePlayer;
 };
 
 inline constexpr uint32_t UnitServiceSize                       = static_cast<uint32_t>(sizeof(UnitService));
@@ -689,6 +728,7 @@ inline constexpr uint32_t UnitServiceForEachUnitFieldEnd        = static_cast<ui
 inline constexpr uint32_t UnitServiceGetSessionInfoFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, getSessionInfo) + sizeof(Units::GetSessionInfoFn));
 inline constexpr uint32_t UnitServiceRollUnitRandomFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, rollUnitRandom) + sizeof(Units::RollUnitRandomFn));
 inline constexpr uint32_t UnitServiceIsMonsterOfTypeFieldEnd    = static_cast<uint32_t>(offsetof(UnitService, isMonsterOfType) + sizeof(Units::IsMonsterOfTypeFn));
+inline constexpr uint32_t UnitServiceWithNativePlayerFieldEnd   = static_cast<uint32_t>(offsetof(UnitService, withNativePlayer) + sizeof(Units::WithNativePlayerFn));
 
 inline auto HasUnitServiceField(const UnitService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == UnitService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -711,6 +751,8 @@ static_assert(offsetof(UnitService, getSessionInfo) == 104);
 static_assert(offsetof(UnitService, rollUnitRandom) == 112);
 static_assert(UnitServiceRollUnitRandomFieldEnd == 120);
 static_assert(offsetof(UnitService, isMonsterOfType) == 120);
-static_assert(sizeof(UnitService) == 128);
+static_assert(offsetof(UnitService, withNativePlayer) == 128);
+static_assert(UnitServiceWithNativePlayerFieldEnd == 136);
+static_assert(sizeof(UnitService) == 136);
 
 }
