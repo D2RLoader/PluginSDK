@@ -560,7 +560,7 @@ static_assert(offsetof(ItemTooltipEditEvent, reserved) == 76);
 
 }
 
-static_assert(sizeof(D2RL::ItemInteractionService) == 40);
+static_assert(sizeof(D2RL::ItemInteractionService) == 104);
 static_assert(alignof(D2RL::ItemInteractionService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::ItemInteractionService::Id) == 17);
 static_assert(D2RL::ItemInteractionService::AbiVersion == 1);
@@ -573,6 +573,14 @@ static_assert(D2RL::ItemInteractionServiceRequiredSize == 24);
 static_assert(D2RL::ItemInteractionServiceSupportedContainerMaskFieldEnd == 28);
 static_assert(offsetof(D2RL::ItemInteractionService, registerAutoPickupListener) == 32);
 static_assert(D2RL::ItemInteractionServiceAutoPickupFieldEnd == 40);
+static_assert(offsetof(D2RL::ItemInteractionService, registerItemChangeListener) == 40);
+static_assert(offsetof(D2RL::ItemInteractionService, registerItemUseListener) == 48);
+static_assert(offsetof(D2RL::ItemInteractionService, registerItemRequirementListener) == 56);
+static_assert(offsetof(D2RL::ItemInteractionService, registerItemGenerationListener) == 64);
+static_assert(offsetof(D2RL::ItemInteractionService, registerDurabilityLossListener) == 72);
+static_assert(offsetof(D2RL::ItemInteractionService, registerCubeListener) == 80);
+static_assert(offsetof(D2RL::ItemInteractionService, registerCubeOutputListener) == 88);
+static_assert(offsetof(D2RL::ItemInteractionService, registerVendorPriceListener) == 96);
 static_assert(D2RL::ItemInteractions::AutoPickupEventSize == 48);
 static_assert(D2RL::ItemInteractions::AutoPickupListenerSize == 32);
 static_assert(static_cast<uint32_t>(D2RL::ItemInteractions::ItemDecision::Native) == 0);
