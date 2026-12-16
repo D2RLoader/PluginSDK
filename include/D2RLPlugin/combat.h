@@ -3,6 +3,7 @@
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/native_types.h>
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -26,21 +27,37 @@ inline constexpr ListenerHandle InvalidHandle = 0;
 /// @since 0.4.0
 enum class Result : uint32_t {
 	/// D2RLoader registered or removed the listener.
-	Success         = 0,
+	Success          = 0,
 	/// A required argument is missing or an input fails validation.
-	InvalidArgument = 1,
+	InvalidArgument  = 1,
 	/// A registration has nonzero flags or a nonzero reserved field.
-	Unsupported     = 2,
+	Unsupported      = 2,
 	/// D2RLoader could not complete the operation because of an internal error.
-	Unavailable     = 3,
+	Unavailable      = 3,
 	/// The handle does not identify a registered listener.
-	NotFound        = 4,
+	NotFound         = 4,
 	/// D2RLoader could not obtain access for the plugin in its current phase.
-	OwnerInactive   = 5,
+	OwnerInactive    = 5,
 	/// The handle belongs to a different plugin.
-	OwnerMismatch   = 6,
+	OwnerMismatch    = 6,
 	/// D2RLoader caught a fault during registration, for example while reading input or writing the handle.
-	CallbackFault   = 7,
+	CallbackFault    = 7,
+	/// The call came from a thread that the function does not accept. Nothing changed.
+	/// @since 0.6.0
+	WrongThread      = 8,
+	/// The process does not run the game logic of this game, for example a multiplayer client. Nothing changed.
+	/// @since 0.6.0
+	NotAuthoritative = 9,
+	/// A unit handle belongs to a game that ended. Nothing changed.
+	/// @since 0.6.0
+	StaleHandle      = 10,
+	/// The call is not possible now. Nothing changed. Call it again later, for example after the listener returned.
+	/// @since 0.6.0
+	Busy             = 11,
+	/// The object that the call would create exists already. Nothing changed. The same call fails until the existing
+	/// object ends.
+	/// @since 0.6.0
+	AlreadyExists    = 12,
 };
 
 /// Identifies the path that started a Crushing Blow or timed state effect.
@@ -61,6 +78,9 @@ enum class Origin : uint32_t {
 	Burn             = 5,
 	/// Poison damage over time from an attack, skill, or item.
 	Poison           = 6,
+	/// A plugin call, for example applyTimedState.
+	/// @since 0.6.0
+	Plugin           = 7,
 };
 
 /// Describes a Crushing Blow before it removes life. D2RLoader fills the event, and the listener can change damage.
@@ -122,7 +142,12 @@ enum class StateAction : uint32_t {
 	/// For burn or poison, this action allows lower damage, but both damage and duration must be positive.
 	UpdateExisting  = 2,
 	/// Remove the existing state, if any, and create a new one.
+	/// With replaceList, remove that list instead of the list that the game selected.
 	ReplaceExisting = 3,
+	/// Create a new list and keep each existing list of the state. For a curse, the unit then has more than one curse.
+	/// Each list ends at its own time.
+	/// @since 0.6.0
+	AddSeparate     = 4,
 };
 
 /// Describes a timed state before the game applies it. D2RLoader fills the event after curse resistance and immunity
@@ -196,6 +221,20 @@ struct TimedStateEvent {
 	/// The native Unit object for sourceRootOwner, or null if there is no source. It is valid only during the callback.
 	/// @since 0.5.0
 	Native::Unit*           sourceRootOwnerUnit;
+	/// The number of lists of the same state on the target before this application. For a curse, the number of curses.
+	/// @since 0.6.0
+	uint32_t                sameKindCount;
+	/// Reserved for future use. D2RLoader sets it to zero.
+	/// @since 0.6.0
+	uint32_t                reserved2;
+	/// The listId of the list that ReplaceExisting removes: the list of the state (for a curse, the curse) that the game
+	/// found on the target, or zero when it found none. With Native, the game rule decides whether it refreshes or
+	/// removes that list. For an ordinary state, the listener can set the listId of another list of the same state on
+	/// the target, and ReplaceExisting then removes that list. D2RLoader ignores an edit with an unknown listId.
+	/// For burn (state 115) and poison (state 2), the value is the list that the stock path frees, or zero when it frees
+	/// none. D2RLoader ignores an edit for burn and poison, because the source, skill, level, and contributor fix their list.
+	/// @since 0.6.0
+	uint64_t                replaceList;
 };
 
 // The game's effect handler table has the handlers 1 to 40. ItemStatCost.txt
@@ -482,6 +521,481 @@ struct DamageEvent {
 	/// The amount the game will use for this component, in 8.8 fixed point. The listener can change it.
 	/// A negative edit counts as zero.
 	int32_t                 damage;
+	/// The identity of the hit. Each event of one hit has the same nonzero value. Zero when D2RLoader does not know the hit.
+	/// Before you read it, call HasDamageEventField with DamageEventHitIdFieldEnd.
+	/// @since 0.6.0
+	uint64_t                hitId;
+};
+
+// HitIdentity::flags
+inline constexpr uint32_t HitMelee        = 1U << 0;
+inline constexpr uint32_t HitMissile      = 1U << 1;
+inline constexpr uint32_t HitCritical     = 1U << 2;
+inline constexpr uint32_t HitBlocked      = 1U << 3;
+inline constexpr uint32_t HitNoHitEffects = 1U << 4;
+inline constexpr uint32_t HitPlugin       = 1U << 5;
+
+/// The fields that each event of one hit has. D2RLoader fills them. They are the same in each event of the hit.
+///
+/// A plugin can use hitId to join the roll, damage build, mitigation, damage, decision, and result events of one hit.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitIdentity {
+	/// The identity of the hit, nonzero and unique in the game process. A melee hit that the game queues keeps its value
+	/// until the game applies it.
+	uint64_t   hitId;
+	/// The identity of the cast that made the hit, or zero when D2RLoader does not know the cast.
+	uint64_t   castId;
+	/// The unit that hits. For a missile hit, this is the missile.
+	UnitHandle attacker;
+	/// The unit that gets the credit for the hit: for a missile its shooter, for a pet its owner as the game resolves it.
+	/// It is attacker when the hit has no other source.
+	UnitHandle source;
+	/// The unit that receives the hit.
+	UnitHandle target;
+	/// The Skills.txt row of the skill of the hit, or zero for a normal attack.
+	uint32_t   skillId;
+	/// The level of that skill, or zero.
+	int32_t    skillLevel;
+	/// HitMelee, HitMissile, HitCritical, HitBlocked, HitNoHitEffects, and HitPlugin. Events before the result can
+	/// have fewer flags than the result event.
+	uint32_t   flags;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t   reserved;
+};
+
+/// Selects the roll of a HitRollEvent. D2RLoader sets this value.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class HitRoll : uint32_t {
+	/// The chance to hit of the attacker against the defense of the target. Success is a hit.
+	ToHit           = 0,
+	/// The chance of the target to block with a shield. Success is a block.
+	Block           = 1,
+	/// The chance of the target to block with a weapon (stat 348). Success is a block.
+	WeaponBlock     = 2,
+	/// The chance of the target to dodge a melee attack while it stands still (stat 338). Success is a dodge.
+	Dodge           = 3,
+	/// The chance of the target to avoid a missile while it stands still (stat 339). Success is an avoid.
+	Avoid           = 4,
+	/// The chance of the target to evade while it moves (stat 340). Success is an evade.
+	Evade           = 5,
+	/// The critical chance of the weapon mastery of the attacker. Success doubles the physical damage.
+	MasteryCritical = 6,
+	/// The Critical Strike chance of the attacker (stat 337). Success doubles the physical damage.
+	CriticalStrike  = 7,
+	/// The Deadly Strike chance of the attacker (stat 141). Success doubles the physical damage.
+	DeadlyStrike    = 8,
+};
+
+/// Selects the result of a roll. The listener can change this action. If a listener sets an unlisted action,
+/// D2RLoader ignores all edits from that call.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class HitRollAction : uint32_t {
+	/// Roll with chance.
+	Roll    = 0,
+	/// The roll succeeds without a roll. Do not call any later listeners.
+	Succeed = 1,
+	/// The roll fails without a roll. Do not call any later listeners.
+	Fail    = 2,
+};
+
+/// Describes one roll of a hit before the game rolls. The listener can change the chance or force the result.
+///
+/// The game rolls a number from 0 to 99 and the roll succeeds when the number is less than chance.
+///
+/// The critical rolls of a missile happen when the game creates the missile. That event belongs to the missile, not to
+/// one hit: attacker is the shooter, target is InvalidUnitHandle, flags has HitMissile, and hitId is a nonzero value of
+/// its own. Each later impact of the missile is one hit with a new hitId, the same in each event of that impact.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitRollEvent {
+	/// The size of the event in bytes. D2RLoader sets it to HitRollEventSize.
+	uint32_t      structSize;
+	/// The roll that this event describes.
+	HitRoll       roll;
+	/// The hit, or for a critical roll at missile creation the missile that the game is about to create.
+	HitIdentity   hit;
+	/// The chance in percent that the game rule gives, after its own limits (for example 5 to 95 for ToHit).
+	int32_t       nativeChance;
+	/// The chance in percent to use, from 0 to 100. D2RLoader starts with nativeChance. The listener can change it.
+	/// A value outside 0 to 100 invalidates all edits from that call.
+	int32_t       chance;
+	/// The rule for the roll. D2RLoader starts with Roll. The listener can change it.
+	HitRollAction action;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t      reserved;
+};
+
+/// Describes the six damage amounts of a hit after the game built them and before resistance.
+/// The listener can change each amount, also from zero.
+///
+/// Amounts use the game's 8.8 fixed-point format. A value of 256 is one hit point. The index is a DamageType value.
+/// @origin d2rloader
+/// @since 0.6.0
+struct DamageBuildEvent {
+	/// The size of the event in bytes. D2RLoader sets it to DamageBuildEventSize.
+	uint32_t    structSize;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t    reserved;
+	/// The hit.
+	HitIdentity hit;
+	/// The amounts that the game built, indexed by DamageType.
+	int32_t     nativeDamage[6];
+	/// The amounts to use, indexed by DamageType. D2RLoader starts with nativeDamage. The listener can change them.
+	/// A negative edit counts as zero.
+	int32_t     damage[6];
+};
+
+// MitigationEvent::flags
+inline constexpr uint32_t MitigationImmune = 1U << 0;
+
+/// Describes one damage type of a hit before the game applies resistance, flat reduction, and absorb.
+/// The listener can change the values that the game uses for this hit.
+///
+/// The game removes flatReduction first, then resistance percent, then absorbPercent, then absorbFlat. Only physical
+/// and magic damage have a flat reduction. Fire, lightning, cold, and magic have absorb.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MitigationEvent {
+	/// The size of the event in bytes. D2RLoader sets it to MitigationEventSize.
+	uint32_t    structSize;
+	/// The damage type of this event.
+	DamageType  type;
+	/// The hit.
+	HitIdentity hit;
+	/// The positive amount before mitigation, in 8.8 fixed point.
+	int32_t     baseDamage;
+	/// The effective resistance in percent, with cap and pierce, from -100 to 100. The listener can change it.
+	/// 100 removes all damage of the type. A value outside -100 to 100 invalidates all edits from that call.
+	int32_t     resistance;
+	/// The flat reduction in 8.8 fixed point, zero or more. The listener can change it.
+	int32_t     flatReduction;
+	/// The absorb in percent, from 0 to 40. The listener can change it within that range.
+	int32_t     absorbPercent;
+	/// The flat absorb in 8.8 fixed point, zero or more. The listener can change it.
+	int32_t     absorbFlat;
+	/// MitigationImmune when the game counts the target as immune to the type (resistance 100 or more).
+	uint32_t    flags;
+};
+
+/// Selects what happens to a hit at the hit decision. If a listener sets an unlisted action,
+/// D2RLoader ignores all edits from that call.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class HitAction : uint32_t {
+	/// Apply the hit with total.
+	Native = 0,
+	/// Do not apply the hit: no life loss, no status of this hit (also no poison and no forced death), no thorns damage
+	/// back to the attacker, and no hit reaction. Do not call any later listeners. Work that the game did before the hit
+	/// decision stays: life steal, mana steal, absorb healing, and the "on hit" item events of the attacker. The hit
+	/// still gives one HitResultEvent, with HitResultCancelled.
+	Cancel = 1,
+};
+
+/// Describes a hit before the game writes the life of the target. The listener can change the total or cancel the hit.
+///
+/// The commit point is the life write. The hit effects of items and skills (procs, reflection, leech) already ran.
+/// A cancel does not undo them. Amounts use the game's 8.8 fixed-point format.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitEvent {
+	/// The size of the event in bytes. D2RLoader sets it to HitEventSize.
+	uint32_t    structSize;
+	/// The rule for the hit. D2RLoader starts with Native. The listener can change it.
+	HitAction   action;
+	/// The hit.
+	HitIdentity hit;
+	/// The life to remove, in 8.8 fixed point. The listener can change it. A negative edit counts as zero.
+	int32_t     total;
+	/// The amounts after mitigation, indexed by DamageType. Poison is the part that the game applies over time.
+	int32_t     damage[6];
+	/// The life of the target before the hit, in 8.8 fixed point.
+	int32_t     lifeBefore;
+	/// One if the native total removes all life of the target, zero otherwise.
+	uint32_t    lethal;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t    reserved;
+};
+
+// HitResultEvent::result
+inline constexpr uint32_t HitResultDied      = 1U << 0;
+inline constexpr uint32_t HitResultCancelled = 1U << 1;
+
+/// Reports the end of a hit after the life write and the hit reaction. D2RLoader fills it. The listener cannot change it.
+///
+/// Each hit that reaches the hit listeners gives exactly one result, also a hit that a hit listener cancelled. Use
+/// hit.hitId to join the result with the other events of the hit. A cancelled hit has HitResultCancelled, total is
+/// zero, lifeAfter equals lifeBefore, and HitResultDied is not set. The game wrote no life and showed no hit reaction
+/// for it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitResultEvent {
+	/// The size of the event in bytes. D2RLoader sets it to HitResultEventSize.
+	uint32_t    structSize;
+	/// HitResultDied when the hit killed the target, HitResultCancelled when a hit listener cancelled it. The two bits
+	/// are never set together.
+	uint32_t    result;
+	/// The hit, with its final flags.
+	HitIdentity hit;
+	/// The life that the hit removed, in 8.8 fixed point.
+	int32_t     total;
+	/// The life of the target before the hit, in 8.8 fixed point.
+	int32_t     lifeBefore;
+	/// The life of the target after the hit, in 8.8 fixed point.
+	int32_t     lifeAfter;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t    reserved;
+};
+
+/// Selects what happens to a life tick. If a listener sets an unlisted action, D2RLoader ignores all edits from that call.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class LifeTickAction : uint32_t {
+	/// Remove amount.
+	Native = 0,
+	/// Remove no life in this tick. Do not call any later listeners.
+	Skip   = 1,
+};
+
+/// Describes a regeneration tick that is about to remove life: poison, burn, open wounds, or a drain.
+/// The listener can change the amount or skip the tick.
+/// @origin d2rloader
+/// @since 0.6.0
+struct LifeTickEvent {
+	/// The size of the event in bytes. D2RLoader sets it to LifeTickEventSize.
+	uint32_t       structSize;
+	/// The rule for the tick. D2RLoader starts with Native. The listener can change it.
+	LifeTickAction action;
+	/// The unit that loses life.
+	UnitHandle     unit;
+	/// The unit that gets the credit for a kill by this tick, or InvalidUnitHandle when the game gives none.
+	UnitHandle     credit;
+	/// The listId of the timed list that removes the most life in this tick, or zero.
+	uint64_t       listId;
+	/// The States.txt row of that list, or NoState when listId is zero.
+	uint32_t       stateId;
+	/// The life to remove in this tick, in 8.8 fixed point. The listener can change it. A negative edit counts as zero.
+	int32_t        amount;
+	/// The life of the unit before the tick, in 8.8 fixed point.
+	int32_t        life;
+	/// One if the native amount removes all life of the unit, zero otherwise. Always zero for a player: the game keeps
+	/// a player at one hit point in a tick.
+	uint32_t       lethal;
+};
+
+/// Selects what happens at a death decision. If a listener sets an unlisted action, D2RLoader ignores all edits from
+/// that call.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class DeathAction : uint32_t {
+	/// The unit dies.
+	Native = 0,
+	/// The unit lives with life. Do not call any later listeners.
+	Spare  = 1,
+};
+
+/// Describes a unit that the host is about to kill, before the death effects and the drop.
+/// The listener can spare the unit.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitDeathEvent {
+	/// The size of the event in bytes. D2RLoader sets it to UnitDeathEventSize.
+	uint32_t    structSize;
+	/// The rule for the death. D2RLoader starts with Native. The listener can change it.
+	DeathAction action;
+	/// The unit that dies: a monster, a player, or a pet.
+	UnitHandle  unit;
+	/// The killer as the game gives it, or InvalidUnitHandle.
+	UnitHandle  killer;
+	/// The hitId of the hit that kills, or zero for a death without a hit, for example a life tick.
+	uint64_t    hitId;
+	/// The life of the unit with Spare, in 8.8 fixed point. D2RLoader starts with 256 (one hit point) and uses at
+	/// least 256. The listener can change it.
+	int32_t     life;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t    reserved;
+};
+
+/// Reports a kill that is certain, before the death effects and the drop. D2RLoader fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitKilledEvent {
+	/// The size of the event in bytes. D2RLoader sets it to UnitKilledEventSize.
+	uint32_t   structSize;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t   reserved;
+	/// The unit that dies.
+	UnitHandle unit;
+	/// The killer as the game gives it, or InvalidUnitHandle.
+	UnitHandle killer;
+	/// The unit that gets the credit: the root owner of the killer, for example the player of a pet or of a missile.
+	UnitHandle credit;
+	/// The hitId of the hit that kills, or zero for a death without a hit.
+	uint64_t   hitId;
+};
+
+/// Gives the reason why a timed state list ended. D2RLoader sets this value.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class TimedStateEndReason : uint32_t {
+	/// The list reached its expiry frame.
+	Expired         = 0,
+	/// A new application of the state replaced the list.
+	Replaced        = 1,
+	/// A plugin ended the list with endTimedState.
+	RemovedByPlugin = 2,
+	/// The unit died, and the state does not stay after death.
+	UnitDied        = 3,
+	/// The game removed the list for another reason. Examples: a hit removes a state that States.txt marks with
+	/// remhit, or a skill or a potion removes curses or poison.
+	Removed         = 4,
+};
+
+/// Reports a timed state list that ended. D2RLoader fills it after the game detached the list.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TimedStateEndEvent {
+	/// The size of the event in bytes. D2RLoader sets it to TimedStateEndEventSize.
+	uint32_t            structSize;
+	/// Why the list ended.
+	TimedStateEndReason reason;
+	/// The unit that had the list.
+	UnitHandle          unit;
+	/// The unit that applied the list, or InvalidUnitHandle when it is not in the game.
+	UnitHandle          source;
+	/// The listId of the list. It is the value that StatListInfo gave while the list existed.
+	uint64_t            listId;
+	/// The States.txt row of the list.
+	uint32_t            stateId;
+	/// The Skills.txt row of the skill that applied the list, or zero when D2RLoader does not know it.
+	uint32_t            skillId;
+	/// The level of that skill, or zero.
+	int32_t             level;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t            reserved;
+};
+
+// ResistanceInfo::flags
+inline constexpr uint32_t ResistanceImmune = 1U << 0;
+
+/// The resistance that the game uses for one attacker and one target now. D2RLoader fills it. The plugin sets
+/// structSize.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ResistanceInfo {
+	/// The size of this structure in bytes. Set it to ResistanceInfoSize.
+	uint32_t structSize;
+	/// ResistanceImmune when the target is immune to the type for this attacker.
+	uint32_t flags;
+	/// The effective resistance in percent that the game uses, with immunity break, pierce, the difficulty penalty, the
+	/// cap, and the floor of -100.
+	int32_t  resistance;
+	/// The resistance stat of the target, before immunity break and pierce.
+	int32_t  baseResistance;
+	/// The cap of the target for the type. Monsters that are not hirelings have no cap: the value is 100.
+	int32_t  maximum;
+	/// The resistance that the pierce of the attacker removes, zero or more.
+	int32_t  pierce;
+};
+
+// DamageRequest::flags
+inline constexpr uint32_t ApplyNoResistance  = 1U << 0;
+inline constexpr uint32_t ApplyNoHitEffects  = 1U << 1;
+inline constexpr uint32_t ApplyNoHitReaction = 1U << 2;
+
+/// A hit that a plugin asks D2RLoader to deal with applyDamage. The plugin fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct DamageRequest {
+	/// The size of this structure in bytes. Set it to DamageRequestSize.
+	uint32_t   structSize;
+	/// ApplyNoResistance, ApplyNoHitEffects, and ApplyNoHitReaction. Zero applies resistance, hit effects, and the hit
+	/// reaction.
+	uint32_t   flags;
+	/// The unit that deals the hit and gets the credit. It cannot be InvalidUnitHandle.
+	UnitHandle source;
+	/// The unit that receives the hit: a player or a monster.
+	UnitHandle target;
+	/// The amounts in 8.8 fixed point, indexed by DamageType. Each amount is zero or more. Poison applies over time.
+	int32_t    damage[6];
+	/// The Skills.txt row to name in the events, or zero.
+	uint32_t   skillId;
+	/// The skill level to name in the events, or zero.
+	int32_t    skillLevel;
+};
+
+/// The result of applyDamage. D2RLoader fills it. The plugin sets structSize.
+/// @origin d2rloader
+/// @since 0.6.0
+struct DamageResult {
+	/// The size of this structure in bytes. Set it to DamageResultSize.
+	uint32_t structSize;
+	/// HitResultDied when the hit killed the target, HitResultCancelled when a hit listener cancelled it.
+	uint32_t result;
+	/// The hitId that the listeners saw.
+	uint64_t hitId;
+	/// The life that the hit removed, in 8.8 fixed point.
+	int32_t  lifeLoss;
+	/// Reserved. D2RLoader sets it to zero.
+	uint32_t reserved;
+};
+
+inline constexpr uint32_t MaxTimedStateStats = 16;
+
+/// One stat of a TimedStateRequest.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TimedStateStat {
+	/// The ItemStatCost.txt row, from 0 to 32,767.
+	uint32_t statId;
+	/// The layer, for example a skill ID for a skill stat. Most stats use layer zero.
+	uint32_t layer;
+	/// The value that the list adds, in the units of the game.
+	int32_t  value;
+	/// Reserved. Set it to zero.
+	uint32_t reserved;
+};
+
+/// A timed state that a plugin puts on a unit with applyTimedState. The plugin fills it.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TimedStateRequest {
+	/// The size of this structure in bytes. Set it to TimedStateRequestSize.
+	uint32_t       structSize;
+	/// Request flags. Set this field to zero.
+	uint32_t       flags;
+	/// The unit that receives the state: a player or a monster.
+	UnitHandle     unit;
+	/// The unit that applies the state. InvalidUnitHandle uses unit.
+	UnitHandle     source;
+	/// The States.txt row, from 1 to 32,767.
+	uint32_t       stateId;
+	/// The Skills.txt row to store with the list, or zero.
+	uint32_t       skillId;
+	/// The level to store with the list.
+	int32_t        level;
+	/// The duration in game frames, at 25 frames per second. Zero gives a list without an end.
+	int32_t        duration;
+	/// The number of entries of stats that D2RLoader uses, from 0 to MaxTimedStateStats.
+	uint32_t       statCount;
+	/// Reserved. Set it to zero.
+	uint32_t       reserved;
+	/// The stats of the list.
+	TimedStateStat stats[MaxTimedStateStats];
+};
+
+/// The result of applyTimedState. D2RLoader fills it. The plugin sets structSize.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TimedStateResult {
+	/// The size of this structure in bytes. Set it to TimedStateResultSize.
+	uint32_t    structSize;
+	/// The action that the timed state listeners selected. Reject means that the unit has no new list.
+	StateAction action;
+	/// The listId of the list that the unit has now, or zero after Reject.
+	uint64_t    listId;
 };
 
 // Listeners run on the game server thread inside the effect, highest priority
@@ -569,6 +1083,101 @@ using SkillCostCallback       = void(__cdecl*)(const PluginContext* context, Ski
 /// @origin d2rloader
 /// @since 0.4.0
 using DamageCallback          = void(__cdecl*)(const PluginContext* context, DamageEvent* event, void* userData) noexcept;
+/// Receives one roll of a hit before the game rolls. Change event.chance, or set event.action to force the result.
+///
+/// Do not free units or start a new hit on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The roll. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in HitRollListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using HitRollCallback         = void(__cdecl*)(const PluginContext* context, HitRollEvent* event, void* userData) noexcept;
+/// Receives the six damage amounts of a hit before resistance. Change event.damage.
+///
+/// Do not free units or start a new hit on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The damage amounts. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in DamageBuildListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using DamageBuildCallback     = void(__cdecl*)(const PluginContext* context, DamageBuildEvent* event, void* userData) noexcept;
+/// Receives one damage type of a hit before resistance and absorb. Change the mitigation values of this hit.
+///
+/// Do not free units or start a new hit on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The mitigation values. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in MitigationListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using MitigationCallback      = void(__cdecl*)(const PluginContext* context, MitigationEvent* event, void* userData) noexcept;
+/// Receives a hit before the game writes the life of the target. Change event.total, or cancel the hit.
+///
+/// Do not free units or start a new hit on the target during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The hit. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in HitListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using HitCallback             = void(__cdecl*)(const PluginContext* context, HitEvent* event, void* userData) noexcept;
+/// Receives the result of a hit after the life write and the hit reaction.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The result. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in HitResultListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using HitResultCallback       = void(__cdecl*)(const PluginContext* context, const HitResultEvent* event, void* userData) noexcept;
+/// Receives a regeneration tick that is about to remove life. Change event.amount, or skip the tick.
+///
+/// Do not free units during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The tick. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in LifeTickListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using LifeTickCallback        = void(__cdecl*)(const PluginContext* context, LifeTickEvent* event, void* userData) noexcept;
+/// Receives a unit that the host is about to kill. Set event.action to Spare to keep it alive.
+///
+/// Do not free units during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The death. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in UnitDeathListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using UnitDeathCallback       = void(__cdecl*)(const PluginContext* context, UnitDeathEvent* event, void* userData) noexcept;
+/// Receives a kill that is certain, before the death effects and the drop.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The kill. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in UnitKilledListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using UnitKilledCallback      = void(__cdecl*)(const PluginContext* context, const UnitKilledEvent* event, void* userData) noexcept;
+/// Receives a timed state list that ended.
+///
+/// Do not free units during this call.
+/// @param context The context of the plugin that registered the listener. It cannot be null.
+/// @param event The ended list. It cannot be null. It is valid only for this call.
+/// @param userData The pointer supplied in TimedStateEndListener. It can be null.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using TimedStateEndCallback   = void(__cdecl*)(const PluginContext* context, const TimedStateEndEvent* event, void* userData) noexcept;
 
 /// Registers a listener for Crushing Blow from any source. The plugin fills it for registerCrushingBlowListener.
 /// @origin d2rloader
@@ -701,6 +1310,172 @@ struct DamageListener {
 	void*          userData;
 };
 
+/// Registers a listener for the rolls of a hit. The plugin fills this structure for registerHitRollListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitRollListener {
+	/// The size in bytes. Set this field to HitRollListenerSize.
+	uint32_t        structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t        flags;
+	/// The order for each roll. Higher values run first, and ties use registration order.
+	int32_t         priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t        reserved;
+	/// The function that receives each roll. It cannot be null.
+	HitRollCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*           userData;
+};
+
+/// Registers a listener for the damage amounts of a hit. The plugin fills this structure for
+/// registerDamageBuildListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct DamageBuildListener {
+	/// The size in bytes. Set this field to DamageBuildListenerSize.
+	uint32_t            structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t            flags;
+	/// The order for each hit. Higher values run first, and ties use registration order.
+	int32_t             priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t            reserved;
+	/// The function that receives each hit. It cannot be null.
+	DamageBuildCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*               userData;
+};
+
+/// Registers a listener for the mitigation of each damage type. The plugin fills this structure for
+/// registerMitigationListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MitigationListener {
+	/// The size in bytes. Set this field to MitigationListenerSize.
+	uint32_t           structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t           flags;
+	/// The order for each damage type. Higher values run first, and ties use registration order.
+	int32_t            priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t           reserved;
+	/// The function that receives each damage type. It cannot be null.
+	MitigationCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*              userData;
+};
+
+/// Registers a listener for the hit decision. The plugin fills this structure for registerHitListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitListener {
+	/// The size in bytes. Set this field to HitListenerSize.
+	uint32_t    structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t    flags;
+	/// The order for each hit. Higher values run first, and ties use registration order.
+	int32_t     priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t    reserved;
+	/// The function that receives each hit. It cannot be null.
+	HitCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*       userData;
+};
+
+/// Registers a listener for the result of each hit. The plugin fills this structure for registerHitResultListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct HitResultListener {
+	/// The size in bytes. Set this field to HitResultListenerSize.
+	uint32_t          structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t          flags;
+	/// The order for each result. Higher values run first, and ties use registration order.
+	int32_t           priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t          reserved;
+	/// The function that receives each result. It cannot be null.
+	HitResultCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*             userData;
+};
+
+/// Registers a listener for regeneration ticks that remove life. The plugin fills this structure for
+/// registerLifeTickListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct LifeTickListener {
+	/// The size in bytes. Set this field to LifeTickListenerSize.
+	uint32_t         structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t         flags;
+	/// The order for each tick. Higher values run first, and ties use registration order.
+	int32_t          priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t         reserved;
+	/// The function that receives each tick. It cannot be null.
+	LifeTickCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*            userData;
+};
+
+/// Registers a listener for the death decision. The plugin fills this structure for registerUnitDeathListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitDeathListener {
+	/// The size in bytes. Set this field to UnitDeathListenerSize.
+	uint32_t          structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t          flags;
+	/// The order for each death. Higher values run first, and ties use registration order.
+	int32_t           priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t          reserved;
+	/// The function that receives each death. It cannot be null.
+	UnitDeathCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*             userData;
+};
+
+/// Registers a listener for kills. The plugin fills this structure for registerUnitKilledListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct UnitKilledListener {
+	/// The size in bytes. Set this field to UnitKilledListenerSize.
+	uint32_t           structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t           flags;
+	/// The order for each kill. Higher values run first, and ties use registration order.
+	int32_t            priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t           reserved;
+	/// The function that receives each kill. It cannot be null.
+	UnitKilledCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*              userData;
+};
+
+/// Registers a listener for the end of one or all timed states. The plugin fills this structure for
+/// registerTimedStateEndListener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TimedStateEndListener {
+	/// The size in bytes. Set this field to TimedStateEndListenerSize.
+	uint32_t              structSize;
+	/// Registration flags. Set this field to zero.
+	uint32_t              flags;
+	/// The order among listeners that match a state. Higher values run first, and ties use registration order.
+	int32_t               priority;
+	/// The game's ID of the state to receive. Use AnyState to receive every state.
+	uint32_t              stateId;
+	/// The function that receives each ended list. It cannot be null.
+	TimedStateEndCallback callback;
+	/// A plugin pointer passed to callback. It can be null.
+	void*                 userData;
+};
+
 // Set flags and reserved fields to zero. Registrations made during load start
 // after load succeeds. D2RLoader removes every listener when its owner plugin
 // unloads. A listener may unregister itself from its callback.
@@ -712,6 +1487,21 @@ using RegisterReflectedDamageListenerFn = Result(__cdecl*)(const PluginContext* 
 using RegisterSkillCostListenerFn       = Result(__cdecl*)(const PluginContext* context, const SkillCostListener* listener, ListenerHandle* handle) noexcept;
 using RegisterDamageListenerFn          = Result(__cdecl*)(const PluginContext* context, const DamageListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterListenerFn              = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterHitRollListenerFn         = Result(__cdecl*)(const PluginContext* context, const HitRollListener* listener, ListenerHandle* handle) noexcept;
+using RegisterDamageBuildListenerFn     = Result(__cdecl*)(const PluginContext* context, const DamageBuildListener* listener, ListenerHandle* handle) noexcept;
+using RegisterMitigationListenerFn      = Result(__cdecl*)(const PluginContext* context, const MitigationListener* listener, ListenerHandle* handle) noexcept;
+using RegisterHitListenerFn             = Result(__cdecl*)(const PluginContext* context, const HitListener* listener, ListenerHandle* handle) noexcept;
+using RegisterHitResultListenerFn       = Result(__cdecl*)(const PluginContext* context, const HitResultListener* listener, ListenerHandle* handle) noexcept;
+using GetEffectiveResistanceFn          = Result(__cdecl*)(const PluginContext* context, UnitHandle attacker, UnitHandle target, DamageType type, ResistanceInfo* result) noexcept;
+using ApplyDamageFn                     = Result(__cdecl*)(const PluginContext* context, const DamageRequest* request, DamageResult* result) noexcept;
+using RegisterLifeTickListenerFn        = Result(__cdecl*)(const PluginContext* context, const LifeTickListener* listener, ListenerHandle* handle) noexcept;
+using RegisterUnitDeathListenerFn       = Result(__cdecl*)(const PluginContext* context, const UnitDeathListener* listener, ListenerHandle* handle) noexcept;
+using RegisterUnitKilledListenerFn      = Result(__cdecl*)(const PluginContext* context, const UnitKilledListener* listener, ListenerHandle* handle) noexcept;
+using RegisterTimedStateEndListenerFn   = Result(__cdecl*)(const PluginContext* context, const TimedStateEndListener* listener, ListenerHandle* handle) noexcept;
+using ApplyTimedStateFn                 = Result(__cdecl*)(const PluginContext* context, const TimedStateRequest* request, TimedStateResult* result) noexcept;
+using EndTimedStateFn                   = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint64_t listId) noexcept;
+using SetTimedStateExpiryFn             = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint64_t listId, uint32_t framesLeft) noexcept;
+using SetTimedStateStatFn               = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint64_t listId, uint32_t statId, uint32_t layer, int32_t value) noexcept;
 
 inline constexpr uint32_t CrushingBlowEventSize               = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
 inline constexpr uint32_t TimedStateEventSize                 = static_cast<uint32_t>(sizeof(TimedStateEvent));
@@ -735,8 +1525,37 @@ inline constexpr uint32_t SkillCostListenerSize               = static_cast<uint
 inline constexpr uint32_t SkillCostListenerRequiredSize       = SkillCostListenerSize;
 inline constexpr uint32_t DamageListenerSize                  = static_cast<uint32_t>(sizeof(DamageListener));
 inline constexpr uint32_t DamageListenerRequiredSize          = DamageListenerSize;
+inline constexpr uint32_t TimedStateEventReplaceListFieldEnd  = static_cast<uint32_t>(offsetof(TimedStateEvent, replaceList) + sizeof(uint64_t));
+inline constexpr uint32_t DamageEventHitIdFieldEnd            = static_cast<uint32_t>(offsetof(DamageEvent, hitId) + sizeof(uint64_t));
+inline constexpr uint32_t HitRollEventSize                    = static_cast<uint32_t>(sizeof(HitRollEvent));
+inline constexpr uint32_t DamageBuildEventSize                = static_cast<uint32_t>(sizeof(DamageBuildEvent));
+inline constexpr uint32_t MitigationEventSize                 = static_cast<uint32_t>(sizeof(MitigationEvent));
+inline constexpr uint32_t HitEventSize                        = static_cast<uint32_t>(sizeof(HitEvent));
+inline constexpr uint32_t HitResultEventSize                  = static_cast<uint32_t>(sizeof(HitResultEvent));
+inline constexpr uint32_t LifeTickEventSize                   = static_cast<uint32_t>(sizeof(LifeTickEvent));
+inline constexpr uint32_t UnitDeathEventSize                  = static_cast<uint32_t>(sizeof(UnitDeathEvent));
+inline constexpr uint32_t UnitKilledEventSize                 = static_cast<uint32_t>(sizeof(UnitKilledEvent));
+inline constexpr uint32_t TimedStateEndEventSize              = static_cast<uint32_t>(sizeof(TimedStateEndEvent));
+inline constexpr uint32_t ResistanceInfoSize                  = static_cast<uint32_t>(sizeof(ResistanceInfo));
+inline constexpr uint32_t DamageRequestSize                   = static_cast<uint32_t>(sizeof(DamageRequest));
+inline constexpr uint32_t DamageResultSize                    = static_cast<uint32_t>(sizeof(DamageResult));
+inline constexpr uint32_t TimedStateRequestSize               = static_cast<uint32_t>(sizeof(TimedStateRequest));
+inline constexpr uint32_t TimedStateResultSize                = static_cast<uint32_t>(sizeof(TimedStateResult));
+inline constexpr uint32_t HitRollListenerSize                 = static_cast<uint32_t>(sizeof(HitRollListener));
+inline constexpr uint32_t DamageBuildListenerSize             = static_cast<uint32_t>(sizeof(DamageBuildListener));
+inline constexpr uint32_t MitigationListenerSize              = static_cast<uint32_t>(sizeof(MitigationListener));
+inline constexpr uint32_t HitListenerSize                     = static_cast<uint32_t>(sizeof(HitListener));
+inline constexpr uint32_t HitResultListenerSize               = static_cast<uint32_t>(sizeof(HitResultListener));
+inline constexpr uint32_t LifeTickListenerSize                = static_cast<uint32_t>(sizeof(LifeTickListener));
+inline constexpr uint32_t UnitDeathListenerSize               = static_cast<uint32_t>(sizeof(UnitDeathListener));
+inline constexpr uint32_t UnitKilledListenerSize              = static_cast<uint32_t>(sizeof(UnitKilledListener));
+inline constexpr uint32_t TimedStateEndListenerSize           = static_cast<uint32_t>(sizeof(TimedStateEndListener));
 
 inline auto HasTimedStateEventField(const TimedStateEvent* event, uint32_t fieldEndOffset) noexcept -> bool {
+	return event != nullptr && event->structSize >= fieldEndOffset;
+}
+
+inline auto HasDamageEventField(const DamageEvent* event, uint32_t fieldEndOffset) noexcept -> bool {
 	return event != nullptr && event->structSize >= fieldEndOffset;
 }
 
@@ -766,7 +1585,6 @@ static_assert(std::is_standard_layout_v<DamageListener> && std::is_trivially_cop
 static_assert(sizeof(CrushingBlowEvent) == 96);
 static_assert(offsetof(CrushingBlowEvent, game) == 48);
 static_assert(offsetof(CrushingBlowEvent, damage) == 88);
-static_assert(sizeof(TimedStateEvent) == 144);
 static_assert(offsetof(TimedStateEvent, game) == 48);
 static_assert(offsetof(TimedStateEvent, action) == 104);
 static_assert(offsetof(TimedStateEvent, difficulty) == 112);
@@ -792,7 +1610,7 @@ static_assert(sizeof(SkillCostEvent) == 72);
 static_assert(offsetof(SkillCostEvent, game) == 32);
 static_assert(offsetof(SkillCostEvent, cost) == 52);
 static_assert(offsetof(SkillCostEvent, action) == 64);
-static_assert(sizeof(DamageEvent) == 80);
+static_assert(sizeof(DamageEvent) == 88);
 static_assert(offsetof(DamageEvent, type) == 8);
 static_assert(offsetof(DamageEvent, game) == 48);
 static_assert(offsetof(DamageEvent, baseDamage) == 72);
@@ -804,6 +1622,82 @@ static_assert(sizeof(ProcCastListener) == 32);
 static_assert(sizeof(ReflectedDamageListener) == 32);
 static_assert(sizeof(SkillCostListener) == 32);
 static_assert(sizeof(DamageListener) == 32);
+static_assert(sizeof(TimedStateEvent) == 160);
+static_assert(offsetof(TimedStateEvent, sameKindCount) == 144);
+static_assert(offsetof(TimedStateEvent, replaceList) == 152);
+static_assert(TimedStateEventReplaceListFieldEnd == 160);
+static_assert(offsetof(DamageEvent, hitId) == 80);
+static_assert(DamageEventHitIdFieldEnd == 88);
+static_assert(sizeof(HitRoll) == sizeof(uint32_t));
+static_assert(sizeof(HitRollAction) == sizeof(uint32_t));
+static_assert(sizeof(HitAction) == sizeof(uint32_t));
+static_assert(sizeof(LifeTickAction) == sizeof(uint32_t));
+static_assert(sizeof(DeathAction) == sizeof(uint32_t));
+static_assert(sizeof(TimedStateEndReason) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<HitIdentity> && std::is_trivially_copyable_v<HitIdentity>);
+static_assert(std::is_standard_layout_v<HitRollEvent> && std::is_trivially_copyable_v<HitRollEvent>);
+static_assert(std::is_standard_layout_v<DamageBuildEvent> && std::is_trivially_copyable_v<DamageBuildEvent>);
+static_assert(std::is_standard_layout_v<MitigationEvent> && std::is_trivially_copyable_v<MitigationEvent>);
+static_assert(std::is_standard_layout_v<HitEvent> && std::is_trivially_copyable_v<HitEvent>);
+static_assert(std::is_standard_layout_v<HitResultEvent> && std::is_trivially_copyable_v<HitResultEvent>);
+static_assert(std::is_standard_layout_v<LifeTickEvent> && std::is_trivially_copyable_v<LifeTickEvent>);
+static_assert(std::is_standard_layout_v<UnitDeathEvent> && std::is_trivially_copyable_v<UnitDeathEvent>);
+static_assert(std::is_standard_layout_v<UnitKilledEvent> && std::is_trivially_copyable_v<UnitKilledEvent>);
+static_assert(std::is_standard_layout_v<TimedStateEndEvent> && std::is_trivially_copyable_v<TimedStateEndEvent>);
+static_assert(std::is_standard_layout_v<ResistanceInfo> && std::is_trivially_copyable_v<ResistanceInfo>);
+static_assert(std::is_standard_layout_v<DamageRequest> && std::is_trivially_copyable_v<DamageRequest>);
+static_assert(std::is_standard_layout_v<DamageResult> && std::is_trivially_copyable_v<DamageResult>);
+static_assert(std::is_standard_layout_v<TimedStateRequest> && std::is_trivially_copyable_v<TimedStateRequest>);
+static_assert(std::is_standard_layout_v<TimedStateResult> && std::is_trivially_copyable_v<TimedStateResult>);
+static_assert(sizeof(HitIdentity) == 56);
+static_assert(offsetof(HitIdentity, attacker) == 16);
+static_assert(offsetof(HitIdentity, skillId) == 40);
+static_assert(offsetof(HitIdentity, flags) == 48);
+static_assert(sizeof(HitRollEvent) == 80);
+static_assert(offsetof(HitRollEvent, hit) == 8);
+static_assert(offsetof(HitRollEvent, nativeChance) == 64);
+static_assert(offsetof(HitRollEvent, action) == 72);
+static_assert(sizeof(DamageBuildEvent) == 112);
+static_assert(offsetof(DamageBuildEvent, nativeDamage) == 64);
+static_assert(offsetof(DamageBuildEvent, damage) == 88);
+static_assert(sizeof(MitigationEvent) == 88);
+static_assert(offsetof(MitigationEvent, baseDamage) == 64);
+static_assert(offsetof(MitigationEvent, flags) == 84);
+static_assert(sizeof(HitEvent) == 104);
+static_assert(offsetof(HitEvent, total) == 64);
+static_assert(offsetof(HitEvent, lifeBefore) == 92);
+static_assert(sizeof(HitResultEvent) == 80);
+static_assert(offsetof(HitResultEvent, lifeAfter) == 72);
+static_assert(sizeof(LifeTickEvent) == 48);
+static_assert(offsetof(LifeTickEvent, listId) == 24);
+static_assert(offsetof(LifeTickEvent, amount) == 36);
+static_assert(sizeof(UnitDeathEvent) == 40);
+static_assert(offsetof(UnitDeathEvent, hitId) == 24);
+static_assert(offsetof(UnitDeathEvent, life) == 32);
+static_assert(sizeof(UnitKilledEvent) == 40);
+static_assert(offsetof(UnitKilledEvent, hitId) == 32);
+static_assert(sizeof(TimedStateEndEvent) == 48);
+static_assert(offsetof(TimedStateEndEvent, listId) == 24);
+static_assert(offsetof(TimedStateEndEvent, level) == 40);
+static_assert(sizeof(ResistanceInfo) == 24);
+static_assert(sizeof(DamageRequest) == 56);
+static_assert(offsetof(DamageRequest, damage) == 24);
+static_assert(sizeof(DamageResult) == 24);
+static_assert(sizeof(TimedStateStat) == 16);
+static_assert(sizeof(TimedStateRequest) == 304);
+static_assert(offsetof(TimedStateRequest, stats) == 48);
+static_assert(sizeof(TimedStateResult) == 16);
+static_assert(sizeof(HitRollListener) == 32);
+static_assert(sizeof(DamageBuildListener) == 32);
+static_assert(sizeof(MitigationListener) == 32);
+static_assert(sizeof(HitListener) == 32);
+static_assert(sizeof(HitResultListener) == 32);
+static_assert(sizeof(LifeTickListener) == 32);
+static_assert(sizeof(UnitDeathListener) == 32);
+static_assert(sizeof(UnitKilledListener) == 32);
+static_assert(sizeof(TimedStateEndListener) == 32);
+static_assert(offsetof(TimedStateEndListener, stateId) == 12);
+static_assert(offsetof(TimedStateEndListener, callback) == 16);
 
 }
 
@@ -1000,16 +1894,359 @@ struct CombatService {
 	/// @when any
 	/// @since 0.4.0
 	Combat::RegisterDamageListenerFn registerDamageListener;
+
+	/// Registers a listener that can change the chance of each roll of a hit, or force its result.
+	///
+	/// This covers the chance to hit, the shield block, the weapon block, dodge, avoid, evade, and the three critical
+	/// rolls. The commit point is the roll: nothing of the hit has happened yet. A forced result stops the remaining
+	/// listeners. With no change, the game rolls as usual.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to HitRollListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterHitRollListenerFn registerHitRollListener;
+
+	/// Registers a listener that can change the six damage amounts of a hit after the game built them, before resistance.
+	///
+	/// The commit point is the start of the resistance step. The rolls already ran.
+	///
+	/// The event comes one time for each damage record that the game builds. A missile that applies one record to
+	/// several targets (in the stock game: Miasma Chains) gives the event with the first target, and the amounts carry
+	/// to the later targets. Each later target is its own hit, with the mitigation event and the hit event, but no
+	/// damage build event. Put a change for one target into the mitigation listener or the hit listener. A direct
+	/// effect that does not reach the resistance step gives no damage build event.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to DamageBuildListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterDamageBuildListenerFn registerDamageBuildListener;
+
+	/// Registers a listener that can change the resistance, the flat reduction, and the absorb of one damage type of a hit.
+	///
+	/// The commit point is the resistance step of the type. The changes apply only to this hit. The damage listeners
+	/// then see the amount that results.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to MitigationListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterMitigationListenerFn registerMitigationListener;
+
+	/// Registers a listener that can change the total of a hit or cancel the hit before the game writes the life of the
+	/// target.
+	///
+	/// The commit point is the life write. The hit effects of items and skills (procs, reflection, leech) already ran,
+	/// and a cancel does not undo them. A cancel removes no life, gives the target no status of this hit (cold, poison,
+	/// burn, freeze, knockback), and shows no hit reaction. It stops the remaining listeners.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to HitListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterHitListenerFn registerHitListener;
+
+	/// Registers a listener for the result of each hit, after the life write and the hit reaction. A cancelled hit also
+	/// gives one result, with HitResultCancelled.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to HitResultListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterHitResultListenerFn registerHitResultListener;
+
+	/// Copies the resistance that the game uses for one attacker and one target now, with the immunity result.
+	///
+	/// On the game thread the call reads the host copy, which the game uses for the hit. On the UI thread it reads the
+	/// client copy. The client copy can differ from the host copy: the host does not send each resistance, maximum
+	/// resistance, and pierce stat to a client, so a change that only the host has (for example from a list of the host)
+	/// is not in the client result.
+	/// @param context The plugin context.
+	/// @param attacker The unit that would hit. For a missile, use the missile or its shooter.
+	/// @param target The unit that would receive the hit.
+	/// @param type The damage type.
+	/// @param result Receives the values. Set structSize to ResistanceInfoSize. It cannot be null.
+	/// @retval Success result has the values.
+	/// @retval Unsupported This D2RLoader build cannot calculate the resistance.
+	/// @retval InvalidArgument context or result is null, type is unknown, or structSize is too small.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is neither loading nor active.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval StaleHandle A handle belongs to a game that ended.
+	/// @retval NotFound A unit is not in the read copy.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the units or wrote result.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.6.0
+	Combat::GetEffectiveResistanceFn getEffectiveResistance;
+
+	/// Deals a hit from a source to a target with six damage amounts. The hit passes the hit listeners with HitPlugin.
+	///
+	/// This is the supported way to replay or forward a hit. Do not call it from a combat listener of the same target.
+	/// @param context The plugin context.
+	/// @param request The hit. Set structSize to DamageRequestSize. It cannot be null.
+	/// @param result Receives the hitId and the life loss. Set structSize to DamageResultSize. It cannot be null.
+	/// @retval Success The game applied the hit, or a listener cancelled it. result has the values.
+	/// @retval Unsupported request.flags has an unknown bit, or this D2RLoader build cannot deal a plugin hit.
+	/// @retval InvalidArgument A pointer is null, a size is too small, an amount is negative, or a unit is not a player
+	/// or a monster.
+	/// @retval Busy The call came from a combat listener of a hit on the same target. Nothing changed. Call it again
+	/// after the listener returned, for example from a game loop callback.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
+	/// @retval WrongThread The call did not come from the host game thread.
+	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Unavailable The host game thread has no active game.
+	/// @retval StaleHandle A handle belongs to a game that ended.
+	/// @retval NotFound A unit is not in the game.
+	/// @retval CallbackFault D2RLoader caught a fault while it read request or wrote result.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::ApplyDamageFn applyDamage;
+
+	/// Registers a listener that can change or skip a regeneration tick that removes life of a monster or a player.
+	///
+	/// This covers poison, burn, open wounds, and drains. The commit point is the life write of the tick.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to LifeTickListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterLifeTickListenerFn registerLifeTickListener;
+
+	/// Registers a listener that can spare a monster, a player, or a pet that the host is about to kill.
+	///
+	/// The commit point is the start of the death: the life is zero, and the death effects and the drop did not run.
+	/// With Spare, the unit lives with event.life (at least one hit point). The remaining listeners do not run.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to UnitDeathListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterUnitDeathListenerFn registerUnitDeathListener;
+
+	/// Registers a listener for each kill that is certain, before the death effects and the drop.
+	///
+	/// The monster death notice of LifecycleService still comes after the drop.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to UnitKilledListenerSize and set flags and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterUnitKilledListenerFn registerUnitKilledListener;
+
+	/// Registers a listener for each timed state list that ends on a host unit, with the reason.
+	///
+	/// D2RLoader sends the notice one time for each list, after the game detached it.
+	/// @param context The plugin context.
+	/// @param listener The listener to copy. Set structSize to TimedStateEndListenerSize, flags and both reserved fields
+	/// to zero, and stateId to one state or AnyState.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener and wrote its handle.
+	/// @retval Unsupported flags or a reserved field is not zero.
+	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
+	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
+	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
+	/// @retval CallbackFault D2RLoader caught a fault, for example when reading listener or writing handle.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterTimedStateEndListenerFn registerTimedStateEndListener;
+
+	/// Puts a timed state with up to 16 stats on a unit. The application passes the timed state listeners with the
+	/// origin Plugin, as a state of a skill does.
+	///
+	/// A duration of zero gives a list without an end. The game shows the state to the clients as for a skill state.
+	/// @param context The plugin context.
+	/// @param request The state. Set structSize to TimedStateRequestSize. It cannot be null.
+	/// @param result Receives the action and the listId. Set structSize to TimedStateResultSize. It cannot be null.
+	/// @retval Success The listeners ran. result.action is Reject when the unit got no list.
+	/// @retval Unsupported request.flags or a reserved field is not zero.
+	/// @retval InvalidArgument A pointer is null, a size is too small, stateId is not a States.txt row, the duration is
+	/// negative, statCount is above MaxTimedStateStats, a statId is above 32,767, or unit is not a player or a monster.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
+	/// @retval WrongThread The call did not come from the host game thread.
+	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Unavailable The host game thread has no active game.
+	/// @retval StaleHandle A handle belongs to a game that ended.
+	/// @retval NotFound A unit is not in the game.
+	/// @retval CallbackFault D2RLoader caught a fault while it read request or wrote result.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::ApplyTimedStateFn applyTimedState;
+
+	/// Ends one timed state list of a unit with the normal removal of the game. The end notice has the reason
+	/// RemovedByPlugin.
+	/// @param context The plugin context.
+	/// @param unit The unit that has the list.
+	/// @param listId The listId from StatListInfo, a timed state event, or applyTimedState.
+	/// @retval Success The list ended.
+	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
+	/// @retval InvalidArgument context is null or listId is zero.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
+	/// @retval WrongThread The call did not come from the host game thread.
+	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Unavailable The host game thread has no active game.
+	/// @retval StaleHandle The handle belongs to a game that ended.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the unit.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::EndTimedStateFn endTimedState;
+
+	/// Sets the time left of one timed state list. The list then ends after framesLeft game frames.
+	/// @param context The plugin context.
+	/// @param unit The unit that has the list.
+	/// @param listId The listId of a timed list of the unit.
+	/// @param framesLeft The game frames until the end, at 25 frames per second. Zero ends the list at the next frame.
+	/// @retval Success The list has the new expiry.
+	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
+	/// @retval InvalidArgument context is null or listId is zero.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
+	/// @retval WrongThread The call did not come from the host game thread.
+	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Unavailable The host game thread has no active game.
+	/// @retval StaleHandle The handle belongs to a game that ended.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the unit.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::SetTimedStateExpiryFn setTimedStateExpiry;
+
+	/// Sets one stat of one timed state list, for example the rate of one poison list. The unit gets the change at once.
+	/// @param context The plugin context.
+	/// @param unit The unit that has the list.
+	/// @param listId The listId of a timed list of the unit.
+	/// @param statId The ItemStatCost.txt row, from 0 to 32,767.
+	/// @param layer The layer of the stat. Most stats use layer zero.
+	/// @param value The new value of the stat in the list.
+	/// @retval Success The list has the new value.
+	/// @retval NotFound The unit is not in the game, or it has no timed list with listId.
+	/// @retval InvalidArgument context is null, listId is zero, or statId is above 32,767.
+	/// @retval OwnerInactive D2RLoader does not recognize the plugin, or it is not active.
+	/// @retval WrongThread The call did not come from the host game thread.
+	/// @retval NotAuthoritative The call came from the UI thread, which has only the client copy of the game.
+	/// @retval Unavailable The host game thread has no active game.
+	/// @retval StaleHandle The handle belongs to a game that ended.
+	/// @retval CallbackFault D2RLoader caught a fault while it read the unit.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::SetTimedStateStatFn setTimedStateStat;
 };
 
-inline constexpr uint32_t CombatServiceSize         = static_cast<uint32_t>(sizeof(CombatService));
-inline constexpr uint32_t CombatServiceRequiredSize = CombatServiceSize;
+inline constexpr uint32_t CombatServiceRequiredSize                          = static_cast<uint32_t>(offsetof(CombatService, registerDamageListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitRollListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerHitRollListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterDamageBuildListenerFieldEnd   = static_cast<uint32_t>(offsetof(CombatService, registerDamageBuildListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterMitigationListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerMitigationListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitListenerFieldEnd           = static_cast<uint32_t>(offsetof(CombatService, registerHitListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitResultListenerFieldEnd     = static_cast<uint32_t>(offsetof(CombatService, registerHitResultListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceGetEffectiveResistanceFieldEnd        = static_cast<uint32_t>(offsetof(CombatService, getEffectiveResistance) + sizeof(void*));
+inline constexpr uint32_t CombatServiceApplyDamageFieldEnd                   = static_cast<uint32_t>(offsetof(CombatService, applyDamage) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterLifeTickListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerLifeTickListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterUnitDeathListenerFieldEnd     = static_cast<uint32_t>(offsetof(CombatService, registerUnitDeathListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterUnitKilledListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerUnitKilledListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterTimedStateEndListenerFieldEnd = static_cast<uint32_t>(offsetof(CombatService, registerTimedStateEndListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceApplyTimedStateFieldEnd               = static_cast<uint32_t>(offsetof(CombatService, applyTimedState) + sizeof(void*));
+inline constexpr uint32_t CombatServiceEndTimedStateFieldEnd                 = static_cast<uint32_t>(offsetof(CombatService, endTimedState) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetTimedStateExpiryFieldEnd           = static_cast<uint32_t>(offsetof(CombatService, setTimedStateExpiry) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetTimedStateStatFieldEnd             = static_cast<uint32_t>(offsetof(CombatService, setTimedStateStat) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSize                                  = static_cast<uint32_t>(sizeof(CombatService));
 
 inline auto HasCombatServiceField(const CombatService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == CombatService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<CombatService> && std::is_trivially_copyable_v<CombatService>);
-static_assert(sizeof(CombatService) == 72);
+static_assert(CombatServiceRequiredSize == 72);
+static_assert(offsetof(CombatService, registerHitRollListener) == 72);
+static_assert(offsetof(CombatService, registerDamageBuildListener) == 80);
+static_assert(offsetof(CombatService, registerMitigationListener) == 88);
+static_assert(offsetof(CombatService, registerHitListener) == 96);
+static_assert(offsetof(CombatService, registerHitResultListener) == 104);
+static_assert(offsetof(CombatService, getEffectiveResistance) == 112);
+static_assert(offsetof(CombatService, applyDamage) == 120);
+static_assert(offsetof(CombatService, registerLifeTickListener) == 128);
+static_assert(offsetof(CombatService, registerUnitDeathListener) == 136);
+static_assert(offsetof(CombatService, registerUnitKilledListener) == 144);
+static_assert(offsetof(CombatService, registerTimedStateEndListener) == 152);
+static_assert(offsetof(CombatService, applyTimedState) == 160);
+static_assert(offsetof(CombatService, endTimedState) == 168);
+static_assert(offsetof(CombatService, setTimedStateExpiry) == 176);
+static_assert(offsetof(CombatService, setTimedStateStat) == 184);
+static_assert(CombatServiceSetTimedStateStatFieldEnd == 192);
+static_assert(sizeof(CombatService) == 192);
 
 }

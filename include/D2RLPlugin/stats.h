@@ -235,6 +235,11 @@ struct StatListInfo {
 	uint32_t                expireFrame;
 	/// The frames from the frame of the read copy to expireFrame, or zero when the list has no time left.
 	uint32_t                remainingFrames;
+	/// The identity of the list: nonzero, and the same value while the list exists. A list of the client copy has a
+	/// different value than the list of the host copy. Combat events and CombatService functions use the same value.
+	/// Before you read it, check that structSize is at least StatListInfoListIdFieldEnd.
+	/// @since 0.6.0
+	uint64_t                listId;
 };
 
 /// Receives one stat of forEachStat or forEachListStat. Do not change stats or units here.
@@ -311,13 +316,14 @@ using ForEachStatListFn    = Result(__cdecl*)(const PluginContext* context, Unit
 using ReadListStatFn       = Result(__cdecl*)(const PluginContext* context, StatListRef list, uint32_t statId, uint32_t layer, int32_t* value) noexcept;
 using ForEachListStatFn    = Result(__cdecl*)(const PluginContext* context, StatListRef list, StatCallback callback, void* userData, uint32_t* count) noexcept;
 
-inline constexpr uint32_t StatRuleEventSize        = static_cast<uint32_t>(sizeof(StatRuleEvent));
-inline constexpr uint32_t StatRuleSize             = static_cast<uint32_t>(sizeof(StatRule));
-inline constexpr uint32_t StatRuleRequiredSize     = StatRuleSize;
-inline constexpr uint32_t StatVitalsSize           = static_cast<uint32_t>(sizeof(StatVitals));
-inline constexpr uint32_t StatVitalsRequiredSize   = StatVitalsSize;
-inline constexpr uint32_t StatListInfoSize         = static_cast<uint32_t>(sizeof(StatListInfo));
-inline constexpr uint32_t StatListInfoRequiredSize = StatListInfoSize;
+inline constexpr uint32_t StatRuleEventSize          = static_cast<uint32_t>(sizeof(StatRuleEvent));
+inline constexpr uint32_t StatRuleSize               = static_cast<uint32_t>(sizeof(StatRule));
+inline constexpr uint32_t StatRuleRequiredSize       = StatRuleSize;
+inline constexpr uint32_t StatVitalsSize             = static_cast<uint32_t>(sizeof(StatVitals));
+inline constexpr uint32_t StatVitalsRequiredSize     = StatVitalsSize;
+inline constexpr uint32_t StatListInfoSize           = static_cast<uint32_t>(sizeof(StatListInfo));
+inline constexpr uint32_t StatListInfoRequiredSize   = static_cast<uint32_t>(offsetof(StatListInfo, remainingFrames) + sizeof(uint32_t));
+inline constexpr uint32_t StatListInfoListIdFieldEnd = static_cast<uint32_t>(offsetof(StatListInfo, listId) + sizeof(uint64_t));
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(ValueKind) == sizeof(uint32_t));
@@ -339,7 +345,10 @@ static_assert(offsetof(StatVitals, life) == 8);
 static_assert(offsetof(StatVitals, maxStamina) == 28);
 static_assert(sizeof(StatEntry) == 16);
 static_assert(offsetof(StatEntry, value) == 8);
-static_assert(sizeof(StatListInfo) == 48);
+static_assert(StatListInfoRequiredSize == 48);
+static_assert(offsetof(StatListInfo, listId) == 48);
+static_assert(StatListInfoListIdFieldEnd == 56);
+static_assert(sizeof(StatListInfo) == 56);
 static_assert(offsetof(StatListInfo, stateId) == 8);
 static_assert(offsetof(StatListInfo, source) == 16);
 static_assert(offsetof(StatListInfo, sourceSkillId) == 32);
