@@ -39,15 +39,15 @@ cmake --build build --target D2RLDataTablesSamplePlugin
 becoming ready, initial and later act/area changes, character-level changes,
 quest completion, resurrection, and monster deaths with their direct killers.
 It logs each event. It also shows when handles from the previous game stop being
-valid. With D2RLoader 1.4.2, it also counts the loaded plugins when the load pass
-ends on a client or dedicated server.
+valid. With D2RLoader 1.4.2, it also counts the loaded plugins when loading ends
+on a client or in a build that includes the dedicated server.
 
 ### Read the final plugin load results
 
 In `D2RLoaderLoadPlugin`, use `LifecycleService.registerPluginLoadCompleteListener`.
-The notice runs once on the loading thread before the game or server starts.
-`StartupComplete` comes later on the client only. Check each service field with
-its `FieldEnd` constant and check its function pointer before you call it.
+`PluginLoadComplete` runs once on the loading thread before the client or server
+starts. Check each service field with its `FieldEnd` constant and check its
+function pointer before you call it.
 See [the sample](gameplay-lifecycle/gameplay_lifecycle_sample_plugin.cpp).
 
 Use `PluginCommunicationService.forEachPluginLoadResult` in the notice or later.
@@ -63,10 +63,10 @@ failed. `Errored` means the plugin loaded and had a runtime error before the
 pass ended. Later errors do not change `Loaded` in this list. Use `forEachPlugin`
 for the live list. Check `d2rloader.log` for the reason a plugin did not load.
 
-For client startup, `StartupComplete` follows the first title screen or a
-direct launch into a game. A dedicated server (`-server`) does not send it.
-Plugin discovery ends separately. It does not mean that a server is running.
-Use `HostGameStarted` for the start of a host game.
+The client sends `StartupComplete` on the next update after it opens the title
+screen for the first time or prepares a direct launch into a game. A dedicated
+server (`-server`) does not send it. Neither notice means that a host game is
+ready. Use `HostGameStarted` for the start of a host game.
 
 Build it with:
 
