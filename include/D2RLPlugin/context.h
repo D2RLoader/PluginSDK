@@ -291,6 +291,11 @@ struct PluginApi {
 	///
 	/// D2RLoader owns the table. Do not change or free it. Check the table size before using fields that may be
 	/// absent. A query can also succeed during plugin cleanup. Each function in the table has its own call rules.
+	///
+	/// For UnknownService, UnsupportedVersion or Unavailable during load or while the plugin is active, check
+	/// d2rloader.log for the reason and the supported ABI version if known. Each time the plugin loads, D2RLoader
+	/// logs the first 32 distinct combinations of service ID, requested ABI version and result once each.
+	/// The next distinct refusal triggers one summary.
 	/// @param context The plugin context. It must not be null.
 	/// @param serviceId The requested service ID.
 	/// @param serviceVersion The requested service ABI version. It must match exactly.
