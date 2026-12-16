@@ -102,6 +102,11 @@ d2rlplugin_add_sample(D2RLGameplayLifecycleSamplePlugin "d2rl-gameplay-lifecycle
 	gameplay-lifecycle/gameplay_lifecycle_sample_plugin.rc
 )
 
+d2rlplugin_add_sample(D2RLCharacterJournalSamplePlugin "d2rl-character-journal-sample"
+	character-journal/character_journal_sample_plugin.cpp
+	character-journal/character_journal_sample_plugin.rc
+)
+
 d2rlplugin_add_sample(D2RLItemTransactionSamplePlugin "d2rl-item-transaction-sample"
 	item-transaction/item_transaction_sample_plugin.cpp
 	item-transaction/item_transaction_sample_plugin.rc
