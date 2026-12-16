@@ -3,8 +3,8 @@
 		"kind": "probe hash",
 		"path": "0.5.0/probe/files/../probe_services.h",
 		"release": "1.4.2",
-		"reason": "runOnUiThread succeeds during plugin load from D2RLoader 1.4.2 (area 3, Done when item 5). The probe checks the new result.",
-		"newHash": "09f5655ed976680a00b6a603eef7b1d28a3b0f4d95104464f2cc2273e319b113"
+		"reason": "From D2RLoader 1.4.2, runOnUiThread succeeds during plugin load (area 3, Done when item 5), and a headless server gets the ChatCommandService table, whose client operations return Unavailable (decision of December 8). The probe checks the new results.",
+		"newHash": "c46a50d995ff47978bc38eb85de3de8f72cda2d3de06ab30763c06630391d56d"
 	},
 	{
 		"kind": "source change",

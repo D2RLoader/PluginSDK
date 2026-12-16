@@ -13,13 +13,6 @@ template <typename Service, typename Check>
 static void CheckService(const PluginContext* context, const char* name, ServiceId id, uint32_t version, Check check) noexcept {
 	const void* raw   = nullptr;
 	const auto  query = context->QueryService(id, version, &raw);
-#if D2RL_PROBE_REVISION >= 7
-	if (id == ServiceId::ChatCommand && query == ServiceQueryResult::Unavailable && raw == nullptr) {
-		ReportCheck(name, true, nullptr);
-		return;
-	}
-#endif
-
 	if (query != ServiceQueryResult::Success) {
 		char detail[64] {};
 		std::snprintf(detail, sizeof(detail), "QueryService returned %u", static_cast<unsigned>(query));
@@ -502,8 +495,20 @@ static auto CheckStats(const PluginContext* context, const StatService& service)
 	return read == Result::InvalidArgument && refresh == Result::InvalidArgument && set == Result::InvalidArgument ? nullptr : "Stat operations did not reject a missing unit";
 }
 
-static auto CheckChat(const PluginContext*, const ChatCommandService&) noexcept -> const char* {
-	return "Chat commands were available in a headless server";
+static void __cdecl IgnoreChatCommand(const PluginContext*, const char*, void*) noexcept {}
+
+// A headless host has the service, but each client slot refuses the call before it checks the arguments.
+static auto CheckChat(const PluginContext* context, const ChatCommandService& service) noexcept -> const char* {
+	using namespace ChatCommands;
+	if (service.registerCommand == nullptr || service.unregisterCommand == nullptr || service.reply == nullptr) return "Missing chat command operation";
+	if (service.registerCommand(context, "probe", IgnoreChatCommand, nullptr) != Result::Unavailable) return "Command registration was not refused in a headless server";
+	if (service.unregisterCommand(context, "probe") != Result::Unavailable) return "Command removal was not refused in a headless server";
+	if (service.reply(context, "probe") != Result::Unavailable) return "Command reply was not refused in a headless server";
+	#if D2RL_PROBE_REVISION >= 8
+	if (service.postLocalLine == nullptr) return "Missing local chat line operation";
+	if (service.postLocalLine(context, "probe") != Result::Unavailable) return "Local chat line was not refused in a headless server";
+	#endif
+	return nullptr;
 }
 #endif
 
