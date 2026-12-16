@@ -67,6 +67,18 @@ enum class Rule : uint32_t {
 	/// The largest number of offers the game tries to place in a gamble inventory.
 	/// @since 0.6.0
 	GambleOfferMax = 18,
+	/// death_gold_loss_percent: percent of carried and stash gold used to calculate the loss at death.
+	/// Range: -1 to 100. Default: -1 uses the stock rule. The host's setting applies in a joined game.
+	/// @since 0.6.0
+	DeathGoldLossPercent = 19,
+	/// carried_gold_limit: most gold a character can carry per level. Range: 0 to 338933.
+	/// Default: 0 uses the stock limit of 10000 per level. This setting must match the host's setting to join.
+	/// @since 0.6.0
+	CarriedGoldLimit = 20,
+	/// personal_stash_gold_limit: most gold the personal stash can hold. Range: 0 to 33554431.
+	/// Default: 0 uses the stock limit of 2500000. This setting must match the host's setting to join.
+	/// @since 0.6.0
+	PersonalStashGoldLimit = 21,
 };
 
 /// Reports the outcome of a GameRuleService call.
