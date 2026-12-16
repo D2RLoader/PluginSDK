@@ -315,6 +315,7 @@ static_assert(D2RL::GameRuleServiceUnregisterTownRuleFieldEnd == 64);
 static_assert(D2RL::GameRuleServiceUnregisterTownLevelFieldEnd == 72);
 static_assert(D2RL::GameRuleServiceGetGameRuleFieldEnd == 80);
 static_assert(static_cast<uint32_t>(D2RL::GameRules::Result::CallbackFault) == 8);
+static_assert(static_cast<uint32_t>(D2RL::GameRules::Result::WrongThread) == 9);
 static_assert(sizeof(D2RL::GameRules::Rule) == 4);
 static_assert(static_cast<uint32_t>(D2RL::GameRules::Rule::HitChanceMinPercent) == 1);
 static_assert(static_cast<uint32_t>(D2RL::GameRules::Rule::HitChanceMaxPercent) == 2);

@@ -93,9 +93,9 @@ enum class Result : uint32_t {
 	Unsupported     = 2,
 	/// The required game or plugin state is unavailable, or D2RLoader encountered an internal error.
 	Unavailable     = 3,
-	/// No requested game rule, skill record, or town rule registration exists.
+	/// The requested game rule, skill record, act town, or town registration does not exist.
 	NotFound        = 4,
-	/// The call came from a thread that cannot perform the operation.
+	/// An item or skill query came from a thread that cannot perform the operation.
 	Busy            = 5,
 	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive   = 6,
@@ -103,6 +103,9 @@ enum class Result : uint32_t {
 	StaleHandle     = 7,
 	/// D2RLoader caught a fault during the call, for example while reading a rule or writing an output.
 	CallbackFault   = 8,
+	/// The call came from a thread that the function does not accept.
+	/// @since 0.6.0
+	WrongThread     = 9,
 };
 
 using GetMaxSocketsFn           = Result(__cdecl*)(const PluginContext* context, ItemHandle item, uint32_t* maximum) noexcept;
@@ -411,15 +414,17 @@ struct GameRuleService {
 	/// @since 0.6.0
 	GameRules::IsTownLevelFn isTownLevel;
 
-	/// Reads the active game version's town level for an act.
+	/// Reads the town level from the ActInfo row for the current game version. Town rules do not change this value.
 	/// @param context The plugin context.
-	/// @param act The zero-based act number.
-	/// @param levelId Receives the level ID. It must be writable.
+	/// @param act The zero-based act number, from 0 to 255.
+	/// @param levelId Receives the level ID on success. It must be writable.
 	/// @retval Success D2RLoader wrote the town level.
-	/// @retval InvalidArgument An argument or act number is invalid.
-	/// @retval NotFound The active bank does not define the act or town.
-	/// @retval Unavailable The plugin context or game version is unavailable.
-	/// @retval CallbackFault D2RLoader caught a fault.
+	/// @retval NotFound The tables for this version are missing or do not define a town for this act.
+	/// @retval InvalidArgument context or levelId is null, or act exceeds 255.
+	/// @retval Unavailable D2RLoader could not get a live plugin lease or determine the current game version.
+	/// @retval WrongThread The call came from neither the UI thread nor the game thread with a current game.
+	/// D2RLoader leaves levelId unchanged.
+	/// @retval CallbackFault D2RLoader caught a fault during the lookup or could not write to levelId.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when any
