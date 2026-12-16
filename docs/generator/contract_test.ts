@@ -28,9 +28,16 @@ for (const [label, bytes, expected, filtered = false] of astCases) {
 const table = "D2RL::Table";
 const tableSize = `${table}Size`;
 const tableRequiredSize = `${table}RequiredSize`;
+const api = "D2RL::PluginApi";
+const fullSize = `${api}FullSize`;
+const requiredSize = `${api}Size`;
 const old: Contract = {
 	schema: 1,
 	structs: {
+		[api]: { size: 272, align: 8, sizeField: "apiSize", fields: [
+			{ name: "apiSize", offset: 0, size: 4, shape: "u32" },
+			{ name: "getLoaderSetting", offset: 264, size: 8, shape: "fn(ptr)->i32" },
+		] },
 		Request: { size: 8, align: 4, sizeField: "structSize", fields: [
 			{ name: "structSize", offset: 0, size: 4, shape: "u32" },
 			{ name: "code", offset: 4, size: 4, shape: "i32" },
@@ -42,7 +49,7 @@ const old: Contract = {
 	},
 	services: { [table]: { id: 1, abi: 1, slots: [{ name: "read", offset: 8, signature: "fn(ptr)->i32" }] } },
 	enums: { Result: { width: 4, values: { Success: 0 } } },
-	constants: { Limit: 10, RequestRequiredSize: 8, [tableSize]: 16, [tableRequiredSize]: 16 },
+	constants: { Limit: 10, RequestRequiredSize: 8, [tableSize]: 16, [tableRequiredSize]: 16, [fullSize]: 272, [requiredSize]: 224 },
 	exports: [{ name: "Version", ordinal: 1 }],
 	probe: { version: "0.5.0", files: { "plugin.cpp": "old", "../probe_context.h": "old" } },
 };
@@ -57,6 +64,12 @@ function appendSlot(contract: Contract) {
 function appendField(contract: Contract) {
 	contract.structs.Request.fields.push({ name: "extra", offset: 8, size: 4, shape: "u32" });
 	contract.structs.Request.size = 12;
+}
+
+function appendApiSlot(contract: Contract) {
+	contract.structs[api].fields.push({ name: "extra", offset: 272, size: 8, shape: "fn(ptr)->void" });
+	contract.structs[api].size = 280;
+	contract.constants[fullSize] = 280;
 }
 
 const exception: Exception = { kind: "value", path: "0.5.0/constants/Limit", release: "0.6.0", reason: "Approved limit change" };
@@ -79,6 +92,15 @@ const cases: Case[] = [
 	["changed export ordinal", (next) => { next.exports[0].ordinal++; }, "ordinal: 0.5.0/exports/Version"],
 	["renamed field", (next) => { next.structs.Request.fields[1].name = "status"; }, "source change: 0.5.0/structs/Request/fields/code"],
 	["slot at the end", appendSlot],
+	["optional PluginApi slot", appendApiSlot],
+	["larger required PluginApi prefix", (next) => {
+		appendApiSlot(next);
+		next.constants[requiredSize] = 280;
+	}, `required size: 0.5.0/constants/${requiredSize}`],
+	["moved PluginApi slot", (next) => {
+		appendApiSlot(next);
+		next.structs[api].fields[1].offset -= 8;
+	}, `offset: 0.5.0/structs/${api}/fields/getLoaderSetting`],
 	["slot at the end with a larger table size constant", (next) => {
 		appendSlot(next);
 		next.constants[tableSize] = 24;

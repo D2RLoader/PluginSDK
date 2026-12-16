@@ -144,7 +144,7 @@ function compareLayouts(before: Contract, current: Contract, report: Report): Se
 function compareConstants(before: Contract, current: Contract, layoutChanges: Set<string>, report: Report) {
 	compareEntries(before.constants, current.constants, report, (key, old, next) => {
 		if (old === next) return;
-		if (next > old && key.endsWith("RequiredSize")) {
+		if (next > old && isRequiredSize(key)) {
 			change(report, "required size", key, old, next);
 			return;
 		}
@@ -154,9 +154,13 @@ function compareConstants(before: Contract, current: Contract, layoutChanges: Se
 	});
 }
 
+function isRequiredSize(key: string): boolean {
+	return key.endsWith("RequiredSize") || key === "D2RL::PluginApiSize";
+}
+
 function followsSizeGrowth(key: string, old: number, next: number, before: Contract, current: Contract, layoutChanges: Set<string>): boolean {
 	if (next <= old || !key.endsWith("Size")) return false;
-	const name = key.slice(0, -"Size".length);
+	const name = key === "D2RL::PluginApiFullSize" ? "D2RL::PluginApi" : key.slice(0, -"Size".length);
 	if (layoutChanges.has(name)) return false;
 	// A growing struct without a layout difference has an accepted append.
 	return before.structs[name]?.size === old && current.structs[name]?.size === next;
