@@ -15,7 +15,10 @@ set(D2RLPLUGIN_SDK_VERSION "${CMAKE_MATCH_1}")
 
 project(D2RLPluginSDK VERSION "${D2RLPLUGIN_SDK_VERSION}" LANGUAGES CXX RC)
 
-include(CTest)
+option(D2RLPLUGIN_BUILD_TESTS "Enable SDK tests when testing is enabled." ${PROJECT_IS_TOP_LEVEL})
+if(D2RLPLUGIN_BUILD_TESTS)
+	include(CTest)
+endif()
 include(GNUInstallDirs)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -59,7 +62,7 @@ install(FILES
 	DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/D2RLPlugin"
 )
 
-if(BUILD_TESTING)
+if(D2RLPLUGIN_BUILD_TESTS AND BUILD_TESTING)
 	add_subdirectory(tests)
 endif()
 

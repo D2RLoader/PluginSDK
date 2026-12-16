@@ -28,6 +28,13 @@ set(generator "${CMAKE_CURRENT_SOURCE_DIR}/../docs/generator")
 add_test(NAME D2RLPluginAbiCheck COMMAND "${D2RLPLUGIN_NODE_EXECUTABLE}" "${generator}/contract.ts" --check)
 add_test(NAME D2RLPluginAbiComparison COMMAND "${D2RLPLUGIN_NODE_EXECUTABLE}" "${generator}/contract_test.ts")
 
+foreach(parent_testing IN ITEMS ON OFF)
+	add_test(NAME D2RLPluginEmbedded-${parent_testing}
+		COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/embedded" "${CMAKE_CURRENT_BINARY_DIR}/embedded-${parent_testing}"
+			--build-generator "${CMAKE_GENERATOR}" --build-target SamplePlugin
+			--build-options "-DPARENT_CTEST=${parent_testing}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
+endforeach()
+
 # Every target in this directory is part of the test suite, including fixtures.
 get_property(test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 add_custom_target(D2RLPluginTests DEPENDS ${test_targets})
