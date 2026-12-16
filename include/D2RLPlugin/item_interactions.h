@@ -329,6 +329,7 @@ enum class ItemChangeKind : uint32_t {
 	/// The game made a new item.
 	Created    = 0,
 	/// The item was destroyed. Its unit is still valid during the callback.
+	/// A plugin gets no Destroyed notice for the items of a game that ends.
 	Destroyed  = 1,
 	/// An item on the ground was picked up.
 	PickedUp   = 2,
