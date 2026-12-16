@@ -1093,8 +1093,9 @@ struct PanelService {
 
 	/// Registers a selectable entry in an NPC menu, after the stock entries and before the cancel entry.
 	///
-	/// Higher priority entries show first. Equal priorities use plugin load order, then registration order. The cancel entry always shows. An entry that
-	/// does not fit in the ten rows of the menu does not show, and D2RLoader logs this one time for the plugin and the NPC.
+	/// Higher priority entries show first. Equal priorities use plugin load order, then registration order. The cancel entry always shows.
+	/// If the stock rows fill the menu, no plugin entry shows. A plugin entry that does not fit in the ten rows does not show.
+	/// D2RLoader logs the overflow one time for the plugin and the NPC.
 	/// @param context The plugin context.
 	/// @param registration The descriptor. Set structSize to NpcMenuEntryRegistrationSize.
 	/// @param handle Receives the registration handle.
