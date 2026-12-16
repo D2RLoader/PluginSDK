@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/input.h>
+#include <D2RLPlugin/item.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/units.h>
 #include <cstddef>
@@ -152,12 +153,19 @@ struct FocusEntry {
 	uint32_t     reserved;
 	/// The item in the cell or slot. InvalidUnitHandle if the cell is empty or the target is not an item slot.
 	UnitHandle   item;
-	/// The player or hireling that owns the target grid or slot, or InvalidUnitHandle if there is no such owner.
+	/// The unit bound to the target grid or slot, or InvalidUnitHandle if there is no such owner.
 	UnitHandle   owner;
 	/// The panel name in UTF-8 with a terminating null byte.
 	char         panelName[MaxFocusNameBytes];
 	/// The path inside the panel in UTF-8 with a terminating null byte. A slash separates each name.
 	char         widgetName[MaxFocusNameBytes];
+	/// The place of the target cell or slot, even when it is empty. Unknown means no place is available.
+	/// For a vendor grid the place names the vendor only, and item names the item or is InvalidUnitHandle for an empty cell.
+	/// Use getContainerView for the vendor tab.
+	/// For the trade partner's pane, the place names Trade and the player bound to the pane. Use item to identify the item.
+	/// The pane has no addressable cell in ItemPlace. x and y are zero.
+	/// A shared stash page that the item API cannot address has page set to UINT32_MAX.
+	Items::ItemPlace place;
 };
 
 /// Holds the current focus and pointer target. D2RLoader fills it for the calling plugin.
@@ -309,9 +317,10 @@ inline constexpr uint32_t PointRequiredSize           = PointSize;
 
 static_assert(offsetof(FocusEntry, widget) == 0 && offsetof(FocusEntry, flags) == 8 && offsetof(FocusEntry, reserved) == 12);
 static_assert(offsetof(FocusEntry, item) == 16 && offsetof(FocusEntry, owner) == 24);
-static_assert(offsetof(FocusEntry, panelName) == 32 && offsetof(FocusEntry, widgetName) == 160 && sizeof(FocusEntry) == 288);
+static_assert(offsetof(FocusEntry, panelName) == 32 && offsetof(FocusEntry, widgetName) == 160);
+static_assert(offsetof(FocusEntry, place) == 288 && sizeof(FocusEntry) == 336);
 static_assert(offsetof(UiFocus, structSize) == 0 && offsetof(UiFocus, reserved) == 4);
-static_assert(offsetof(UiFocus, focused) == 8 && offsetof(UiFocus, hovered) == 296 && sizeof(UiFocus) == 584);
+static_assert(offsetof(UiFocus, focused) == 8 && offsetof(UiFocus, hovered) == 344 && sizeof(UiFocus) == 680);
 static_assert(offsetof(UiFocusEvent, structSize) == 0 && offsetof(UiFocusEvent, changed) == 4);
 static_assert(offsetof(UiFocusEvent, focus) == 8 && sizeof(UiFocusEvent) == 16);
 static_assert(offsetof(UiFocusListener, structSize) == 0 && offsetof(UiFocusListener, flags) == 4 && offsetof(UiFocusListener, priority) == 8);

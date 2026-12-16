@@ -1492,8 +1492,10 @@ static_assert(offsetof(D2RL::WidgetService, setActionPrompt) == 352 && D2RL::Wid
 static_assert(sizeof(D2RL::WidgetService) == 360);
 static_assert(D2RL::Widgets::ActionPromptDescriptorSize == 24);
 static_assert(static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::None) == 0 && static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::Show) == 1);
-static_assert(D2RL::Widgets::FocusEntryRequiredSize == 288);
-static_assert(D2RL::Widgets::UiFocusRequiredSize == 584);
+static_assert(offsetof(D2RL::Widgets::FocusEntry, place) == 288);
+static_assert(D2RL::Widgets::FocusEntryRequiredSize == 336);
+static_assert(offsetof(D2RL::Widgets::UiFocus, focused) == 8 && offsetof(D2RL::Widgets::UiFocus, hovered) == 344);
+static_assert(D2RL::Widgets::UiFocusRequiredSize == 680);
 static_assert(D2RL::Widgets::UiFocusEventRequiredSize == 16);
 static_assert(D2RL::Widgets::UiFocusListenerRequiredSize == 32);
 static_assert(D2RL::Widgets::WidgetInfoRequiredSize == 216);
