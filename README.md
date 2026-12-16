@@ -15,6 +15,17 @@ The current loader also accepts plugin ABI 2, 3, and 4. Check that the services 
 plugin needs are available too.
 See [SDK and ABI Versioning](https://wiki.d2rloader.net/en/sdk/versioning).
 
+## What plugins can rely on
+
+SDK updates keep public services, documented D2RCore exports, and documented
+behavior compatible. The release notes explain any approved break and tell
+authors what they need to change. The promise does not cover native hooks at
+game addresses, private exports, or game structure layouts.
+
+Each SDK release adds a contract file at `abi/<version>.json` and a test plugin
+at `tests/probes/v<version>/`. The contract records the public binary layout and
+the files of the test plugin so later releases can check them.
+
 ## Documentation
 
 The guides and the API reference are on the [D2RLoader Wiki](https://wiki.d2rloader.net/en/sdk).
@@ -38,6 +49,9 @@ from the headers. To correct an API page, change the comment in the header.
 * CMake 3.29+
 * MSVC or clang-cl
 * D2RLoader with plugin ABI 5 support and the services your plugin requires
+
+The SDK tests also need Node.js with TypeScript support and Clang on `PATH`.
+Run them from an x64 MSVC developer shell so Clang can find the C++ headers.
 
 ## Quick Start
 

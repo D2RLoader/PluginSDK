@@ -23,6 +23,11 @@ add_executable(D2RLPluginServiceTests service_contract_tests.cpp)
 target_link_libraries(D2RLPluginServiceTests PRIVATE D2RLPlugin::D2RLPlugin)
 add_test(NAME D2RLPluginServices COMMAND D2RLPluginServiceTests)
 
+find_program(D2RLPLUGIN_NODE_EXECUTABLE NAMES node REQUIRED)
+set(generator "${CMAKE_CURRENT_SOURCE_DIR}/../docs/generator")
+add_test(NAME D2RLPluginAbiCheck COMMAND "${D2RLPLUGIN_NODE_EXECUTABLE}" "${generator}/contract.ts" --check)
+add_test(NAME D2RLPluginAbiComparison COMMAND "${D2RLPLUGIN_NODE_EXECUTABLE}" "${generator}/contract_test.ts")
+
 # Every target in this directory is part of the test suite, including fixtures.
 get_property(test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 add_custom_target(D2RLPluginTests DEPENDS ${test_targets})
