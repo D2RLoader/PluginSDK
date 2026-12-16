@@ -33,7 +33,7 @@ enum class Result : uint32_t {
 	InvalidArgument = 1,
 	/// The listener has nonzero flags or reserved fields, or requests an unsupported container.
 	Unsupported     = 2,
-	/// D2RLoader caught an exception while creating or storing the listener.
+	/// D2RLoader caught an exception while registering or removing the listener.
 	Unavailable     = 3,
 	/// No listener has the given handle.
 	NotFound        = 4,
@@ -1170,13 +1170,14 @@ struct ItemInteractionService {
 	/// An item decision can remove a listener that called it on the same thread. That call resumes after the
 	/// nested callback returns. Keep its user data valid until it finishes.
 	/// @param context The context of the plugin that owns the listener. It must not be null.
-	/// @param handle The listener handle from registerListener. It must not be InvalidHandle.
+	/// @param handle A listener handle from this service. It must not be InvalidHandle.
 	/// @retval Success D2RLoader removed the listener.
 	/// @retval NotFound No listener has this handle.
 	/// @retval OwnerMismatch The listener belongs to a different plugin.
 	/// @retval InvalidArgument context is null or handle is InvalidHandle.
 	/// @retval OwnerInactive D2RLoader could not acquire access to a loading, active, faulted, or closing plugin for
 	/// this context.
+	/// @retval Unavailable D2RLoader caught an exception while removing an auto pickup, item change or decision listener.
 	/// @side shared
 	/// @thread any
 	/// @when any
