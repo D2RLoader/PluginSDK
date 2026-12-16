@@ -3301,6 +3301,9 @@ struct CombatService {
 
 	/// Registers a skill start listener. Its decision applies before the host runs the start effect.
 	///
+	/// Events are guaranteed only for casts that start after registration.
+	/// A cast that starts earlier can give later events or no events.
+	///
 	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
 	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
 	/// D2RLoader ignores the change and logs it once.
@@ -3321,6 +3324,9 @@ struct CombatService {
 
 	/// Registers a skill do listener. Its decision applies before the host runs the effect. Aura pulses use AuraTickEvent.
 	///
+	/// Events are guaranteed only for casts that start after registration.
+	/// A cast that starts earlier can give later events or no events.
+	///
 	/// If the listener faults, D2RLoader logs the fault and ignores the listener's change for that event.
 	/// D2RLoader removes the listener after its third fault. If the listener sets a value that is not valid,
 	/// D2RLoader ignores the change and logs it once.
@@ -3340,6 +3346,9 @@ struct CombatService {
 	Combat::RegisterSkillDoListenerFn registerSkillDoListener;
 
 	/// Registers a listener for the outcome of a host cast. D2RLoader calls it after the final decision or effect.
+	///
+	/// Events are guaranteed only for casts that start after registration.
+	/// A cast that starts earlier can give later events or no events.
 	///
 	/// If the listener faults, D2RLoader logs the fault. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
