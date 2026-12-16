@@ -753,6 +753,9 @@ enum class ExistingItemOperationKind : uint32_t {
 	Move                = 3,
 	/// Uses place to move the same item to the specified destination.
 	/// An insert into a socket happens after the other operations of the batch.
+	/// A transaction completes a runeword where the game can make one: for an equipped parent, or for a parent
+	/// on the pages that the game's socket command reaches. A batch can have one runeword insert, and it runs
+	/// last. A second one gives Unsupported. The game saves the players during a runeword insert.
 	/// @since 0.6.0
 	Place               = 4,
 	/// Uses stashChange to change a material count without an input item.
@@ -1420,7 +1423,9 @@ struct ItemService {
 	/// @retval Unsupported The destination or its grid is unsupported, or D2R did not produce the requested item.
 	/// @retval PolicyRejected The custom page does not allow the item.
 	/// @retval InvalidArgument A required pointer is null, the player handle is invalid, or a size or spec value is invalid.
-	/// @retval Busy The call is outside a game callback, or the custom-page policy registration is not active.
+	/// @retval Busy The call is outside a game callback, or the custom-page policy registration is not active. A
+	/// nested transaction on the same thread, for example from a callback that runs during another item
+	/// transaction, also returns Busy.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns the player handle.
 	/// @retval StaleHandle The player handle no longer identifies a live player in this session.
@@ -1446,7 +1451,8 @@ struct ItemService {
 	/// @retval Unsupported The item is not stored or on the cursor, or it cannot take the requested stack, socket, or
 	/// ethereal change. If socket application fails, an earlier ethereal change can remain.
 	/// @retval InvalidArgument context or edit is null, a handle is invalid, or a size, flag, field, or value is invalid.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
+	/// for example from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1469,7 +1475,8 @@ struct ItemService {
 	/// @retval Conflict The item has socket contents and the policy is RejectIfNotEmpty.
 	/// @retval Unsupported The item is in another inventory, such as shared stash, or its location cannot be detached.
 	/// @retval InvalidArgument context is null, a handle is invalid, or socketedItemPolicy is not recognized.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
+	/// for example from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the item belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1500,7 +1507,9 @@ struct ItemService {
 	/// @retval PolicyRejected A custom page does not allow an output item.
 	/// @retval InvalidArgument A pointer, size, handle, flag, quantity, or output spec is invalid. An input handle is
 	/// repeated, or the output buffer has too few slots.
-	/// @retval Busy The call is outside a game callback, or a custom-page policy registration is not active.
+	/// @retval Busy The call is outside a game callback, or a custom-page policy registration is not active. A nested
+	/// transaction on the same thread, for example from a callback that runs during another item transaction, also
+	/// returns Busy.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or a custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns a handle, or an input belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1561,7 +1570,8 @@ struct ItemService {
 	/// @retval PolicyRejected The custom page does not allow the item.
 	/// @retval InvalidArgument A required pointer, size, handle, flag, operation, or value is invalid. This also covers
 	/// repeated handles.
-	/// @retval Busy The call is outside a game callback, or the custom-page registration is not active or current.
+	/// @retval Busy The call is outside a game callback, or the custom-page registration is not active or current. A
+	/// nested transaction on the same thread, for example from a callback that runs during the batch, also returns Busy.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin or the custom-page policy owner.
 	/// @retval OwnerMismatch Another plugin owns a handle, or an item belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1587,7 +1597,8 @@ struct ItemService {
 	/// @retval Unsupported The item is not stored in the player's own inventory, is not a stack, is gold, or has contents
 	/// in its sockets.
 	/// @retval InvalidArgument A required pointer, size, handle, or flag is invalid, or the quantity is zero or too large.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
+	/// for example from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the source belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1622,7 +1633,8 @@ struct ItemService {
 	/// socket contents.
 	/// @retval Unsupported The target cannot be augmented, or the target or payment is in an unsupported location.
 	/// @retval InvalidArgument A required pointer, size, flag, handle, affix selection, ID, limit, or payment is invalid.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
+	/// for example from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns a handle, or the target or payment belongs to a different player.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1729,7 +1741,8 @@ struct ItemService {
 	/// @retval NoSpace The item does not fit at the requested place.
 	/// @retval Unsupported Place does not support the requested container or item kind.
 	/// @retval InvalidArgument A required pointer, size, handle, flag, placement, or reach is invalid.
-	/// @retval Busy The call did not come from a game callback.
+	/// @retval Busy The call did not come from a game callback, or it is a nested transaction on the same thread,
+	/// for example from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the player or item handle.
 	/// @retval StaleHandle A handle no longer identifies the same live player or item in this session.
@@ -1904,7 +1917,8 @@ struct ItemService {
 	/// @retval LimitReached D2RLoader could not keep a handle for the withdrawn item.
 	/// @retval Unsupported The place or item cannot represent the requested withdrawal.
 	/// @retval NotFound The material class or destination could not be found.
-	/// @retval Busy The call is outside a game callback.
+	/// @retval Busy The call is outside a game callback, or it is a nested transaction on the same thread, for example
+	/// from a callback that runs during another item transaction.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval OwnerMismatch Another plugin owns the player handle.
 	/// @retval StaleHandle A handle no longer identifies a unit in this session.
