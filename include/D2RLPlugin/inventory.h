@@ -772,7 +772,8 @@ enum class ItemMoveOutcome : uint32_t {
 	Applied   = 0,
 	/// The host answered, and the item is not at the target. A command wrapper that stopped a command also gives this result.
 	Refused   = 1,
-	/// The host gave no answer in ItemMoveTimeoutMilliseconds.
+	/// The host gave no answer in ItemMoveTimeoutMilliseconds, or a result that stayed open for a walk or a retry did not
+	/// come in 30 seconds. requestItemMove gives the rules.
 	TimedOut  = 2,
 	/// The game ended before the result was known.
 	Cancelled = 3,
@@ -1361,9 +1362,9 @@ struct InventoryService {
 	/// - Any other move between the places in the first two lines: the item goes through the cursor. D2RLoader sends the
 	///   two commands one after the other, and the route needs an empty cursor.
 	/// - A ground item to the cursor, or to the place that the host selects (the inventory, or the belt for a potion).
-	///   When the item is out of reach, the result stays open while the character walks, and the time limit stops. The
-	///   result comes when the walk ends by any path, also when a new action of the player replaces it. A socket insert
-	///   that makes a runeword can wait in the same way.
+	///   When the item is out of reach, the result stays open while the character walks. The result comes when the walk
+	///   ends by any path, also when a new action of the player replaces it. A socket insert that makes a runeword can
+	///   wait in the same way.
 	/// - A withdrawal of a stack of the Advanced Stash to the first free cell of the inventory or the Cube. The result is
 	///   Applied when the count of the stack goes down.
 	///
@@ -1380,7 +1381,15 @@ struct InventoryService {
 	/// does not take.
 	/// One request is in flight at a time for the local player. The requests of all plugins wait in arrival order.
 	/// A command of a request passes the client command wrappers as a plugin command. A wrapper that stops it gives Refused.
-	/// No host answer in ItemMoveTimeoutMilliseconds gives TimedOut. The end of the game gives Cancelled.
+	/// The end of the game gives Cancelled.
+	///
+	/// Time limits. A waiting request has no time limit. The limit of ItemMoveTimeoutMilliseconds starts when the request
+	/// goes in flight. No host answer in this time gives TimedOut. When the host answers that the result stays open for a
+	/// walk or a retry, that answer replaces the limit with a limit of 30 seconds from the answer, and the next request
+	/// goes in flight. Nothing restarts the 30 seconds. When the 30 seconds end, the result is TimedOut.
+	///
+	/// TimedOut does not cancel the move. The host can still move the item after the plugin got TimedOut. A later answer
+	/// of the host gives no second result. Read the item again to know where it is.
 	/// @param context The plugin context.
 	/// @param request The move. Set structSize to ItemMoveRequestSize.
 	/// @param requestId Receives the ID that the result names. It cannot be null.

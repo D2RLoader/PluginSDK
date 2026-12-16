@@ -32,7 +32,8 @@ enum class Result : uint32_t {
 	NotAuthoritative = 6,
 	/// The player or unit handle does not identify a player or unit of the current game.
 	StaleHandle      = 7,
-	/// D2RLoader cannot use the store now, for example in a forEachKey visit of the same store, or with no game.
+	/// D2RLoader cannot use the store now, for example in a forEachKey visit of the same store, with no game, when it
+	/// could not read the data file of the store, or when the host did not get the character data file of a remote character.
 	Unavailable      = 8,
 	/// D2RLoader could not obtain access for the plugin.
 	OwnerInactive    = 9,
@@ -45,6 +46,8 @@ enum class Result : uint32_t {
 /// @since 0.6.0
 enum class Scope : uint32_t {
 	/// One store of the plugin for all characters of the active mod. D2RLoader keeps it in shared.d2rlp in the PluginData folder.
+	/// D2RLoader writes the changes at most every 5 seconds, and when the game session ends, when the game closes normally,
+	/// and when the plugin is removed. After a crash or a forced stop, the changes of about the last 5 seconds can be lost.
 	Shared    = 1,
 	/// The data of one character. D2RLoader keeps it in the file <name>.d2rlp next to the save of the character.
 	Character = 2,
@@ -96,6 +99,14 @@ struct CharacterDataEvent {
 ///
 /// D2RLoader calls it before the game restores the saved pets of the character. The game can still refuse the
 /// character after the notice. Then the player handle becomes stale.
+///
+/// When D2RLoader could not read the data file of the character, the notice has the flags 0, as for a normal load. The
+/// calls for the Character data of this player then return Unavailable. A later save of the character in the same game
+/// reads the file again. When that read succeeds, the data becomes available, and no new notice runs. The next load of
+/// the character reads the file again and sends a new notice.
+///
+/// When the host did not get the character data file of a remote character, the notice also has the flags 0. The
+/// Character data of this player stays unavailable in that game. The client keeps its file.
 /// @param context The plugin context.
 /// @param event The notice. It is valid only during the call.
 /// @param userData The pointer supplied at registration.
@@ -251,7 +262,8 @@ struct PluginDataService {
 	/// @retval WrongThread The scope needs a different thread.
 	/// @retval NotAuthoritative The scope needs the host of the game.
 	/// @retval StaleHandle The player or unit handle is not valid in the current game.
-	/// @retval Unavailable There is no game, or a forEachKey visit of the same store runs.
+	/// @retval Unavailable There is no game, a forEachKey visit of the same store runs, D2RLoader could not read the data
+	/// file of the Shared or Character store, or the host did not get the character data file of a remote character.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
@@ -276,7 +288,8 @@ struct PluginDataService {
 	/// @retval WrongThread The scope needs a different thread.
 	/// @retval NotAuthoritative The scope needs the host of the game.
 	/// @retval StaleHandle The player or unit handle is not valid in the current game.
-	/// @retval Unavailable There is no game.
+	/// @retval Unavailable There is no game, D2RLoader could not read the data file of the Shared or Character store, or
+	/// the host did not get the character data file of a remote character.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
@@ -294,7 +307,8 @@ struct PluginDataService {
 	/// @retval WrongThread The scope needs a different thread.
 	/// @retval NotAuthoritative The scope needs the host of the game.
 	/// @retval StaleHandle The player or unit handle is not valid in the current game.
-	/// @retval Unavailable There is no game, or a forEachKey visit of the same store runs.
+	/// @retval Unavailable There is no game, a forEachKey visit of the same store runs, D2RLoader could not read the data
+	/// file of the Shared or Character store, or the host did not get the character data file of a remote character.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
@@ -315,7 +329,8 @@ struct PluginDataService {
 	/// @retval WrongThread The scope needs a different thread.
 	/// @retval NotAuthoritative The scope needs the host of the game.
 	/// @retval StaleHandle The player or unit handle is not valid in the current game.
-	/// @retval Unavailable There is no game, or a visit of the same store runs.
+	/// @retval Unavailable There is no game, a visit of the same store runs, D2RLoader could not read the data file of
+	/// the Shared or Character store, or the host did not get the character data file of a remote character.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
 	/// @retval CallbackFault D2RLoader caught a fault in the callback or accessing an argument. The visit ends.
 	/// @side shared
