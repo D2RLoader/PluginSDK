@@ -268,7 +268,7 @@ struct PluginDataService {
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
 	/// @thread owner
-	/// @when active
+	/// @when any
 	/// @since 0.6.0
 	PluginData::SetDataFn setData;
 	/// Copies a value to a buffer.
@@ -294,7 +294,7 @@ struct PluginDataService {
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
 	/// @thread owner
-	/// @when active
+	/// @when any
 	/// @since 0.6.0
 	PluginData::GetDataFn getData;
 	/// Removes a value.
@@ -313,7 +313,7 @@ struct PluginDataService {
 	/// @retval CallbackFault D2RLoader caught a fault accessing an argument.
 	/// @side shared
 	/// @thread owner
-	/// @when active
+	/// @when any
 	/// @since 0.6.0
 	PluginData::RemoveDataFn removeData;
 	/// Calls a function for each key of the plugin in a store, before the call returns.
@@ -335,7 +335,7 @@ struct PluginDataService {
 	/// @retval CallbackFault D2RLoader caught a fault in the callback or accessing an argument. The visit ends.
 	/// @side shared
 	/// @thread owner
-	/// @when active
+	/// @when any
 	/// @since 0.6.0
 	PluginData::ForEachKeyFn forEachKey;
 	/// Registers a notice when the data of a joining character is ready. D2RLoader removes the listener after its third fault.
@@ -359,6 +359,7 @@ struct PluginDataService {
 	/// @retval InvalidArgument context is null or handle is zero.
 	/// @retval NotFound The caller does not own a listener with that handle.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval Unavailable D2RLoader caught an exception during removal or while waiting for callbacks.
 	/// @side server
 	/// @thread any
 	/// @when any
@@ -385,6 +386,7 @@ struct PluginDataService {
 	/// @retval InvalidArgument context is null or handle is zero.
 	/// @retval NotFound The caller does not own a listener with that handle.
 	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval Unavailable D2RLoader caught an exception during removal or while waiting for callbacks.
 	/// @side client
 	/// @thread any
 	/// @when any
