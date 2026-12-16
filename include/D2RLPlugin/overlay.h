@@ -458,6 +458,104 @@ struct Vertex {
 	Color color;
 };
 
+/// A font owned by the plugin that created it.
+/// @since 0.6.0
+using FontHandle = uint64_t;
+
+/// No owned font.
+/// @since 0.6.0
+inline constexpr FontHandle InvalidFontHandle = 0;
+
+/// Where D2RLoader finds the font.
+/// @since 0.6.0
+enum class FontSource : uint32_t {
+	GameFace = 0, ///< A game font face, such as Exocet.
+	ResourceFile = 1, ///< A font file resolved through the game file resolver.
+	SystemFamily = 2, ///< A font family installed in Windows.
+};
+
+/// Text alignment relative to the requested horizontal position.
+/// @since 0.6.0
+enum class TextAlignment : uint32_t {
+	Left = 0, ///< The line starts at the position.
+	Center = 1, ///< The line is centered on the position.
+	Right = 2, ///< The line ends at the position.
+};
+
+/// Options for an owned font.
+/// @since 0.6.0
+enum class FontFlags : uint32_t {
+	None = 0, ///< Use fallback faces for glyphs missing from the selected face.
+	NoFallback = 1, ///< Use only the selected face.
+};
+
+/// Options for text layout.
+/// @since 0.6.0
+enum class TextStyleFlags : uint32_t {
+	None = 0, ///< Treat text as ordinary UTF-8.
+	GameColorCodes = 1, ///< Interpret the game's inline color codes.
+};
+
+/// Bits in the field mask from getProfileTextStyle.
+/// @since 0.6.0
+enum class ProfileTextFields : uint32_t {
+	Font = 1,
+	Size = 2,
+	Color = 4,
+	Outline = 8,
+	Shadow = 16,
+	Alignment = 32,
+	WrapWidth = 64,
+	LineSpacing = 128,
+	Flags = 256,
+};
+
+/// Describes a font to load.
+/// @origin d2rloader
+/// @since 0.6.0
+struct FontDescription {
+	/// Set this to FontDescriptionSize.
+	uint32_t structSize;
+	/// Controls use of fallback faces.
+	FontFlags flags;
+	/// Specifies how to resolve name.
+	FontSource source;
+	/// Set this to zero.
+	uint32_t reserved;
+	/// A null-terminated UTF-8 game face, data/ path, or system family name.
+	const char* name;
+};
+
+/// Layout and colors for styled text.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TextStyle {
+	/// Set this to TextStyleSize.
+	uint32_t structSize;
+	/// Controls interpretation of game color codes.
+	TextStyleFlags flags;
+	/// Text size in pixels, greater than zero and at most 512 when drawing or measuring.
+	float size;
+	/// How each line aligns to the requested X position.
+	TextAlignment alignment;
+	/// Text color with each channel from zero to one.
+	Color color;
+	/// Outline color with each channel from zero to one.
+	Color outlineColor;
+	/// Shadow color with each channel from zero to one.
+	Color shadowColor;
+	/// Shadow displacement in pixels.
+	Point shadowOffset;
+	/// Outline width in pixels. Zero disables the outline.
+	float outlineWidth;
+	/// Wrap width in pixels. Zero disables wrapping.
+	float wrapWidth;
+	/// Extra pixels between lines. Zero uses the font's line spacing.
+	float lineSpacing;
+	/// Set this to zero.
+	uint32_t reserved;
+};
+
 inline constexpr uint32_t FrameSize                             = static_cast<uint32_t>(sizeof(Frame));
 inline constexpr uint32_t FrameRequiredSize                     = FrameSize;
 inline constexpr uint32_t CallbackRegistrationSize              = static_cast<uint32_t>(sizeof(CallbackRegistration));
@@ -484,6 +582,10 @@ inline constexpr uint32_t ImageDescriptionSize                  = static_cast<ui
 inline constexpr uint32_t ImageDescriptionRequiredSize          = offsetof(ImageDescription, pitch) + sizeof(ImageDescription::pitch);
 inline constexpr uint32_t ImageInfoSize                         = static_cast<uint32_t>(sizeof(ImageInfo));
 inline constexpr uint32_t ImageInfoRequiredSize                 = offsetof(ImageInfo, frameCount) + sizeof(ImageInfo::frameCount);
+inline constexpr uint32_t FontDescriptionSize                   = static_cast<uint32_t>(sizeof(FontDescription));
+inline constexpr uint32_t FontDescriptionRequiredSize           = offsetof(FontDescription, name) + sizeof(FontDescription::name);
+inline constexpr uint32_t TextStyleSize                         = static_cast<uint32_t>(sizeof(TextStyle));
+inline constexpr uint32_t TextStyleRequiredSize                 = offsetof(TextStyle, lineSpacing) + sizeof(TextStyle::lineSpacing);
 
 using RegisterFrameCallbackFn   = Result(__cdecl*)(const PluginContext* context, const CallbackRegistration* registration, CallbackHandle* handle) noexcept;
 using UnregisterFrameCallbackFn = Result(__cdecl*)(const PluginContext* context, CallbackHandle handle) noexcept;
@@ -507,6 +609,12 @@ using DrawTrianglesFn           = Result(__cdecl*)(const PluginContext* context,
 using DrawPolylineFn            = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* points, uint32_t pointCount, const Color* color, float thickness, bool closed) noexcept;
 using DrawCircleFn              = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color, float thickness) noexcept;
 using DrawFilledCircleFn        = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color) noexcept;
+using CreateFontFn              = Result(__cdecl*)(const PluginContext* context, const FontDescription* description, FontHandle* handle) noexcept;
+using ReleaseFontFn             = Result(__cdecl*)(const PluginContext* context, FontHandle font) noexcept;
+using DrawStyledTextFn          = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, FontHandle font, const char* text, uint32_t length,
+	const Point* position, const TextStyle* style) noexcept;
+using MeasureStyledTextFn       = Result(__cdecl*)(const PluginContext* context, FontHandle font, const char* text, uint32_t length, const TextStyle* style, Rect* bounds) noexcept;
+using GetProfileTextStyleFn     = Result(__cdecl*)(const PluginContext* context, const char* name, FontHandle* font, TextStyle* style, uint32_t* fields) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Phase) == sizeof(uint32_t));
@@ -532,6 +640,12 @@ static_assert(offsetof(ImageDescription, pixels) == 16);
 static_assert(ImageInfoSize == 24 && ImageInfoRequiredSize == 20);
 static_assert(sizeof(ImageRect) == 16);
 static_assert(sizeof(Vertex) == 32 && offsetof(Vertex, color) == 16);
+static_assert(std::is_standard_layout_v<FontDescription> && std::is_trivially_copyable_v<FontDescription>);
+static_assert(std::is_standard_layout_v<TextStyle> && std::is_trivially_copyable_v<TextStyle>);
+static_assert(FontDescriptionSize == 24 && FontDescriptionRequiredSize == 24);
+static_assert(offsetof(FontDescription, name) == 16);
+static_assert(TextStyleSize == 88 && TextStyleRequiredSize == 84);
+static_assert(offsetof(TextStyle, color) == 16 && offsetof(TextStyle, shadowOffset) == 64);
 
 }
 
@@ -986,6 +1100,115 @@ struct OverlayService {
 	/// @when active
 	/// @since 0.6.0
 	Overlay::DrawFilledCircleFn drawFilledCircle;
+
+	/// Creates an owned font from a game face, a game resource file, or a system family.
+	/// @param context The plugin context.
+	/// @param description The font source, name, and fallback options.
+	/// @param handle Receives a font handle to release with releaseFont.
+	/// @retval Success D2RLoader created the font.
+	/// @retval InvalidArgument A required pointer is null, the request is too small, or the name is invalid.
+	/// @retval Unsupported A source, flag, reserved field, or font format is unsupported.
+	/// @retval NotFound The named font or file does not exist.
+	/// @retval LimitReached The plugin already owns 16 fonts.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not load the font.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::CreateFontFn createFont;
+
+	/// Releases an owned font. Kept drawing skips the text that uses it.
+	/// @param context The plugin context.
+	/// @param font The font handle to release.
+	/// @retval Success D2RLoader released the handle.
+	/// @retval InvalidArgument context is null or the handle is zero.
+	/// @retval NotFound No live font has this handle.
+	/// @retval OwnerMismatch The font belongs to another plugin instance.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not release the font.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::ReleaseFontFn releaseFont;
+
+	/// Draws styled text on the current canvas.
+	/// @param context The plugin context.
+	/// @param canvas The current callback's canvas.
+	/// @param font The plugin's font.
+	/// @param text UTF-8 bytes. The buffer needs no trailing null and can be null if length is zero.
+	/// @param length Number of bytes to read, at most 4,096.
+	/// @param position The text origin in client pixels. Alignment positions each line relative to its X coordinate.
+	/// @param style The text size, layout, colors, and effects.
+	/// @retval Success D2RLoader accepted the text.
+	/// @retval InvalidArgument A required pointer, handle, position, or style value is invalid.
+	/// @retval LimitReached The text is longer than 4,096 bytes or exceeds the drawing limit.
+	/// @retval NotFound No live font has this handle.
+	/// @retval Unsupported The style has an unsupported option or a nonzero reserved field.
+	/// @retval OwnerMismatch The canvas or font belongs to another plugin instance.
+	/// @retval StaleCanvas The canvas is from a different invocation.
+	/// @retval WrongThread The call came from a different thread than the callback.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not lay out, rasterize, or add the text.
+	/// @side client
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	Overlay::DrawStyledTextFn drawStyledText;
+
+	/// Measures the visible bounds of styled text, including its outline and shadow, without a canvas.
+	/// @param context The plugin context.
+	/// @param font The plugin's font.
+	/// @param text UTF-8 bytes. The buffer needs no trailing null and can be null if length is zero.
+	/// @param length Number of bytes to read, at most 4,096.
+	/// @param style The same layout and effects as drawStyledText.
+	/// @param bounds Receives bounds in pixels relative to the draw position.
+	/// @retval Success D2RLoader wrote the bounds.
+	/// @retval InvalidArgument A required pointer, handle, or style value is invalid.
+	/// @retval LimitReached The text is longer than 4,096 bytes or exceeds the layout limit.
+	/// @retval NotFound No live font has this handle.
+	/// @retval Unsupported The style has an unsupported option or a nonzero reserved field.
+	/// @retval OwnerMismatch The font belongs to another plugin instance.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not lay out or rasterize the text.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::MeasureStyledTextFn measureStyledText;
+
+	/// Reads a named text style from the active layout profile. Read it again after the view mode changes.
+	/// @param context The plugin context.
+	/// @param name A null-terminated UTF-8 style name.
+	/// @param font Optional output for an owned font when the profile sets Font. Otherwise receives InvalidFontHandle.
+	/// @param style Required style output. Set structSize to TextStyleSize, flags to None, and reserved to zero before the call.
+	/// @param fields Required output mask of ProfileTextFields bits. An omitted field in style remains zero.
+	/// @retval Success D2RLoader wrote the fields that the profile sets.
+	/// @retval InvalidArgument A required pointer is null, the output is too small, or the name is invalid.
+	/// @retval LimitReached The plugin asked for a font and already owns 16 fonts.
+	/// @retval NotReady The game has no active profile.
+	/// @retval NotFound The profile has no style with that name.
+	/// @retval Unsupported The output flags or reserved value, or a profile field, is unsupported.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not resolve the style or load the font.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::GetProfileTextStyleFn getProfileTextStyle;
 };
 
 inline constexpr uint32_t OverlayServiceSize                          = static_cast<uint32_t>(sizeof(OverlayService));
@@ -1001,6 +1224,11 @@ inline constexpr uint32_t OverlayServiceDrawTrianglesFieldEnd         = offsetof
 inline constexpr uint32_t OverlayServiceDrawPolylineFieldEnd          = offsetof(OverlayService, drawPolyline) + sizeof(OverlayService::drawPolyline);
 inline constexpr uint32_t OverlayServiceDrawCircleFieldEnd            = offsetof(OverlayService, drawCircle) + sizeof(OverlayService::drawCircle);
 inline constexpr uint32_t OverlayServiceDrawFilledCircleFieldEnd      = offsetof(OverlayService, drawFilledCircle) + sizeof(OverlayService::drawFilledCircle);
+inline constexpr uint32_t OverlayServiceCreateFontFieldEnd            = offsetof(OverlayService, createFont) + sizeof(OverlayService::createFont);
+inline constexpr uint32_t OverlayServiceReleaseFontFieldEnd           = offsetof(OverlayService, releaseFont) + sizeof(OverlayService::releaseFont);
+inline constexpr uint32_t OverlayServiceDrawStyledTextFieldEnd         = offsetof(OverlayService, drawStyledText) + sizeof(OverlayService::drawStyledText);
+inline constexpr uint32_t OverlayServiceMeasureStyledTextFieldEnd      = offsetof(OverlayService, measureStyledText) + sizeof(OverlayService::measureStyledText);
+inline constexpr uint32_t OverlayServiceGetProfileTextStyleFieldEnd    = offsetof(OverlayService, getProfileTextStyle) + sizeof(OverlayService::getProfileTextStyle);
 
 inline auto HasOverlayServiceField(const OverlayService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == OverlayService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1018,5 +1246,10 @@ static_assert(offsetof(OverlayService, drawTriangles) == 144);
 static_assert(offsetof(OverlayService, drawPolyline) == 152);
 static_assert(offsetof(OverlayService, drawCircle) == 160);
 static_assert(offsetof(OverlayService, drawFilledCircle) == 168);
+static_assert(offsetof(OverlayService, createFont) == 176);
+static_assert(offsetof(OverlayService, releaseFont) == 184);
+static_assert(offsetof(OverlayService, drawStyledText) == 192);
+static_assert(offsetof(OverlayService, measureStyledText) == 200);
+static_assert(offsetof(OverlayService, getProfileTextStyle) == 208);
 
 }
