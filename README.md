@@ -3,7 +3,7 @@
 Build a Windows x64 DLL plugin with the public C++20 headers and CMake target.
 You do not need D2RLoader's internal code.
 
-**SDK 0.5.0 | Plugin ABI 5 | New features require D2RLoader 1.4.2 or newer**
+**SDK 0.6.0 | Plugin ABI 5 | New features require D2RLoader 1.4.2 or newer**
 
 ## Start here
 
