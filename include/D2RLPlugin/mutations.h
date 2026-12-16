@@ -253,19 +253,18 @@ struct RelayRequest {
 
 /// Describes a function wrap. The plugin fills this structure for stageFunctionWrap.
 ///
-/// The wrapper runs in place of the game function for each call that code of D2R.exe makes. It calls the pointer
-/// from getFunctionWrapNext to continue, with the same or with changed arguments, and it can change the result.
-/// A wrapper that does not call that pointer replaces the function.
+/// Except for Redirected, the wrapper runs in place of the function for calls from D2R.exe. A wrap does not
+/// guarantee that a caller exists. Use the pointer from getFunctionWrapNext to continue, with the same or changed
+/// arguments. The wrapper can change the result. A wrapper that does not call that pointer replaces the function.
 ///
 /// Several plugins can wrap one function. A higher priority runs first. For an equal priority, the plugin that
 /// loaded first runs first, then the wrap that was committed first. The last layer continues with the code that
 /// ran before the first wrap: the game function, or the replacement of D2RLoader. A wrap works for each
 /// FunctionKind. An inline hook at the start of a native function is a layer with priority 0.
 ///
-/// Calls that D2RLoader code makes to its own replacement do not run the wrapper. A function of the kind
-/// FunctionKind::Redirected is the exception: its wrapper is at the old body, so it runs only when D2RLoader calls
-/// the old function, and not for the calls of the game. D2RLoader cannot catch a fault in a wrapper, because the
-/// game calls it directly.
+/// Direct calls from D2RLoader to its own replacement bypass the wrapper. For FunctionKind::Redirected the wrap
+/// is at the old game entry. It runs when D2RLoader calls the old function, not when the game calls the redirect.
+/// D2RLoader cannot catch a fault in a wrapper, because the game calls it directly.
 /// @origin d2rloader
 /// @since 0.6.0
 struct FunctionWrapRequest {

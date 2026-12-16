@@ -87,9 +87,9 @@ enum class ModificationKind : uint32_t {
 enum class FunctionFlags : uint32_t {
 	/// No flag is set.
 	None             = 0,
-	/// MutationService.stageFunctionWrap accepts the function.
+	/// The function is eligible for a wrap. This does not guarantee that the game calls it.
 	Wrappable        = 1U << 0,
-	/// D2RLoader changed bytes inside the function when it built the game image.
+	/// D2RLoader changed bytes in the function, including any known secondary fragment, when it built the image.
 	HasLoaderPatches = 1U << 1,
 };
 
@@ -176,7 +176,8 @@ struct HookStatus {
 /// Describes the game function that contains an address. D2RLoader fills it after the plugin sets structSize.
 ///
 /// The record comes from the function list of the D2RLoader build and from the exception directory of D2R.exe.
-/// A function without unwind data that D2RLoader did not change has no record.
+/// A change alone does not identify a function. Use enumerateTrackedModifications for changes in padding or in
+/// code without a known function entry.
 /// @origin d2rloader
 /// @since 0.6.0
 struct FunctionInfo {
@@ -186,14 +187,15 @@ struct FunctionInfo {
 	FunctionFlags flags;
 	/// The start of the function, as a byte offset from the game module base.
 	uint64_t      startRva;
-	/// The size of the function in bytes in the original game image, or zero when D2RLoader does not know it.
+	/// The known size in bytes in the original game image, or zero if unknown. For bounds from unwind data this
+	/// covers the primary fragment only. A query in a secondary fragment can return this same primary record.
 	uint32_t      size;
 	/// Tells which code runs for the function and what a plugin can do at the old address.
 	FunctionKind  kind;
-	/// The code that runs when the game calls the function. A plugin can call it with the ABI of the game function.
-	/// For a native function it is the old address. For a replaced or redirected function it is code of D2RCore,
-	/// so do not read or patch its bytes. It is null when D2RLoader knows no replacement code. A function wrap is
-	/// not a part of it.
+	/// For Native and NativePatched this is the game entry. Calling it can enter a wrap, including your own.
+	/// For a replaced or redirected function this is the current target of the D2RCore import slot, or null if
+	/// unavailable. Do not read or patch D2RCore code. A call requires the ABI of the game function. To continue
+	/// a wrapped call, use the pointer from getFunctionWrapNext instead. Calling activeAddress can cause recursion.
 	const void*   activeAddress;
 	/// The ordinal of the D2RCore.dll export that runs in place of the function, or zero.
 	uint32_t      exportOrdinal;
@@ -419,16 +421,15 @@ struct DiagnosticsService {
 	/// @when any
 	/// @since 0.5.0
 	Diagnostics::EnumerateTrackedModificationsFn enumerateTrackedModifications;
-	/// Describes the game function that contains an address: its bounds, its kind, and the code that runs for a call.
+	/// Describes the game function that contains an address: its known bounds, kind, and active address.
 	///
 	/// Use it before a call, a hook, or a patch at a game address, to learn if D2RLoader replaced, redirected, or
-	/// patched the function. The answer does not change while the process runs.
+	/// patched the function. The function list is fixed. See FunctionInfo for the meaning of activeAddress.
 	/// @param context The plugin context. It must not be null.
 	/// @param rva An address inside the function, as a byte offset from the game module base.
 	/// @param info Receives the function. It must not be null. Set structSize to FunctionInfoSize before the call.
 	/// @retval Success info has the function.
-	/// @retval NotFound No function record covers rva: it is outside the code of the game, in padding or data, or in
-	/// a function without unwind data that D2RLoader did not change.
+	/// @retval NotFound No function record covers rva. This includes padding and edits without a known function entry.
 	/// @retval InvalidArgument context or info is null, or structSize is too small.
 	/// @retval Unavailable The game image has no valid function list.
 	/// @retval OwnerInactive D2RLoader could not take a lease for a plugin that is loading or active.
@@ -438,8 +439,7 @@ struct DiagnosticsService {
 	/// @when any
 	/// @since 0.6.0
 	Diagnostics::GetFunctionInfoFn               getFunctionInfo;
-	/// Calls a function of the plugin for each game function that D2RLoader replaced, redirected, or patched, sorted
-	/// by RVA.
+	/// Visits each known game function that D2RLoader replaced, redirected, or patched, in order of increasing RVA.
 	///
 	/// The list has the kinds NativePatched, ReplacedCallable, Replaced, and Redirected. It does not change while the
 	/// process runs.
