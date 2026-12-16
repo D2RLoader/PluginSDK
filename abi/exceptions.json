@@ -5,5 +5,11 @@
 		"release": "1.4.2",
 		"reason": "runOnUiThread succeeds during plugin load from D2RLoader 1.4.2 (area 3, Done when item 5). The probe checks the new result.",
 		"newHash": "09f5655ed976680a00b6a603eef7b1d28a3b0f4d95104464f2cc2273e319b113"
+	},
+	{
+		"kind": "source change",
+		"path": "0.5.0/enums/D2RL::Overlay::Result/values/LimitExceeded",
+		"release": "1.4.2",
+		"reason": "Rename the source name to LimitReached. The value stays 10, so released binaries are unaffected."
 	}
 ]

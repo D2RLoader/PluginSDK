@@ -31,31 +31,35 @@ inline constexpr uint32_t       MaxTextBytes          = 4'096;
 /// @since 0.3.0
 enum class Result : uint32_t {
 	/// The operation completed successfully.
-	Success         = 0,
+	Success          = 0,
 	/// A required argument is missing, a value is invalid, or popClip has no clip to remove.
-	InvalidArgument = 1,
+	InvalidArgument  = 1,
 	/// The call requested unsupported flags or an unsupported callback phase.
-	Unsupported     = 2,
+	Unsupported      = 2,
 	/// D2RLoader could not obtain access for the plugin in its current state.
-	OwnerInactive   = 3,
+	OwnerInactive    = 3,
 	/// The plugin tried to register a frame callback when it was not loading.
-	Busy            = 4,
+	Busy             = 4,
 	/// The callback handle does not identify a current registration.
-	NotFound        = 5,
+	NotFound         = 5,
 	/// The callback registration or canvas belongs to a different plugin.
-	OwnerMismatch   = 6,
+	OwnerMismatch    = 6,
 	/// D2RLoader has not sampled overlay metrics yet.
-	NotReady        = 7,
+	NotReady         = 7,
 	/// The call came from a different thread than the frame callback that owns the canvas.
-	WrongThread     = 8,
+	WrongThread      = 8,
 	/// The handle does not match a canvas in a running frame callback.
-	StaleCanvas     = 9,
+	StaleCanvas      = 9,
 	/// The text is longer than MaxTextBytes or the canvas already has 64 pushed clips.
-	LimitExceeded   = 10,
+	/// @since 0.6.0
+	LimitReached     = 10,
 	/// D2RLoader caught a fault during the service call, for example while reading input or writing output.
-	CallbackFault   = 11,
+	CallbackFault    = 11,
 	/// D2RLoader could not complete the operation, for example because the drawing buffer or font was not ready.
-	Unavailable     = 12,
+	Unavailable      = 12,
+	/// The process runs only the game host and has no overlay.
+	/// @since 0.6.0
+	NotAuthoritative = 13,
 };
 
 /// Selects when D2RLoader runs a frame callback.
@@ -158,6 +162,63 @@ struct CallbackRegistration {
 	FrameCallback callback;
 	/// Optional plugin pointer. D2RLoader passes it unchanged to the callback and does not read through it.
 	void*         userData;
+};
+
+/// Identifies a listener for use with unregisterListener. Zero is invalid.
+/// @origin d2rloader
+/// @since 0.6.0
+using ListenerHandle = uint64_t;
+
+inline constexpr ListenerHandle InvalidListenerHandle = 0;
+
+/// Selects which drawing D2RLoader displays for a frame listener.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class FrameResult : uint32_t {
+	/// Display and keep the drawing from this call.
+	Drawn        = 0,
+	/// Ignore new drawing and display the last kept drawing, if any.
+	KeepPrevious = 1,
+	/// Display nothing and clear the kept drawing.
+	Nothing      = 2,
+};
+
+/// Lets a plugin draw after the game UI. D2RLoader calls the listener once it has a view sample.
+///
+/// A change to the view clears the kept drawing and bypasses the interval on the next frame.
+/// A fault clears the new and kept drawing. D2RLoader removes the listener after three faults.
+/// @param context The plugin context.
+/// @param frame The frame and canvas. Both are valid only during this call and on this thread.
+/// @param userData The pointer from FrameListenerRegistration. It can be null.
+/// @retval Drawn Display and keep the drawing from this call.
+/// @retval KeepPrevious Ignore new drawing and display the last kept drawing, if any.
+/// @retval Nothing Display nothing and clear the kept drawing.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using FrameListenerCallback = FrameResult(__cdecl*)(const PluginContext* context, const Frame* frame, void* userData) noexcept;
+
+/// Describes a frame listener. The plugin fills this structure before it registers the listener.
+/// @origin d2rloader
+/// @since 0.6.0
+struct FrameListenerRegistration {
+	/// The size in bytes. Set this to FrameListenerRegistrationSize.
+	uint32_t              structSize; // 0
+	/// Set this to zero. No registration flags are defined.
+	uint32_t              flags; // 4
+	/// Higher priorities run first.
+	int32_t               priority; // 8
+	uint32_t              reserved; // 12
+	/// The render point. Set this to AfterGameUi.
+	Phase                 phase; // 16
+	/// Minimum time between calls in milliseconds. Zero calls the listener every eligible frame.
+	/// Between calls, D2RLoader displays the kept drawing.
+	uint32_t              minIntervalMs; // 20
+	/// The function to call. It cannot be null.
+	FrameListenerCallback callback; // 24
+	/// Optional pointer. D2RLoader passes it unchanged and does not read through it.
+	void*                 userData; // 32
 };
 
 /// Holds the latest overlay metrics. The plugin sets structSize and flags before calling getMetrics.
@@ -331,26 +392,28 @@ struct ClipRequest {
 	Rect         rect;
 };
 
-inline constexpr uint32_t FrameSize                          = static_cast<uint32_t>(sizeof(Frame));
-inline constexpr uint32_t FrameRequiredSize                  = FrameSize;
-inline constexpr uint32_t CallbackRegistrationSize           = static_cast<uint32_t>(sizeof(CallbackRegistration));
-inline constexpr uint32_t CallbackRegistrationRequiredSize   = CallbackRegistrationSize;
-inline constexpr uint32_t MetricsSize                        = static_cast<uint32_t>(sizeof(Metrics));
-inline constexpr uint32_t MetricsRequiredSize                = MetricsSize;
-inline constexpr uint32_t LineRequestSize                    = static_cast<uint32_t>(sizeof(LineRequest));
-inline constexpr uint32_t LineRequestRequiredSize            = LineRequestSize;
-inline constexpr uint32_t RectangleRequestSize               = static_cast<uint32_t>(sizeof(RectangleRequest));
-inline constexpr uint32_t RectangleRequestRequiredSize       = RectangleRequestSize;
-inline constexpr uint32_t FilledRectangleRequestSize         = static_cast<uint32_t>(sizeof(FilledRectangleRequest));
-inline constexpr uint32_t FilledRectangleRequestRequiredSize = FilledRectangleRequestSize;
-inline constexpr uint32_t TextRequestSize                    = static_cast<uint32_t>(sizeof(TextRequest));
-inline constexpr uint32_t TextRequestRequiredSize            = TextRequestSize;
-inline constexpr uint32_t MeasureTextRequestSize             = static_cast<uint32_t>(sizeof(MeasureTextRequest));
-inline constexpr uint32_t MeasureTextRequestRequiredSize     = MeasureTextRequestSize;
-inline constexpr uint32_t TextMetricsSize                    = static_cast<uint32_t>(sizeof(TextMetrics));
-inline constexpr uint32_t TextMetricsRequiredSize            = TextMetricsSize;
-inline constexpr uint32_t ClipRequestSize                    = static_cast<uint32_t>(sizeof(ClipRequest));
-inline constexpr uint32_t ClipRequestRequiredSize            = ClipRequestSize;
+inline constexpr uint32_t FrameSize                             = static_cast<uint32_t>(sizeof(Frame));
+inline constexpr uint32_t FrameRequiredSize                     = FrameSize;
+inline constexpr uint32_t CallbackRegistrationSize              = static_cast<uint32_t>(sizeof(CallbackRegistration));
+inline constexpr uint32_t CallbackRegistrationRequiredSize      = CallbackRegistrationSize;
+inline constexpr uint32_t FrameListenerRegistrationSize         = static_cast<uint32_t>(sizeof(FrameListenerRegistration));
+inline constexpr uint32_t FrameListenerRegistrationRequiredSize = offsetof(FrameListenerRegistration, userData) + sizeof(FrameListenerRegistration::userData);
+inline constexpr uint32_t MetricsSize                           = static_cast<uint32_t>(sizeof(Metrics));
+inline constexpr uint32_t MetricsRequiredSize                   = MetricsSize;
+inline constexpr uint32_t LineRequestSize                       = static_cast<uint32_t>(sizeof(LineRequest));
+inline constexpr uint32_t LineRequestRequiredSize               = LineRequestSize;
+inline constexpr uint32_t RectangleRequestSize                  = static_cast<uint32_t>(sizeof(RectangleRequest));
+inline constexpr uint32_t RectangleRequestRequiredSize          = RectangleRequestSize;
+inline constexpr uint32_t FilledRectangleRequestSize            = static_cast<uint32_t>(sizeof(FilledRectangleRequest));
+inline constexpr uint32_t FilledRectangleRequestRequiredSize    = FilledRectangleRequestSize;
+inline constexpr uint32_t TextRequestSize                       = static_cast<uint32_t>(sizeof(TextRequest));
+inline constexpr uint32_t TextRequestRequiredSize               = TextRequestSize;
+inline constexpr uint32_t MeasureTextRequestSize                = static_cast<uint32_t>(sizeof(MeasureTextRequest));
+inline constexpr uint32_t MeasureTextRequestRequiredSize        = MeasureTextRequestSize;
+inline constexpr uint32_t TextMetricsSize                       = static_cast<uint32_t>(sizeof(TextMetrics));
+inline constexpr uint32_t TextMetricsRequiredSize               = TextMetricsSize;
+inline constexpr uint32_t ClipRequestSize                       = static_cast<uint32_t>(sizeof(ClipRequest));
+inline constexpr uint32_t ClipRequestRequiredSize               = ClipRequestSize;
 
 using RegisterFrameCallbackFn   = Result(__cdecl*)(const PluginContext* context, const CallbackRegistration* registration, CallbackHandle* handle) noexcept;
 using UnregisterFrameCallbackFn = Result(__cdecl*)(const PluginContext* context, CallbackHandle handle) noexcept;
@@ -362,9 +425,14 @@ using DrawTextFn                = Result(__cdecl*)(const PluginContext* context,
 using MeasureTextFn             = Result(__cdecl*)(const PluginContext* context, const MeasureTextRequest* request, TextMetrics* metrics) noexcept;
 using PushClipFn                = Result(__cdecl*)(const PluginContext* context, const ClipRequest* request) noexcept;
 using PopClipFn                 = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas) noexcept;
+using RegisterFrameListenerFn   = Result(__cdecl*)(const PluginContext* context, const FrameListenerRegistration* registration, ListenerHandle* handle) noexcept;
+using UnregisterListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Phase) == sizeof(uint32_t));
+static_assert(sizeof(FrameResult) == sizeof(uint32_t));
+static_assert(std::is_standard_layout_v<FrameListenerRegistration> && std::is_trivially_copyable_v<FrameListenerRegistration>);
+static_assert(FrameListenerRegistrationSize == 40);
 static_assert(std::is_standard_layout_v<Frame> && std::is_trivially_copyable_v<Frame>);
 static_assert(std::is_standard_layout_v<CallbackRegistration> && std::is_trivially_copyable_v<CallbackRegistration>);
 static_assert(std::is_standard_layout_v<Metrics> && std::is_trivially_copyable_v<Metrics>);
@@ -510,7 +578,7 @@ struct OverlayService {
 	/// textLength counts up to 4,096 bytes. The text needs no trailing null byte.
 	/// text can be null if textLength is zero.
 	/// @retval Success D2RLoader accepted the text. Empty text draws nothing.
-	/// @retval LimitExceeded textLength is greater than 4,096 bytes.
+	/// @retval LimitReached textLength is greater than 4,096 bytes.
 	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
 	/// The position is not finite, the text size or a color channel is invalid, a reserved field is nonzero,
 	/// or text is null with a nonzero textLength.
@@ -537,7 +605,7 @@ struct OverlayService {
 	/// The text needs no trailing null byte. text can be null if textLength is zero.
 	/// @param metrics Receives the width and height in pixels. Set structSize to TextMetricsSize and flags to zero.
 	/// @retval Success metrics has the width and height. Empty text has zero width and the height of one line.
-	/// @retval LimitExceeded textLength is greater than 4,096 bytes.
+	/// @retval LimitReached textLength is greater than 4,096 bytes.
 	/// @retval InvalidArgument context, request, or metrics is null, or either structSize is too small.
 	/// The canvas is InvalidCanvasHandle, the text size is out of range or not finite, a reserved field is nonzero,
 	/// or text is null with a nonzero textLength.
@@ -561,7 +629,7 @@ struct OverlayService {
 	/// @param request Clip rectangle edges in pixels from the top-left corner.
 	/// Set structSize to ClipRequestSize and flags to zero.
 	/// @retval Success D2RLoader applied the new clip.
-	/// @retval LimitExceeded The callback already has 64 clips on its stack.
+	/// @retval LimitReached The callback already has 64 clips on its stack.
 	/// @retval InvalidArgument context or request is null, structSize is too small, or canvas is InvalidCanvasHandle.
 	/// The rectangle edges are not finite or in order.
 	/// @retval Unsupported The request has nonzero flags.
@@ -594,15 +662,59 @@ struct OverlayService {
 	/// @when active
 	/// @since 0.3.0
 	Overlay::PopClipFn                 popClip;
+
+	/// Registers a listener that can keep and display its drawing across frames.
+	///
+	/// Overlay callbacks and listeners share one order within a phase. Higher priorities run first.
+	/// At equal priority, plugin load order comes first, then registration order within each plugin.
+	/// Later drawing appears above earlier drawing. A listener registered during load starts when the plugin becomes active.
+	/// @param context The plugin context.
+	/// @param registration The listener to register. Set structSize to FrameListenerRegistrationSize and reserved to zero.
+	/// @param handle Receives the listener handle on success.
+	/// @retval Success D2RLoader registered the listener.
+	/// @retval Unsupported The phase is not AfterGameUi, or flags or reserved is not zero.
+	/// @retval InvalidArgument A required pointer or callback is null, or structSize is too small.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the request or writing the handle.
+	/// @retval Unavailable D2RLoader could not store the listener.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::RegisterFrameListenerFn registerFrameListener;
+
+	/// Removes an overlay listener and ends its kept drawing.
+	///
+	/// The call waits for this listener's callback on another thread to finish. A listener can remove itself without waiting.
+	/// @param context The plugin context.
+	/// @param handle The listener handle to remove.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound No current listener has this handle.
+	/// @retval OwnerMismatch The listener belongs to a different plugin.
+	/// @retval InvalidArgument context is null or handle is InvalidListenerHandle.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::UnregisterListenerFn unregisterListener;
 };
 
-inline constexpr uint32_t OverlayServiceSize         = static_cast<uint32_t>(sizeof(OverlayService));
-inline constexpr uint32_t OverlayServiceRequiredSize = OverlayServiceSize;
+inline constexpr uint32_t OverlayServiceSize                          = static_cast<uint32_t>(sizeof(OverlayService));
+inline constexpr uint32_t OverlayServiceRequiredSize                  = offsetof(OverlayService, popClip) + sizeof(OverlayService::popClip);
+inline constexpr uint32_t OverlayServiceRegisterFrameListenerFieldEnd = offsetof(OverlayService, registerFrameListener) + sizeof(OverlayService::registerFrameListener);
+inline constexpr uint32_t OverlayServiceUnregisterListenerFieldEnd    = offsetof(OverlayService, unregisterListener) + sizeof(OverlayService::unregisterListener);
 
 inline auto HasOverlayServiceField(const OverlayService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == OverlayService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<OverlayService> && std::is_trivially_copyable_v<OverlayService>);
+static_assert(offsetof(OverlayService, registerFrameListener) == 88);
+static_assert(offsetof(OverlayService, unregisterListener) == 96);
 
 }
