@@ -261,7 +261,7 @@ struct AutoPickupEvent {
 /// @param event The event. It cannot be null and is valid only during the call. Write the answer to decision.
 /// @param userData The pointer supplied in AutoPickupListener. It may be null.
 /// @side client
-/// @thread game
+/// @thread ui
 /// @origin d2rloader
 /// @since 0.6.0
 using AutoPickupCallback = void(__cdecl*)(const PluginContext* context, AutoPickupEvent* event, void* userData) noexcept;
