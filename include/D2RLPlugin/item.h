@@ -147,6 +147,8 @@ enum class ItemContainer : uint32_t {
 	/// @since 0.6.0
 	AdvancedStash = 12,
 	/// A vendor's inventory.
+	/// A gamble item is a vendor item while the trade with that vendor is open.
+	/// On the host, the container is Unknown after the trade ends.
 	/// @since 0.6.0
 	Vendor        = 13,
 };
