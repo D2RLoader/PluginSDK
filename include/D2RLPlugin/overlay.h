@@ -63,12 +63,16 @@ enum class Result : uint32_t {
 	NotAuthoritative = 13,
 };
 
-/// Selects when D2RLoader runs a frame callback.
+/// Selects where a frame callback's drawing appears in the picture.
 /// @origin d2rloader
 /// @since 0.3.0
 enum class Phase : uint32_t {
-	/// Runs after the normal game UI. This is the only supported phase in version 1.
-	AfterGameUi = 0,
+	/// Draws over the normal game UI. The legacy frame callback accepts only this phase.
+	AfterGameUi  = 0,
+	/// Draws over the world and under the game UI. Picture settings apply as they do to the world.
+	/// Runs only when ViewFlags::EarlyPhasesAvailable is set for the current frame.
+	/// @since 0.6.0
+	BeforeGameUi = 1,
 };
 
 /// Describes a position in the overlay. Its origin is the top-left corner of the game window's client area.
@@ -211,7 +215,7 @@ struct FrameListenerRegistration {
 	/// Higher priorities run first.
 	int32_t               priority; // 8
 	uint32_t              reserved; // 12
-	/// The render point. Set this to AfterGameUi.
+	/// The layer for the drawing. Use AfterGameUi or BeforeGameUi.
 	Phase                 phase; // 16
 	/// Minimum time between calls in milliseconds. Zero calls the listener every eligible frame.
 	/// Between calls, D2RLoader displays the kept drawing.
@@ -470,7 +474,7 @@ inline constexpr FontHandle InvalidFontHandle = 0;
 /// Where D2RLoader finds the font.
 /// @since 0.6.0
 enum class FontSource : uint32_t {
-	GameFace = 0, ///< A game font face, such as Exocet.
+	GameFace     = 0, ///< A game font face, such as Exocet.
 	ResourceFile = 1, ///< A font file resolved through the game file resolver.
 	SystemFamily = 2, ///< A font family installed in Windows.
 };
@@ -478,37 +482,37 @@ enum class FontSource : uint32_t {
 /// Text alignment relative to the requested horizontal position.
 /// @since 0.6.0
 enum class TextAlignment : uint32_t {
-	Left = 0, ///< The line starts at the position.
+	Left   = 0, ///< The line starts at the position.
 	Center = 1, ///< The line is centered on the position.
-	Right = 2, ///< The line ends at the position.
+	Right  = 2, ///< The line ends at the position.
 };
 
 /// Options for an owned font.
 /// @since 0.6.0
 enum class FontFlags : uint32_t {
-	None = 0, ///< Use fallback faces for glyphs missing from the selected face.
+	None       = 0, ///< Use fallback faces for glyphs missing from the selected face.
 	NoFallback = 1, ///< Use only the selected face.
 };
 
 /// Options for text layout.
 /// @since 0.6.0
 enum class TextStyleFlags : uint32_t {
-	None = 0, ///< Treat text as ordinary UTF-8.
+	None           = 0, ///< Treat text as ordinary UTF-8.
 	GameColorCodes = 1, ///< Interpret the game's inline color codes.
 };
 
 /// Bits in the field mask from getProfileTextStyle.
 /// @since 0.6.0
 enum class ProfileTextFields : uint32_t {
-	Font = 1,
-	Size = 2,
-	Color = 4,
-	Outline = 8,
-	Shadow = 16,
-	Alignment = 32,
-	WrapWidth = 64,
+	Font        = 1,
+	Size        = 2,
+	Color       = 4,
+	Outline     = 8,
+	Shadow      = 16,
+	Alignment   = 32,
+	WrapWidth   = 64,
 	LineSpacing = 128,
-	Flags = 256,
+	Flags       = 256,
 };
 
 /// Describes a font to load.
@@ -516,13 +520,13 @@ enum class ProfileTextFields : uint32_t {
 /// @since 0.6.0
 struct FontDescription {
 	/// Set this to FontDescriptionSize.
-	uint32_t structSize;
+	uint32_t    structSize;
 	/// Controls use of fallback faces.
-	FontFlags flags;
+	FontFlags   flags;
 	/// Specifies how to resolve name.
-	FontSource source;
+	FontSource  source;
 	/// Set this to zero.
-	uint32_t reserved;
+	uint32_t    reserved;
 	/// A null-terminated UTF-8 game face, data/ path, or system family name.
 	const char* name;
 };
@@ -532,29 +536,29 @@ struct FontDescription {
 /// @since 0.6.0
 struct TextStyle {
 	/// Set this to TextStyleSize.
-	uint32_t structSize;
+	uint32_t       structSize;
 	/// Controls interpretation of game color codes.
 	TextStyleFlags flags;
 	/// Text size in pixels, greater than zero and at most 512 when drawing or measuring.
-	float size;
+	float          size;
 	/// How each line aligns to the requested X position.
-	TextAlignment alignment;
+	TextAlignment  alignment;
 	/// Text color with each channel from zero to one.
-	Color color;
+	Color          color;
 	/// Outline color with each channel from zero to one.
-	Color outlineColor;
+	Color          outlineColor;
 	/// Shadow color with each channel from zero to one.
-	Color shadowColor;
+	Color          shadowColor;
 	/// Shadow displacement in pixels.
-	Point shadowOffset;
+	Point          shadowOffset;
 	/// Outline width in pixels. Zero disables the outline.
-	float outlineWidth;
+	float          outlineWidth;
 	/// Wrap width in pixels. Zero disables wrapping.
-	float wrapWidth;
+	float          wrapWidth;
 	/// Extra pixels between lines. Zero uses the font's line spacing.
-	float lineSpacing;
+	float          lineSpacing;
 	/// Set this to zero.
-	uint32_t reserved;
+	uint32_t       reserved;
 };
 
 inline constexpr uint32_t FrameSize                             = static_cast<uint32_t>(sizeof(Frame));
@@ -572,8 +576,8 @@ enum class ViewMode : uint32_t { Hd = 0, Classic = 1 };
 /// @origin d2rloader
 /// @since 0.6.0
 enum class ViewFlags : uint32_t {
-	None = 0,
-	EarlyPhasesAvailable = 1, ///< BeforeGameUi drawing is available in this mode.
+	None                 = 0,
+	EarlyPhasesAvailable = 1, ///< BeforeGameUi drawing is available in this frame, in fully HD mode with an 8-bit UNORM world target.
 };
 
 /// Requests the origin or the point above a unit used for text placement.
@@ -589,7 +593,7 @@ enum class AutomapMode : uint32_t { Center = 0, Left = 1, Right = 2 };
 /// Bits that describe which values changed between view samples.
 /// @origin d2rloader
 /// @since 0.6.0
-enum class ViewChange : uint32_t { Mode = 1, ClientSize = 2, RenderSize = 4, Picture = 8, Dpi = 16 };
+enum class ViewChange : uint32_t { Mode = 1, ClientSize = 2, RenderSize = 4, Picture = 8, Dpi = 16, Flags = 32 };
 
 /// A ground position in the local player's level, in subtiles.
 /// @origin d2rloader
@@ -655,37 +659,37 @@ struct AutomapInfo {
 	Rect        rectangle;  // 16
 };
 
-inline constexpr uint32_t MetricsSize                           = static_cast<uint32_t>(sizeof(Metrics));
-inline constexpr uint32_t MetricsRequiredSize                   = MetricsSize;
-inline constexpr uint32_t LineRequestSize                       = static_cast<uint32_t>(sizeof(LineRequest));
-inline constexpr uint32_t LineRequestRequiredSize               = LineRequestSize;
-inline constexpr uint32_t RectangleRequestSize                  = static_cast<uint32_t>(sizeof(RectangleRequest));
-inline constexpr uint32_t RectangleRequestRequiredSize          = RectangleRequestSize;
-inline constexpr uint32_t FilledRectangleRequestSize            = static_cast<uint32_t>(sizeof(FilledRectangleRequest));
-inline constexpr uint32_t FilledRectangleRequestRequiredSize    = FilledRectangleRequestSize;
-inline constexpr uint32_t TextRequestSize                       = static_cast<uint32_t>(sizeof(TextRequest));
-inline constexpr uint32_t TextRequestRequiredSize               = TextRequestSize;
-inline constexpr uint32_t MeasureTextRequestSize                = static_cast<uint32_t>(sizeof(MeasureTextRequest));
-inline constexpr uint32_t MeasureTextRequestRequiredSize        = MeasureTextRequestSize;
-inline constexpr uint32_t TextMetricsSize                       = static_cast<uint32_t>(sizeof(TextMetrics));
-inline constexpr uint32_t TextMetricsRequiredSize               = TextMetricsSize;
-inline constexpr uint32_t ClipRequestSize                       = static_cast<uint32_t>(sizeof(ClipRequest));
-inline constexpr uint32_t ClipRequestRequiredSize               = ClipRequestSize;
-inline constexpr uint32_t ImageDescriptionSize                  = static_cast<uint32_t>(sizeof(ImageDescription));
-inline constexpr uint32_t ImageDescriptionRequiredSize          = offsetof(ImageDescription, pitch) + sizeof(ImageDescription::pitch);
-inline constexpr uint32_t ImageInfoSize                         = static_cast<uint32_t>(sizeof(ImageInfo));
-inline constexpr uint32_t ImageInfoRequiredSize                 = offsetof(ImageInfo, frameCount) + sizeof(ImageInfo::frameCount);
-inline constexpr uint32_t FontDescriptionSize                   = static_cast<uint32_t>(sizeof(FontDescription));
-inline constexpr uint32_t FontDescriptionRequiredSize           = offsetof(FontDescription, name) + sizeof(FontDescription::name);
-inline constexpr uint32_t TextStyleSize                         = static_cast<uint32_t>(sizeof(TextStyle));
-inline constexpr uint32_t TextStyleRequiredSize                 = offsetof(TextStyle, lineSpacing) + sizeof(TextStyle::lineSpacing);
-inline constexpr uint32_t ViewInfoSize                          = static_cast<uint32_t>(sizeof(ViewInfo));
-inline constexpr uint32_t ViewInfoRequiredSize                  = ViewInfoSize;
-inline constexpr uint32_t ViewChangedEventSize                  = static_cast<uint32_t>(sizeof(ViewChangedEvent));
-inline constexpr uint32_t ViewChangedListenerRegistrationSize   = static_cast<uint32_t>(sizeof(ViewChangedListenerRegistration));
+inline constexpr uint32_t MetricsSize                                 = static_cast<uint32_t>(sizeof(Metrics));
+inline constexpr uint32_t MetricsRequiredSize                         = MetricsSize;
+inline constexpr uint32_t LineRequestSize                             = static_cast<uint32_t>(sizeof(LineRequest));
+inline constexpr uint32_t LineRequestRequiredSize                     = LineRequestSize;
+inline constexpr uint32_t RectangleRequestSize                        = static_cast<uint32_t>(sizeof(RectangleRequest));
+inline constexpr uint32_t RectangleRequestRequiredSize                = RectangleRequestSize;
+inline constexpr uint32_t FilledRectangleRequestSize                  = static_cast<uint32_t>(sizeof(FilledRectangleRequest));
+inline constexpr uint32_t FilledRectangleRequestRequiredSize          = FilledRectangleRequestSize;
+inline constexpr uint32_t TextRequestSize                             = static_cast<uint32_t>(sizeof(TextRequest));
+inline constexpr uint32_t TextRequestRequiredSize                     = TextRequestSize;
+inline constexpr uint32_t MeasureTextRequestSize                      = static_cast<uint32_t>(sizeof(MeasureTextRequest));
+inline constexpr uint32_t MeasureTextRequestRequiredSize              = MeasureTextRequestSize;
+inline constexpr uint32_t TextMetricsSize                             = static_cast<uint32_t>(sizeof(TextMetrics));
+inline constexpr uint32_t TextMetricsRequiredSize                     = TextMetricsSize;
+inline constexpr uint32_t ClipRequestSize                             = static_cast<uint32_t>(sizeof(ClipRequest));
+inline constexpr uint32_t ClipRequestRequiredSize                     = ClipRequestSize;
+inline constexpr uint32_t ImageDescriptionSize                        = static_cast<uint32_t>(sizeof(ImageDescription));
+inline constexpr uint32_t ImageDescriptionRequiredSize                = offsetof(ImageDescription, pitch) + sizeof(ImageDescription::pitch);
+inline constexpr uint32_t ImageInfoSize                               = static_cast<uint32_t>(sizeof(ImageInfo));
+inline constexpr uint32_t ImageInfoRequiredSize                       = offsetof(ImageInfo, frameCount) + sizeof(ImageInfo::frameCount);
+inline constexpr uint32_t FontDescriptionSize                         = static_cast<uint32_t>(sizeof(FontDescription));
+inline constexpr uint32_t FontDescriptionRequiredSize                 = offsetof(FontDescription, name) + sizeof(FontDescription::name);
+inline constexpr uint32_t TextStyleSize                               = static_cast<uint32_t>(sizeof(TextStyle));
+inline constexpr uint32_t TextStyleRequiredSize                       = offsetof(TextStyle, lineSpacing) + sizeof(TextStyle::lineSpacing);
+inline constexpr uint32_t ViewInfoSize                                = static_cast<uint32_t>(sizeof(ViewInfo));
+inline constexpr uint32_t ViewInfoRequiredSize                        = ViewInfoSize;
+inline constexpr uint32_t ViewChangedEventSize                        = static_cast<uint32_t>(sizeof(ViewChangedEvent));
+inline constexpr uint32_t ViewChangedListenerRegistrationSize         = static_cast<uint32_t>(sizeof(ViewChangedListenerRegistration));
 inline constexpr uint32_t ViewChangedListenerRegistrationRequiredSize = ViewChangedListenerRegistrationSize;
-inline constexpr uint32_t AutomapInfoSize                       = static_cast<uint32_t>(sizeof(AutomapInfo));
-inline constexpr uint32_t AutomapInfoRequiredSize               = AutomapInfoSize;
+inline constexpr uint32_t AutomapInfoSize                             = static_cast<uint32_t>(sizeof(AutomapInfo));
+inline constexpr uint32_t AutomapInfoRequiredSize                     = AutomapInfoSize;
 
 using RegisterFrameCallbackFn   = Result(__cdecl*)(const PluginContext* context, const CallbackRegistration* registration, CallbackHandle* handle) noexcept;
 using UnregisterFrameCallbackFn = Result(__cdecl*)(const PluginContext* context, CallbackHandle handle) noexcept;
@@ -704,24 +708,24 @@ using LoadImageFn               = Result(__cdecl*)(const PluginContext* context,
 using UpdateImageFn             = Result(__cdecl*)(const PluginContext* context, ImageHandle handle, const ImageRect* rectangle, const uint8_t* pixels, uint32_t pitch) noexcept;
 using ReleaseImageFn            = Result(__cdecl*)(const PluginContext* context, ImageHandle handle) noexcept;
 using DrawImageFn               = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, ImageHandle image, const Rect* destination, const ImageRect* source, const Color* tint) noexcept;
-using DrawTrianglesFn           = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, ImageHandle image, const Vertex* vertices, uint32_t vertexCount,
-	const uint16_t* indices, uint32_t indexCount) noexcept;
-using DrawPolylineFn            = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* points, uint32_t pointCount, const Color* color, float thickness, bool closed) noexcept;
-using DrawCircleFn              = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color, float thickness) noexcept;
-using DrawFilledCircleFn        = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color) noexcept;
-using CreateFontFn              = Result(__cdecl*)(const PluginContext* context, const FontDescription* description, FontHandle* handle) noexcept;
-using ReleaseFontFn             = Result(__cdecl*)(const PluginContext* context, FontHandle font) noexcept;
-using DrawStyledTextFn          = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, FontHandle font, const char* text, uint32_t length,
-	const Point* position, const TextStyle* style) noexcept;
-using MeasureStyledTextFn       = Result(__cdecl*)(const PluginContext* context, FontHandle font, const char* text, uint32_t length, const TextStyle* style, Rect* bounds) noexcept;
-using GetProfileTextStyleFn     = Result(__cdecl*)(const PluginContext* context, const char* name, FontHandle* font, TextStyle* style, uint32_t* fields) noexcept;
-using GetViewInfoFn              = Result(__cdecl*)(const PluginContext* context, ViewInfo* info) noexcept;
+using DrawTrianglesFn
+    = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, ImageHandle image, const Vertex* vertices, uint32_t vertexCount, const uint16_t* indices, uint32_t indexCount) noexcept;
+using DrawPolylineFn     = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* points, uint32_t pointCount, const Color* color, float thickness, bool closed) noexcept;
+using DrawCircleFn       = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color, float thickness) noexcept;
+using DrawFilledCircleFn = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, const Point* center, float radius, const Color* color) noexcept;
+using CreateFontFn       = Result(__cdecl*)(const PluginContext* context, const FontDescription* description, FontHandle* handle) noexcept;
+using ReleaseFontFn      = Result(__cdecl*)(const PluginContext* context, FontHandle font) noexcept;
+using DrawStyledTextFn
+    = Result(__cdecl*)(const PluginContext* context, CanvasHandle canvas, FontHandle font, const char* text, uint32_t length, const Point* position, const TextStyle* style) noexcept;
+using MeasureStyledTextFn           = Result(__cdecl*)(const PluginContext* context, FontHandle font, const char* text, uint32_t length, const TextStyle* style, Rect* bounds) noexcept;
+using GetProfileTextStyleFn         = Result(__cdecl*)(const PluginContext* context, const char* name, FontHandle* font, TextStyle* style, uint32_t* fields) noexcept;
+using GetViewInfoFn                 = Result(__cdecl*)(const PluginContext* context, ViewInfo* info) noexcept;
 using RegisterViewChangedListenerFn = Result(__cdecl*)(const PluginContext* context, const ViewChangedListenerRegistration* registration, ListenerHandle* handle) noexcept;
-using UnitToScreenFn            = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, UnitAnchor anchor, Point* point, bool* visible) noexcept;
-using WorldToScreenFn           = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
-using ScreenToWorldFn           = Result(__cdecl*)(const PluginContext* context, const Point* point, WorldPosition* position, bool* found) noexcept;
-using GetAutomapInfoFn          = Result(__cdecl*)(const PluginContext* context, AutomapInfo* info) noexcept;
-using WorldToAutomapFn          = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
+using UnitToScreenFn                = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, UnitAnchor anchor, Point* point, bool* visible) noexcept;
+using WorldToScreenFn               = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
+using ScreenToWorldFn               = Result(__cdecl*)(const PluginContext* context, const Point* point, WorldPosition* position, bool* found) noexcept;
+using GetAutomapInfoFn              = Result(__cdecl*)(const PluginContext* context, AutomapInfo* info) noexcept;
+using WorldToAutomapFn              = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Phase) == sizeof(uint32_t));
@@ -985,14 +989,17 @@ struct OverlayService {
 
 	/// Registers a listener that can keep and display its drawing across frames.
 	///
-	/// Overlay callbacks and listeners share one order within a phase. Higher priorities run first.
-	/// At equal priority, plugin load order comes first, then registration order within each plugin.
-	/// Later drawing appears above earlier drawing. A listener registered during load starts when the plugin becomes active.
+	/// D2RLoader calls eligible listeners once per frame after the game prepares it, subject to the listener interval.
+	/// The phase selects the layer of the drawing. A listener must not depend on a call before the game UI code.
+	/// D2RLoader first calls BeforeGameUi listeners, then legacy callbacks and AfterGameUi listeners, then render listeners
+	/// during recording. Within a phase, drawing shares one order by descending priority, plugin load order, and
+	/// registration order. Later drawing in that order appears above earlier drawing.
+	/// A listener registered during load starts when the plugin becomes active.
 	/// @param context The plugin context.
 	/// @param registration The listener to register. Set structSize to FrameListenerRegistrationSize and reserved to zero.
 	/// @param handle Receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener.
-	/// @retval Unsupported The phase is not AfterGameUi, or flags or reserved is not zero.
+	/// @retval Unsupported The phase is not AfterGameUi or BeforeGameUi, or flags or reserved is not zero.
 	/// @retval InvalidArgument A required pointer or callback is null, or structSize is too small.
 	/// @retval NotAuthoritative The process runs only the game host.
 	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
@@ -1459,31 +1466,31 @@ struct OverlayService {
 	Overlay::WorldToAutomapFn worldToAutomap;
 };
 
-inline constexpr uint32_t OverlayServiceSize                          = static_cast<uint32_t>(sizeof(OverlayService));
-inline constexpr uint32_t OverlayServiceRequiredSize                  = offsetof(OverlayService, popClip) + sizeof(OverlayService::popClip);
-inline constexpr uint32_t OverlayServiceRegisterFrameListenerFieldEnd = offsetof(OverlayService, registerFrameListener) + sizeof(OverlayService::registerFrameListener);
-inline constexpr uint32_t OverlayServiceUnregisterListenerFieldEnd    = offsetof(OverlayService, unregisterListener) + sizeof(OverlayService::unregisterListener);
-inline constexpr uint32_t OverlayServiceCreateImageFieldEnd           = offsetof(OverlayService, createImage) + sizeof(OverlayService::createImage);
-inline constexpr uint32_t OverlayServiceLoadImageFieldEnd             = offsetof(OverlayService, loadImage) + sizeof(OverlayService::loadImage);
-inline constexpr uint32_t OverlayServiceUpdateImageFieldEnd           = offsetof(OverlayService, updateImage) + sizeof(OverlayService::updateImage);
-inline constexpr uint32_t OverlayServiceReleaseImageFieldEnd          = offsetof(OverlayService, releaseImage) + sizeof(OverlayService::releaseImage);
-inline constexpr uint32_t OverlayServiceDrawImageFieldEnd             = offsetof(OverlayService, drawImage) + sizeof(OverlayService::drawImage);
-inline constexpr uint32_t OverlayServiceDrawTrianglesFieldEnd         = offsetof(OverlayService, drawTriangles) + sizeof(OverlayService::drawTriangles);
-inline constexpr uint32_t OverlayServiceDrawPolylineFieldEnd          = offsetof(OverlayService, drawPolyline) + sizeof(OverlayService::drawPolyline);
-inline constexpr uint32_t OverlayServiceDrawCircleFieldEnd            = offsetof(OverlayService, drawCircle) + sizeof(OverlayService::drawCircle);
-inline constexpr uint32_t OverlayServiceDrawFilledCircleFieldEnd      = offsetof(OverlayService, drawFilledCircle) + sizeof(OverlayService::drawFilledCircle);
-inline constexpr uint32_t OverlayServiceCreateFontFieldEnd            = offsetof(OverlayService, createFont) + sizeof(OverlayService::createFont);
-inline constexpr uint32_t OverlayServiceReleaseFontFieldEnd           = offsetof(OverlayService, releaseFont) + sizeof(OverlayService::releaseFont);
-inline constexpr uint32_t OverlayServiceDrawStyledTextFieldEnd         = offsetof(OverlayService, drawStyledText) + sizeof(OverlayService::drawStyledText);
-inline constexpr uint32_t OverlayServiceMeasureStyledTextFieldEnd      = offsetof(OverlayService, measureStyledText) + sizeof(OverlayService::measureStyledText);
-inline constexpr uint32_t OverlayServiceGetProfileTextStyleFieldEnd    = offsetof(OverlayService, getProfileTextStyle) + sizeof(OverlayService::getProfileTextStyle);
-inline constexpr uint32_t OverlayServiceGetViewInfoFieldEnd            = offsetof(OverlayService, getViewInfo) + sizeof(OverlayService::getViewInfo);
+inline constexpr uint32_t OverlayServiceSize                                = static_cast<uint32_t>(sizeof(OverlayService));
+inline constexpr uint32_t OverlayServiceRequiredSize                        = offsetof(OverlayService, popClip) + sizeof(OverlayService::popClip);
+inline constexpr uint32_t OverlayServiceRegisterFrameListenerFieldEnd       = offsetof(OverlayService, registerFrameListener) + sizeof(OverlayService::registerFrameListener);
+inline constexpr uint32_t OverlayServiceUnregisterListenerFieldEnd          = offsetof(OverlayService, unregisterListener) + sizeof(OverlayService::unregisterListener);
+inline constexpr uint32_t OverlayServiceCreateImageFieldEnd                 = offsetof(OverlayService, createImage) + sizeof(OverlayService::createImage);
+inline constexpr uint32_t OverlayServiceLoadImageFieldEnd                   = offsetof(OverlayService, loadImage) + sizeof(OverlayService::loadImage);
+inline constexpr uint32_t OverlayServiceUpdateImageFieldEnd                 = offsetof(OverlayService, updateImage) + sizeof(OverlayService::updateImage);
+inline constexpr uint32_t OverlayServiceReleaseImageFieldEnd                = offsetof(OverlayService, releaseImage) + sizeof(OverlayService::releaseImage);
+inline constexpr uint32_t OverlayServiceDrawImageFieldEnd                   = offsetof(OverlayService, drawImage) + sizeof(OverlayService::drawImage);
+inline constexpr uint32_t OverlayServiceDrawTrianglesFieldEnd               = offsetof(OverlayService, drawTriangles) + sizeof(OverlayService::drawTriangles);
+inline constexpr uint32_t OverlayServiceDrawPolylineFieldEnd                = offsetof(OverlayService, drawPolyline) + sizeof(OverlayService::drawPolyline);
+inline constexpr uint32_t OverlayServiceDrawCircleFieldEnd                  = offsetof(OverlayService, drawCircle) + sizeof(OverlayService::drawCircle);
+inline constexpr uint32_t OverlayServiceDrawFilledCircleFieldEnd            = offsetof(OverlayService, drawFilledCircle) + sizeof(OverlayService::drawFilledCircle);
+inline constexpr uint32_t OverlayServiceCreateFontFieldEnd                  = offsetof(OverlayService, createFont) + sizeof(OverlayService::createFont);
+inline constexpr uint32_t OverlayServiceReleaseFontFieldEnd                 = offsetof(OverlayService, releaseFont) + sizeof(OverlayService::releaseFont);
+inline constexpr uint32_t OverlayServiceDrawStyledTextFieldEnd              = offsetof(OverlayService, drawStyledText) + sizeof(OverlayService::drawStyledText);
+inline constexpr uint32_t OverlayServiceMeasureStyledTextFieldEnd           = offsetof(OverlayService, measureStyledText) + sizeof(OverlayService::measureStyledText);
+inline constexpr uint32_t OverlayServiceGetProfileTextStyleFieldEnd         = offsetof(OverlayService, getProfileTextStyle) + sizeof(OverlayService::getProfileTextStyle);
+inline constexpr uint32_t OverlayServiceGetViewInfoFieldEnd                 = offsetof(OverlayService, getViewInfo) + sizeof(OverlayService::getViewInfo);
 inline constexpr uint32_t OverlayServiceRegisterViewChangedListenerFieldEnd = offsetof(OverlayService, registerViewChangedListener) + sizeof(OverlayService::registerViewChangedListener);
-inline constexpr uint32_t OverlayServiceUnitToScreenFieldEnd           = offsetof(OverlayService, unitToScreen) + sizeof(OverlayService::unitToScreen);
-inline constexpr uint32_t OverlayServiceWorldToScreenFieldEnd          = offsetof(OverlayService, worldToScreen) + sizeof(OverlayService::worldToScreen);
-inline constexpr uint32_t OverlayServiceScreenToWorldFieldEnd          = offsetof(OverlayService, screenToWorld) + sizeof(OverlayService::screenToWorld);
-inline constexpr uint32_t OverlayServiceGetAutomapInfoFieldEnd         = offsetof(OverlayService, getAutomapInfo) + sizeof(OverlayService::getAutomapInfo);
-inline constexpr uint32_t OverlayServiceWorldToAutomapFieldEnd         = offsetof(OverlayService, worldToAutomap) + sizeof(OverlayService::worldToAutomap);
+inline constexpr uint32_t OverlayServiceUnitToScreenFieldEnd                = offsetof(OverlayService, unitToScreen) + sizeof(OverlayService::unitToScreen);
+inline constexpr uint32_t OverlayServiceWorldToScreenFieldEnd               = offsetof(OverlayService, worldToScreen) + sizeof(OverlayService::worldToScreen);
+inline constexpr uint32_t OverlayServiceScreenToWorldFieldEnd               = offsetof(OverlayService, screenToWorld) + sizeof(OverlayService::screenToWorld);
+inline constexpr uint32_t OverlayServiceGetAutomapInfoFieldEnd              = offsetof(OverlayService, getAutomapInfo) + sizeof(OverlayService::getAutomapInfo);
+inline constexpr uint32_t OverlayServiceWorldToAutomapFieldEnd              = offsetof(OverlayService, worldToAutomap) + sizeof(OverlayService::worldToAutomap);
 
 inline auto HasOverlayServiceField(const OverlayService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == OverlayService::AbiVersion && service->serviceSize >= fieldEndOffset;
