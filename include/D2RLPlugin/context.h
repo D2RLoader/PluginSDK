@@ -334,20 +334,24 @@ struct PluginApi {
 	Storage::GetPathFn getStoragePath;
 	/// Reads one typed value from the plugin's TOML file.
 	///
+	/// Each dot separates two names. Match the case of every table and key. Rules.Game.Count, Rules.game.Count and
+	/// Rules.Game.count are different settings. A quoted name that contains a dot is not a nested path.
+	///
 	/// D2RLoader reserves the [d2rl] table. In a Shared plugin's embedded defaults, set match to an array of up to
 	/// 64 unique, case-sensitive paths to settings in those defaults. For example, match = ["rules.enabled"] makes
 	/// D2RLoader compare the value of rules.enabled on the TCP/IP host and client. It does not copy the value.
 	/// A missing list selects no settings. An invalid list does not prevent the plugin from loading. When D2RLoader
 	/// checks compatibility, it logs a warning and leaves the comparison unverified.
 	///
-	/// This call reads the file without hiding [d2rl]. A match array in the file gives TypeMismatch for every scalar type.
+	/// The comparison uses the embedded default if the exact path is missing from the file or has a different TOML type.
+	/// This call reads the file itself, including [d2rl]. It does not substitute the embedded default.
 	/// @param context The plugin context. It must not be null.
-	/// @param key A null-terminated dotted key of fewer than 1 MiB. Use bare TOML keys for each part. A single part addresses the root.
+	/// @param key A null-terminated path of fewer than 1 MiB. Use bare TOML keys. A single key addresses the root.
 	/// @param type The requested type. Number accepts a TOML float or integer.
 	/// @param value The output structure and, for Text, its buffer. It must not be null.
 	/// @retval Success D2RLoader copied the value.
 	/// @retval NotFound The config file or key is missing.
-	/// @retval TypeMismatch The stored value does not have the requested type.
+	/// @retval TypeMismatch The stored value has a different type. An array such as d2rl.match is not a scalar.
 	/// @retval BufferTooSmall Value::textSize received the required size, but no text was copied.
 	/// @retval Unavailable D2RLoader could not read a stable, valid TOML file.
 	/// @retval InvalidArgument The context, key, type, or value structure is invalid.
@@ -361,9 +365,12 @@ struct PluginApi {
 	/// Writes one typed value to the plugin's TOML file. It creates the file, table, or key if missing.
 	///
 	/// This uses the same file as writeConfig, including the mod-scoped config file. An existing key keeps its line
-	/// position and trailing comment. A change to multiplayer compatibility may require a new game before more players can join.
+	/// position and trailing comment. If a change affects multiplayer compatibility, you may need to start a new game
+	/// before more players can join.
+	/// Match the case of every table and key. Writing Count does not replace count. A Number write needs a TOML float
+	/// if the key already exists, even though a Number read also accepts an integer.
 	/// @param context The plugin context. It must not be null.
-	/// @param key A null-terminated dotted key of fewer than 1 MiB. Use bare TOML keys for each part. A single part addresses the root.
+	/// @param key A null-terminated path under 1 MiB. Separate bare TOML names with dots. One name selects a root key.
 	/// @param type The type to write.
 	/// @param value The input structure. It must not be null.
 	/// @retval Success The file has the requested value.
