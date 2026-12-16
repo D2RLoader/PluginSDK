@@ -756,26 +756,25 @@ static_assert(PlayerPageCharmPolicyConfigurationItemCodeSize == 28);
 static_assert(sizeof(PlayerPageCharmPolicyConfiguration) == 32);
 static_assert(sizeof(ItemFilter) == 16);
 
-/// The number of item move requests that one plugin can have at a time: the requests that wait, the request in flight,
-/// and the requests whose result stays open while the character walks. One more gives LimitReached.
+/// The maximum number of open move requests per plugin, including requests that wait for a walk or a retry.
 /// @since 0.6.0
 inline constexpr uint32_t MaxPendingItemMovesPerPlugin = 64;
-/// The time that a request in flight waits for the answer of the host. Without an answer in this time the result is TimedOut.
+/// The time in milliseconds to receive the first matching reply after dispatch starts.
 /// @since 0.6.0
 inline constexpr uint32_t ItemMoveTimeoutMilliseconds  = 5'000;
 
-/// The final result of an item move request.
+/// The outcome that D2RLoader reports for an accepted move. See requestItemMove for the checks for each route.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class ItemMoveOutcome : uint32_t {
-	/// The client copy of the item is at the target.
+	/// D2RLoader confirmed the move from the reply and the item or counter on the client.
 	Applied   = 0,
-	/// The host answered, and the item is not at the target. A command wrapper that stopped a command also gives this result.
+	/// The request failed a check before sending, a command was not sent, the vendor reported a refusal,
+	/// or the client could not confirm the move after a reply. A command may already have changed the item.
 	Refused   = 1,
-	/// The host gave no answer in ItemMoveTimeoutMilliseconds, or a result that stayed open for a walk or a retry did not
-	/// come in 30 seconds. requestItemMove gives the rules.
+	/// No matching reply arrived before the deadline. The host may still apply the move.
 	TimedOut  = 2,
-	/// The game ended before the result was known.
+	/// D2RLoader detected a game change before it delivered the result, or lost access to the plugin during dispatch.
 	Cancelled = 3,
 };
 
@@ -793,12 +792,15 @@ struct ItemMoveResult {
 	ItemMoveOutcome outcome;
 	/// Reserved. D2RLoader sets this field to zero.
 	uint32_t        reserved;
-	/// The handle of the item after the move, or InvalidItemHandle.
+	/// The original item handle if it still resolves. Cancelled, a missing or replaced item, or a failed final
+	/// handle read gives InvalidItemHandle. A failed final handle read does not change the outcome.
 	ItemHandle      item;
 };
 
-/// Receives the final result of an item move request. D2RLoader calls it one time for each request, on the client thread.
-/// It does not call it after the plugin unloads.
+/// Receives one result for each accepted move while the same plugin stays active.
+///
+/// D2RLoader delivers results during UI updates. It does not call an unloaded plugin or pass its results to a new
+/// load of the plugin. If the callback raises a fault, D2RLoader logs it and continues the game without a retry.
 /// @param context The context of the plugin that made the request.
 /// @param result The result. The pointer is valid only during this callback.
 /// @param userData The pointer from the request. It can be null.
@@ -816,17 +818,19 @@ struct ItemMoveRequest {
 	uint32_t         structSize;
 	/// Request flags. Set this field to zero.
 	uint32_t         flags;
-	/// The item to move. For a vendor item, use the handle from UnitService::toItemHandle.
+	/// The item to move. For a purchase, use UnitService::toItemHandle on the item in the open vendor's stock.
 	ItemHandle       item;
-	/// The place where the item goes. Set structSize to Items::ItemPlaceSize.
+	/// The destination. Set structSize to Items::ItemPlaceSize. For a sale, set owner to the open vendor's unit
+	/// handle. For a socket, use the parent item's unit handle. For the ground, use zero.
 	Items::ItemPlace target;
-	/// The number of items of a stack to move. Zero moves the whole stack.
+	/// Zero or the full count requests the whole stack. Only an Advanced Stash withdrawal accepts a smaller count.
 	uint32_t         quantity;
 	/// Reserved. Set this field to zero.
 	uint32_t         reserved;
 	/// Receives the final result. It cannot be null.
 	ItemMoveCallback callback;
-	/// A pointer that D2RLoader passes to callback. It can be null.
+	/// D2RLoader passes this pointer to callback. It can be null. Keep its data valid until the callback returns
+	/// or the plugin unloads.
 	void*            userData;
 };
 
@@ -1226,45 +1230,75 @@ struct InventoryService {
 	Inventory::ForEachItemOfUnitFn forEachItemOfUnit;
 
 	/// Gets the item at a grid cell, body location, belt slot, cursor, or socket.
-	/// @param context The plugin context.
-	/// @param place The place to read, including a grid cell covered by a larger item.
-	/// @param item Receives the unit handle of the item.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required argument or place field is invalid.
+	///
+	/// Use any cell that the item covers. For equipment, the owner can be a player or monster. For a socket,
+	/// use the parent item as the owner and the zero-based socket index as x. Other places need a player.
+	/// @param context The plugin context. It cannot be null.
+	/// @param place The place to read. It cannot be null. Set structSize to Items::ItemPlaceSize.
+	/// @param item Receives the item's unit handle on Success. It cannot be null. A resolved empty place writes
+	/// InvalidUnitHandle. If the owner, page or socket inventory is missing, the call can return before writing it.
+	/// @retval Success D2RLoader found the item and wrote its unit handle.
+	/// @retval NotFound The place is empty, the socket has no child, or the owner, shared tab or custom page is missing.
+	/// @retval Unsupported The owner kind does not match the place, or the place is Ground, Vendor, AdvancedStash
+	/// or a grid without a usable width.
+	/// @retval InvalidArgument A required pointer is null, a place field is invalid, or a cell, body location or
+	/// belt slot is outside its range. A zero owner is valid only in client scope.
+	/// @retval StaleHandle The owner handle belongs to a different game session.
+	/// @retval Unavailable The session, local player or required inventory data is unavailable or inconsistent.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the place or game data or writing the handle.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
 	Inventory::GetItemAtPlaceFn getItemAtPlace;
 
-	/// Reads the size and free space of a grid, or the slot count of the worn belt.
-	/// @param context The plugin context.
-	/// @param place Identifies the container to read.
-	/// @param info Receives the container snapshot. Set structSize to ContainerInfoSize.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required argument, place field, or output size is invalid.
+	/// Reads grid dimensions and the number of free cells, or the number of belt slots.
+	///
+	/// Grids are Inventory, Cube, PersonalStash, SharedStash, Trade and CustomPage. A grid with no cells allocated
+	/// yet counts as empty. Without a worn belt, the game supplies the base slot count.
+	/// @param context The plugin context. It cannot be null.
+	/// @param place Identifies the player's grid or belt. It cannot be null. Set structSize to Items::ItemPlaceSize.
+	/// @param info Receives the snapshot. It cannot be null. Set structSize to ContainerInfoSize.
+	/// @retval Success D2RLoader wrote the grid or belt information.
+	/// @retval NotFound The player, shared tab or custom page is missing.
+	/// @retval Unsupported The owner is not a player, the container is not a grid or belt, or a grid dimension is zero.
+	/// @retval InvalidArgument A required pointer is null, a place field is invalid, or the output size is too small.
+	/// @retval StaleHandle The owner handle belongs to a different game session.
+	/// @retval Unavailable The session, player or inventory data is unavailable or inconsistent, or D2RLoader
+	/// could not determine the belt capacity.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the arguments or game data or writing the snapshot.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
 	Inventory::GetContainerInfoFn getContainerInfo;
 
-	/// Finds or checks a position for an item without moving it.
-	/// @param context The plugin context.
+	/// Finds or checks a grid cell or belt slot for an item without moving it or reserving the place.
+	///
+	/// Automatic uses the game's grid or belt search. For a custom page it searches each row from the top left.
+	/// Exact tests the full item at the specified top-left cell or belt slot. The item can overlap its own cells.
+	/// Only items that fit in one cell and can go on a belt qualify for a belt slot. A fit does not guarantee
+	/// that the host will allow a move.
+	/// @param context The plugin context. It cannot be null.
 	/// @param item The unit handle of the item to fit.
-	/// @param place The requested container and placement mode.
-	/// @param result Receives an Exact place with the cell or slot. Set structSize to ItemPlaceSize.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required argument, item handle, place field, or output size is invalid.
+	/// @param place The player's grid or belt and placement mode. It cannot be null. Set structSize to Items::ItemPlaceSize.
+	/// @param result Receives the Exact place on Success. It cannot be null. Set structSize to Items::ItemPlaceSize.
+	/// @retval Success D2RLoader wrote the chosen or verified cell or slot.
+	/// @retval NoSpace The item has no usable size, the position is out of range or occupied by another item,
+	/// the belt cannot take the item, or the search could not find a fit or allocate its temporary grid.
+	/// @retval NotFound The item, player, shared tab or custom page is missing.
+	/// @retval Unsupported The unit is not an item, the owner is not a player, the container is not a grid or belt,
+	/// or the grid width is zero.
+	/// @retval InvalidArgument A required pointer is null, a handle or place field is invalid, or a size is too small.
+	/// @retval StaleHandle The item or owner handle belongs to a different game session.
+	/// @retval Unavailable The session, item, player or inventory data is unavailable or inconsistent.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the arguments or game data or writing the result.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -1272,14 +1306,21 @@ struct InventoryService {
 	Inventory::FindPlacementFn findPlacement;
 
 	/// Reads the active weapon set and the items equipped in both sets.
-	/// @param context The plugin context.
-	/// @param owner The unit whose equipment to read.
-	/// @param state Receives the weapon state. Set structSize to WeaponStateSize.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	///
+	/// Monsters and Classic players use the primary set. For other players the host reads the player's client
+	/// state. In client scope, only the local player's active set is available outside Classic.
+	/// @param context The plugin context. It cannot be null.
+	/// @param owner The unit handle of a player or monster with an inventory.
+	/// @param state Receives the weapon state. It cannot be null. Set structSize to WeaponStateSize.
+	/// @retval Success D2RLoader wrote the state. Empty hands have zero handles.
+	/// @retval NotFound The owner is not present in the calling scope.
+	/// @retval Unsupported The owner is neither a player nor a monster.
+	/// @retval InvalidArgument A required pointer is null, the handle is malformed, or the output size is too small.
+	/// @retval StaleHandle The owner handle belongs to a different game session.
+	/// @retval Unavailable The session, inventory, equipment grid or active set could not be read reliably.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the arguments or game data or writing the state.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -1287,30 +1328,41 @@ struct InventoryService {
 	Inventory::GetWeaponStateFn getWeaponState;
 
 	/// Reads the effective carried gold and stash gold limits for a player.
-	/// @param context The plugin context.
+	/// @param context The plugin context. It cannot be null.
 	/// @param player The unit handle of the player.
-	/// @param limits Receives the gold limits. Set structSize to GoldLimitsSize.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @param limits Receives the gold limits. It cannot be null. Set structSize to GoldLimitsSize.
+	/// @retval Success D2RLoader wrote the limits for carried gold, the personal stash and one shared stash tab.
+	/// @retval NotFound The player is not present in the calling scope.
+	/// @retval Unsupported The unit is not a player.
+	/// @retval InvalidArgument A required pointer is null, the handle is malformed, or the output size is too small.
+	/// @retval StaleHandle The player handle belongs to a different game session.
+	/// @retval Unavailable The game session is unavailable.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the arguments or game data or writing the limits.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
 	Inventory::GetGoldLimitsFn getGoldLimits;
 
-	/// Reads the Advanced Stash entry for one item class.
-	/// @param context The plugin context.
+	/// Reads the Advanced Stash count, capacity and tab flags for one item class.
+	///
+	/// D2RLoader uses the current Materials tab first, even if its entry has a zero count. It checks the previous
+	/// season's remove-only tab only when the current tab has no entry for this class. It does not add the counts.
+	/// @param context The plugin context. It cannot be null.
 	/// @param player The unit handle of the player.
 	/// @param classId The game's base item class to look up.
-	/// @param entry Receives the Advanced Stash entry. Set structSize to AdvancedStashEntrySize.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required pointer, handle, or output size is invalid.
+	/// @param entry Receives the entry. It cannot be null. Set structSize to AdvancedStashEntrySize.
+	/// @retval Success D2RLoader wrote the entry for the selected tab.
+	/// @retval NotFound The player is not present in the calling scope or the base item row does not exist.
+	/// @retval Unsupported The unit is not a player or the item class does not stack in the Advanced Stash.
+	/// @retval Unavailable Neither tab has this entry, or required session, player or tab data is unavailable.
+	/// @retval InvalidArgument A required pointer is null, the handle is malformed, or the output size is too small.
+	/// @retval StaleHandle The player handle belongs to a different game session.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault while reading the arguments or game data or writing the entry.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
@@ -1318,90 +1370,121 @@ struct InventoryService {
 	Inventory::GetAdvancedStashEntryFn getAdvancedStashEntry;
 
 	/// Lists Advanced Stash entries whose count is above zero.
-	/// @param context The plugin context.
+	///
+	/// D2RLoader copies both Materials tabs before the first callback. It visits the current tab first, then the
+	/// previous season's remove-only tab. The same class can appear once on each tab.
+	/// @param context The plugin context. It cannot be null.
 	/// @param player The unit handle of the player.
 	/// @param callback Non-null function to call for each matching entry.
 	/// @param userData A pointer passed unchanged to callback. It can be null.
-	/// @param count Receives the number of callbacks. It can be null.
-	/// @retval Unsupported The operation is not implemented in this build.
-	/// @retval InvalidArgument A required argument is null or the handle is malformed.
+	/// @param count Receives the number of callbacks on Success, including one that returns Stop. It can be null.
+	/// @retval Success The enumeration ended, including when neither tab had entries or the callback returned Stop.
+	/// @retval NotFound The player is not present in the calling scope.
+	/// @retval Unsupported The unit is not a player.
+	/// @retval Unavailable Required session, player or tab data is unavailable or inconsistent, or D2RLoader
+	/// could not collect the entries.
+	/// @retval InvalidArgument The context or callback is null or the handle is malformed.
+	/// @retval StaleHandle The player handle belongs to a different game session.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault A read, count write or callback raised a fault, or the callback returned an invalid action.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
 	Inventory::ForEachAdvancedStashEntryFn forEachAdvancedStashEntry;
 
-	/// Gets the item class that the Advanced Stash uses for an item it accepts.
-	/// @param context The plugin context.
+	/// Checks whether the Advanced Stash accepts an item and reads its base class ID.
+	///
+	/// This check does not require a player's Materials tab or check its remaining capacity.
+	/// @param context The plugin context. It cannot be null.
 	/// @param item The unit handle of the item.
-	/// @param classId Receives the game's base item class used by the Advanced Stash.
-	/// @retval Unsupported The Advanced Stash cannot store this item.
+	/// @param classId Receives the base item class ID. It cannot be null.
+	/// @retval Success D2RLoader wrote the item's class ID.
+	/// @retval NotFound The item is not present in the calling scope.
+	/// @retval Unsupported The unit is not an item or the Advanced Stash cannot store it.
+	/// @retval Unavailable The game session, item data or base item row is unavailable.
 	/// @retval InvalidArgument A required argument is null or the handle is malformed.
+	/// @retval StaleHandle The item handle belongs to a different game session.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while reading game data or writing the class ID.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
 	Inventory::GetAdvancedStashClassFn getAdvancedStashClass;
 
-	/// Asks the host to move an item of the local player, with the commands that the game UI sends for the same move.
-	/// The call returns at once. The callback gets the final result later, one time, on the client thread.
+	/// Queues an item move for the local player. The return value tells you whether D2RLoader accepted the request.
 	///
-	/// Supported routes. For these routes, D2RLoader asks the host after the commands when it has handled them. Then it
-	/// reads the client copy of the item: at the target gives Applied, else Refused.
-	/// - The cursor item to a cell of the inventory, the Cube, the stash, or a shared stash tab, to a body location of the
-	///   player or of the mercenary (a swap when the mercenary wears an item there), to a belt slot, to the ground, into a
-	///   socket of an item, or into the Advanced Stash.
-	/// - An item of the inventory, the Cube, the stash, a shared stash tab, the equipment, or the belt to the cursor.
-	/// - An item of the mercenary to the cursor, or to the first free cell of the inventory.
-	/// - A potion of the belt to the first free cell of the inventory, the Cube, the stash, or a shared stash tab, or to
-	///   the ground.
-	/// - Any other move between the places in the first two lines: the item goes through the cursor. D2RLoader sends the
-	///   two commands one after the other, and the route needs an empty cursor.
-	/// - A ground item to the cursor, or to the place that the host selects (the inventory, or the belt for a potion).
-	///   When the item is out of reach, the result stays open while the character walks. The result comes when the walk
-	///   ends by any path, also when a new action of the player replaces it. A socket insert that makes a runeword can
-	///   wait in the same way.
-	/// - A withdrawal of a stack of the Advanced Stash to the first free cell of the inventory or the Cube. The result is
-	///   Applied when the count of the stack goes down.
+	/// Only an accepted request gets a later ItemMoveResult. All plugins share one queue in arrival order.
+	/// Before sending, D2RLoader checks the item handle and seed, source place, stack count, route, destination,
+	/// cursor and vendor again. It can select a new automatic cell. A failed check gives Refused without sending.
 	///
-	/// A purchase (source Vendor, target the cursor, the inventory, a body location, or a belt slot) and a sale (source
-	/// the cursor or the inventory, target Vendor) need an open vendor panel. The answer of the vendor decides the
-	/// result: success gives Applied, and a refusal gives Refused.
+	/// The cursor can take an item from a grid, equipment or the belt. Grids are the inventory, Cube, personal
+	/// stash and shared stash tabs. The cursor can put an item in those places, in the Advanced Stash, on the
+	/// ground or in a socket. From a grid or player equipment, a move to another grid, equipment, the belt or
+	/// the Advanced Stash uses two commands through an empty cursor. A belt item can also go to equipment this way.
+	/// Command wrappers see each command as a plugin command. Stopping one gives Refused and does not undo the first.
 	///
-	/// quantity: zero or the full count of the stack moves the whole item. Only a withdrawal from the Advanced Stash
-	/// moves a part of a stack. Other values give Unsupported.
+	/// A mercenary can exchange equipment with the cursor or send an item to the first free inventory cell.
+	/// A belt potion can go to the ground or the first free cell of a grid. A ground pickup puts the item on
+	/// the cursor or lets the host choose the inventory or belt. Drops use Automatic. A socket insert needs an
+	/// equipped parent or one in the inventory, Cube or personal stash. Exact can name only the next empty socket.
 	///
-	/// These cases give Unsupported: any other source and target, an exact cell for a route that uses the first free
-	/// cell (a potion from the belt, an item from the mercenary, a withdrawal), an exact cell for a ground pickup, a
-	/// withdrawal to another place, a vendor route without an open vendor panel, and an item that the Advanced Stash
-	/// does not take.
-	/// One request is in flight at a time for the local player. The requests of all plugins wait in arrival order.
-	/// A command of a request passes the client command wrappers as a plugin command. A wrapper that stops it gives Refused.
-	/// The end of the game gives Cancelled.
+	/// After the host answers, Applied normally requires the same item at the target on the client. D2RLoader
+	/// checks the holder, shared tab and exact position, including the parent and index for an exact socket.
+	/// A deposit must increase the Materials count and consume the item or move it to that tab. A withdrawal to
+	/// the first free inventory or Cube cell must lower the count on the original tab by at most the requested
+	/// amount. Check the count for the actual amount. The reply cannot distinguish another identical counter change.
 	///
-	/// Time limits. A waiting request has no time limit. The limit of ItemMoveTimeoutMilliseconds starts when the request
-	/// goes in flight. No host answer in this time gives TimedOut. When the host answers that the result stays open for a
-	/// walk or a retry, that answer replaces the limit with a limit of 30 seconds from the answer, and the next request
-	/// goes in flight. Nothing restarts the 30 seconds. When the 30 seconds end, the result is TimedOut.
+	/// Buy from the open vendor to the cursor, inventory, player equipment or belt. Sell from the cursor or inventory
+	/// to the vendor named by target.owner. Keep the same vendor and trade mode open until the result arrives.
+	/// A sale can remove the item or put it in that vendor's stock. D2RLoader checks the original item on the first
+	/// UI update after a matching reply. A delayed sale update, a new purchase copy or a changed item seed can give
+	/// Refused even if the trade succeeded. A scroll added to a tome can give TimedOut because the reply names the
+	/// tome. Check the player's items and gold before repeating a trade.
 	///
-	/// TimedOut does not cancel the move. The host can still move the item after the plugin got TimedOut. A later answer
-	/// of the host gives no second result. Read the item again to know where it is.
-	/// @param context The plugin context.
-	/// @param request The move. Set structSize to ItemMoveRequestSize.
-	/// @param requestId Receives the ID that the result names. It cannot be null.
-	/// @retval Unsupported The game UI has no commands for this route, or the thread is not the client thread of a game.
-	/// @retval InvalidArgument A required argument, the item handle, a place field, or a size is invalid.
-	/// @retval StaleHandle The item handle no longer resolves.
-	/// @retval Conflict The route needs an empty cursor and the cursor holds an item, a request for this item is open, or a
-	/// vendor transaction of the game UI waits for its answer.
-	/// @retval LimitReached The plugin has MaxPendingItemMovesPerPlugin requests.
-	/// @retval WrongThread The call does not run on the client thread.
+	/// The vendor reply has no request or vendor ID. D2RLoader ignores replies that do not identify the requested
+	/// item, including refusals without an item ID. They do not release a reserved ID or restart the timer.
+	/// Only purchase refusal 7 names the stock item. A success must match the operation, vendor, mode and item state.
+	/// An identical trade outside this queue can be indistinguishable. Avoid other trades while a request is open.
+	///
+	/// One request is in flight at a time. Waiting in the queue has no time limit. The first matching reply must
+	/// arrive before ItemMoveTimeoutMilliseconds (5 seconds) elapse from dispatch. For a walk to a ground item or
+	/// a socket retry, the first Pending reply frees the slot for the next request. The final reply must arrive
+	/// before 30 seconds elapse from that first Pending reply. Further Pending replies do not extend the deadline.
+	///
+	/// TimedOut does not cancel the command or prove it failed. A late reply gives no second callback. Read the
+	/// item, stock or counter again before another move. After a purchase, sale or withdrawal times out without
+	/// a reply, the item ID stays reserved across plugins until a matching late reply identifies it or the game
+	/// changes. A lost reply can leave the ID reserved for the rest of the game, even after the plugin unloads.
+	///
+	/// When D2RLoader detects a game change, it marks all open requests Cancelled, even if a reply arrived.
+	/// It delivers these results during the UI update. It skips unsent work and callbacks for a plugin that is
+	/// no longer active. Unloading does not undo commands already sent or immediately free their item IDs.
+	/// See ItemMoveResult.item if the original item is no longer readable.
+	/// @param context The plugin context. It cannot be null.
+	/// @param request The move to copy. It cannot be null. Set structSize to ItemMoveRequestSize.
+	/// @param requestId Receives the request ID on Success. It cannot be null.
+	/// @retval Success D2RLoader copied the request into the queue and wrote its ID. The move has not run yet.
+	/// @retval Unsupported The route, owner, position, quantity or item is not supported. This includes an exact
+	/// drop, an exact cell or slot for a pickup or first-free route, and a trade without the requested vendor open.
+	/// @retval Conflict The cursor does not match the move, the game UI awaits a vendor reply for a trade, or an
+	/// open request or a timed-out trade or withdrawal still reserves the item ID.
+	/// @retval LimitReached This plugin has MaxPendingItemMovesPerPlugin open requests.
+	/// @retval NoSpace The item does not fit in the grid or belt position that D2RLoader checked.
+	/// @retval StaleHandle The item handle no longer resolves or a unit handle belongs to another game.
+	/// @retval OwnerMismatch The item handle belongs to another plugin or a previous load of this plugin.
+	/// @retval NotFound D2RLoader could not find a unit needed to resolve the destination or check placement.
+	/// @retval Unavailable Required player, inventory, stash or item data is unavailable, or D2RLoader could not
+	/// prepare or store the request.
+	/// @retval InvalidArgument A required pointer or the callback is null, a size is too small, a flag or reserved
+	/// field is not zero, or a handle or destination field is invalid.
+	/// @retval WrongThread The caller is not on the UI thread.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval CallbackFault D2RLoader caught a fault reading an argument.
+	/// @retval CallbackFault D2RLoader caught a fault reading the request, resolving a unit, checking placement or
+	/// writing the request ID.
 	/// @side client
 	/// @thread ui
 	/// @when active
