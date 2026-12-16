@@ -59,9 +59,17 @@ enum class DeviceChange : uint32_t {
 	BeforeResize  = 1,
 	/// The event reports the new back buffer size and format.
 	AfterResize   = 2,
-	/// The device or plugin is about to close. Release the plugin's GPU objects before returning.
-	/// On unload this notice runs before D2RLoader removes the plugin's code.
+	/// The device or plugin is about to close. D2RLoader has proved that the GPU no longer uses this plugin's recorded commands.
+	/// Release the plugin's GPU objects before returning. On unload this notice precedes removal of the plugin's code.
 	DeviceClosing = 3,
+};
+
+/// Describes when a device notice permits removal of an object used by the GPU.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class DeviceEventFlags : uint32_t {
+	/// D2RLoader proved that no commands recorded by this plugin can still use its objects.
+	GpuIdle = 1,
 };
 
 /// Describes properties of the target in a RenderFrame.
@@ -106,7 +114,7 @@ struct DeviceInfo {
 struct DeviceEvent {
 	/// The size in bytes. D2RLoader sets it to DeviceEventSize.
 	uint32_t       structSize; // 0
-	/// No flags are defined. D2RLoader sets this to zero.
+	/// DeviceEventFlags bits. DeviceClosing always sets GpuIdle.
 	uint32_t       flags; // 4
 	/// The handle of the listener that receives this notice.
 	ListenerHandle listener; // 8
@@ -150,6 +158,9 @@ struct RenderFrame {
 ///
 /// A DeviceReady notice at the next eligible render point runs on the SDK UI thread.
 /// A DeviceClosing notice during plugin unload runs on the cleanup thread.
+/// BeforeResize always requires the plugin to release references to the old back buffers.
+/// Release or replace your own GPU objects in a resize notice only when GpuIdle is set.
+/// If the flag is clear, keep those objects alive. DeviceClosing always has GpuIdle.
 /// @param context The plugin context.
 /// @param event The device notice. The pointer is valid only during this call.
 /// @param userData The pointer from DeviceListenerRegistration. It can be null.
@@ -167,6 +178,8 @@ using DeviceCallback = void(__cdecl*)(const PluginContext* context, const Device
 /// and scissor. Do not close, reset, or execute the command list. Do not present the frame. Leave the target in
 /// D3D12_RESOURCE_STATE_RENDER_TARGET.
 /// D2RLoader sets the state needed for the next drawing, even after a callback fault.
+/// Keep every object that your commands use alive until the next device notice with GpuIdle.
+/// This version has no service function for earlier release.
 /// @param context The plugin context.
 /// @param frame The command list and target for this invocation.
 /// @param userData The pointer from RenderListenerRegistration. It can be null.
@@ -272,6 +285,9 @@ struct GraphicsService {
 	/// See DeviceCallback for the thread of each notice. D2RLoader orders device listeners by descending priority, then plugin
 	/// load order, then registration order. For the same plugin, a device notice never runs concurrently with another notice
 	/// or a render callback.
+	/// D2RLoader sends DeviceClosing only when it has proved that the GPU is finished with the plugin's commands.
+	/// If it cannot prove this before unload, D2RLoader keeps the plugin module loaded and skips DeviceClosing.
+	/// The unload export must preserve GPU objects in that case.
 	///
 	/// D2RLoader logs faults in the listener and removes it after its third fault. Faults in D2RLoader or the game do not
 	/// count.

@@ -1565,6 +1565,7 @@ static_assert(GraphicsService::Id == D2RL::ServiceId::Graphics);
 static_assert(GraphicsService::AbiVersion == 1);
 static_assert(sizeof(GraphicsService) == 40 && alignof(GraphicsService) == 8);
 static_assert(D2RL::GraphicsServiceSize == 40 && D2RL::GraphicsServiceRequiredSize == 40);
+static_assert(static_cast<uint32_t>(D2RL::Graphics::DeviceEventFlags::GpuIdle) == 1);
 static_assert(offsetof(GraphicsService, serviceSize) == 0);
 static_assert(offsetof(GraphicsService, serviceVersion) == 4);
 static_assert(offsetof(GraphicsService, getDeviceInfo) == 8 && D2RL::GraphicsServiceGetDeviceInfoFieldEnd == 16);

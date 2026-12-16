@@ -7,7 +7,6 @@
 #include <imgui_impl_dx12.h>
 #include <limits>
 #include <windows.h>
-#include <wrl/client.h>
 
 #ifdef D2RLPLUGIN_IMGUI_SAMPLE_CHECK
 	#include "imgui_sample_check.h"
@@ -41,12 +40,15 @@ struct CurrentContext {
 };
 
 struct Renderer {
-	ImGuiContext*                                imgui = nullptr;
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
-	uint32_t                                     format      = 0;
-	uint32_t                                     bufferCount = 0;
-	bool                                         initialized = false;
-	bool                                         resizing    = false;
+	ImGuiContext*         imgui         = nullptr;
+	const ID3D12Device*   device        = nullptr;
+	// Release explicitly. If DeviceClosing is skipped, the heap stays alive until process exit.
+	ID3D12DescriptorHeap* heap          = nullptr;
+	uint32_t              format        = 0;
+	uint32_t              bufferCount   = 0;
+	bool                  initialized   = false;
+	bool                  resizing      = false;
+	bool                  waitingForGpu = false;
 };
 
 struct ClientRect {
@@ -136,7 +138,9 @@ static void ConfigureImGui() {
 static void ShutdownRenderer() {
 	if (renderer.initialized) ImGui_ImplDX12_Shutdown();
 	renderer.initialized = false;
-	renderer.heap.Reset();
+	renderer.device      = nullptr;
+	if (renderer.heap != nullptr) renderer.heap->Release();
+	renderer.heap = nullptr;
 }
 
 static auto InitRenderer(const Graphics::DeviceInfo& info) -> bool {
@@ -149,20 +153,48 @@ static auto InitRenderer(const Graphics::DeviceInfo& info) -> bool {
 		.NumDescriptors = 1,
 		.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
 	};
-	const auto result = info.device->CreateDescriptorHeap(&description, IID_PPV_ARGS(renderer.heap.ReleaseAndGetAddressOf()));
+	const auto result = info.device->CreateDescriptorHeap(&description, IID_PPV_ARGS(&renderer.heap));
 	if (FAILED(result)) return false;
 
 	const auto format      = static_cast<DXGI_FORMAT>(info.format);
 	const auto bufferCount = static_cast<int>(info.backBufferCount);
 	const auto cpu         = renderer.heap->GetCPUDescriptorHandleForHeapStart();
 	const auto gpu         = renderer.heap->GetGPUDescriptorHandleForHeapStart();
-	renderer.initialized   = ImGui_ImplDX12_Init(info.device, bufferCount, format, renderer.heap.Get(), cpu, gpu);
+	renderer.initialized   = ImGui_ImplDX12_Init(info.device, bufferCount, format, renderer.heap, cpu, gpu);
 	if (!renderer.initialized) return false;
 	if (!ImGui_ImplDX12_CreateDeviceObjects()) return false;
 
+	renderer.device      = info.device;
 	renderer.format      = info.format;
 	renderer.bufferCount = info.backBufferCount;
 	return true;
+}
+
+static auto MatchesRenderer(const Graphics::DeviceInfo& info) -> bool {
+	if (renderer.device != info.device) return false;
+	return renderer.format == info.format && renderer.bufferCount == info.backBufferCount;
+}
+
+static void RefreshRenderer(const D2RL::PluginContext* context, const Graphics::DeviceEvent& event) {
+	if (renderer.initialized) {
+		const bool matches = MatchesRenderer(event.info);
+		if (matches && !renderer.waitingForGpu) return;
+
+		const bool gpuIdle = (event.flags & static_cast<uint32_t>(Graphics::DeviceEventFlags::GpuIdle)) != 0;
+		if (!gpuIdle) {
+			if (!renderer.waitingForGpu) context->LogWarn("The Dear ImGui sample paused drawing. GPU completion is not confirmed for its previous renderer.");
+			renderer.waitingForGpu = true;
+			return;
+		}
+
+		renderer.waitingForGpu = false;
+		if (matches) return;
+		ShutdownRenderer();
+	}
+
+	if (InitRenderer(event.info)) return;
+	ShutdownRenderer();
+	context->LogError("The Dear ImGui sample could not create its Direct3D 12 renderer.");
 }
 
 static void __cdecl OnDevice(const D2RL::PluginContext* context, const Graphics::DeviceEvent* event, void*) noexcept {
@@ -176,18 +208,14 @@ static void __cdecl OnDevice(const D2RL::PluginContext* context, const Graphics:
 			return;
 		case Graphics::DeviceChange::DeviceClosing:
 			ShutdownRenderer();
-			renderer.resizing = false;
+			renderer.resizing      = false;
+			renderer.waitingForGpu = false;
 			return;
 		case Graphics::DeviceChange::DeviceReady:
-		case Graphics::DeviceChange::AfterResize: renderer.resizing = false; break;
-	}
-
-	const auto& info = event->info;
-	if (renderer.initialized && renderer.format == info.format && renderer.bufferCount == info.backBufferCount) return;
-	ShutdownRenderer();
-	if (!InitRenderer(info)) {
-		ShutdownRenderer();
-		context->LogError("The Dear ImGui sample could not create its Direct3D 12 renderer.");
+		case Graphics::DeviceChange::AfterResize:
+			renderer.resizing = false;
+			RefreshRenderer(context, *event);
+			return;
 	}
 }
 
@@ -333,8 +361,14 @@ static void BuildWindow(const D2RL::PluginContext* context, const ImVec2& client
 }
 
 static void __cdecl OnRender(const D2RL::PluginContext* context, const Graphics::RenderFrame* frame, void*) noexcept {
-	if (!renderer.initialized || renderer.resizing) return;
 	if (frame == nullptr || frame->structSize < Graphics::RenderFrameSize) return;
+	if (!renderer.initialized || renderer.resizing || renderer.waitingForGpu) {
+		ui.windowBounds = {};
+		ui.pointerEdges.clear();
+		ui.resetFocus = true;
+		UpdateTextSession(context, false);
+		return;
+	}
 	if (frame->commandList == nullptr || frame->format != renderer.format) return;
 	if (frame->width == 0 || frame->height == 0) return;
 
@@ -367,7 +401,7 @@ static void __cdecl OnRender(const D2RL::PluginContext* context, const Graphics:
 		input->setTextSessionRect(context, ui.session, &rect);
 	}
 
-	ID3D12DescriptorHeap* const heaps[] { renderer.heap.Get() };
+	ID3D12DescriptorHeap* const heaps[] { renderer.heap };
 	frame->commandList->SetDescriptorHeaps(1, heaps);
 	ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), frame->commandList);
 
@@ -427,7 +461,10 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 }
 
 D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin() noexcept {
-	// D2RLoader closes the text session and removes the listeners. DeviceClosing has released the GPU objects.
+	// If D2RLoader skipped DeviceClosing, it keeps this DLL loaded. Keep the backend and its context alive.
+	if (renderer.heap != nullptr) return;
+	if (renderer.imgui == nullptr) return;
+
 	ImGui::DestroyContext(renderer.imgui);
 	renderer.imgui = nullptr;
 }

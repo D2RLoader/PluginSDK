@@ -397,7 +397,9 @@ struct ClipRequest {
 	Rect         rect;
 };
 
-/// An image owned by the plugin that created or loaded it.
+/// Identifies an image that the plugin created or loaded. Only that plugin can use or release it.
+/// InvalidImageHandle identifies no image. Pass it to drawTriangles to draw without a texture.
+/// @origin d2rloader
 /// @since 0.6.0
 using ImageHandle = uint64_t;
 
@@ -410,17 +412,25 @@ inline constexpr ImageHandle InvalidImageHandle = 0;
 /// @since 0.6.0
 struct ImageDescription {
 	/// Set this to ImageDescriptionSize.
+	/// @since 0.6.0
 	uint32_t       structSize;
 	/// Set this to zero.
+	/// @since 0.6.0
 	uint32_t       flags;
-	/// The width and height must be from 1 to 8,192 pixels.
+	/// The image width, from 1 to 8,192 pixels.
+	/// @since 0.6.0
 	uint32_t       width;
+	/// The image height, from 1 to 8,192 pixels.
+	/// @since 0.6.0
 	uint32_t       height;
 	/// Top-down, straight-alpha RGBA8 bytes. Null creates a transparent black image.
+	/// @since 0.6.0
 	const uint8_t* pixels;
 	/// Bytes per row. If pixels is non-null, this is at least width times four.
+	/// @since 0.6.0
 	uint32_t       pitch;
 	/// Set this to zero.
+	/// @since 0.6.0
 	uint32_t       reserved;
 };
 
@@ -429,15 +439,22 @@ struct ImageDescription {
 /// @since 0.6.0
 struct ImageInfo {
 	/// Set this to ImageInfoSize before the call.
+	/// @since 0.6.0
 	uint32_t structSize;
 	/// Set this to zero.
+	/// @since 0.6.0
 	uint32_t flags;
-	/// The logical width and height of the selected frame in pixels.
+	/// The logical width of the selected frame in pixels.
+	/// @since 0.6.0
 	uint32_t width;
+	/// The logical height of the selected frame in pixels.
+	/// @since 0.6.0
 	uint32_t height;
 	/// Number of frames in the image, including the selected frame.
+	/// @since 0.6.0
 	uint32_t frameCount;
 	/// Set this to zero.
+	/// @since 0.6.0
 	uint32_t reserved;
 };
 
@@ -445,9 +462,17 @@ struct ImageInfo {
 /// @origin d2rloader
 /// @since 0.6.0
 struct ImageRect {
+	/// The left edge measured from the left of the image or selected frame.
+	/// @since 0.6.0
 	uint32_t x;
+	/// The top edge measured from the top of the image or selected frame.
+	/// @since 0.6.0
 	uint32_t y;
+	/// The rectangle width in logical image pixels. It must be greater than zero.
+	/// @since 0.6.0
 	uint32_t width;
+	/// The rectangle height in logical image pixels. It must be greater than zero.
+	/// @since 0.6.0
 	uint32_t height;
 };
 
@@ -456,14 +481,19 @@ struct ImageRect {
 /// @since 0.6.0
 struct Vertex {
 	/// Position in client pixels, measured from the upper left.
+	/// @since 0.6.0
 	Point position;
 	/// Texture coordinates normalized to the selected image frame.
+	/// @since 0.6.0
 	Point uv;
 	/// Vertex color. Each channel must be from zero to one.
+	/// @since 0.6.0
 	Color color;
 };
 
-/// A font owned by the plugin that created it.
+/// Identifies a font owned by the plugin that obtained it. Use releaseFont when the plugin no longer needs it.
+/// InvalidFontHandle identifies no font.
+/// @origin d2rloader
 /// @since 0.6.0
 using FontHandle = uint64_t;
 
@@ -472,46 +502,89 @@ using FontHandle = uint64_t;
 inline constexpr FontHandle InvalidFontHandle = 0;
 
 /// Where D2RLoader finds the font.
+/// @origin d2rloader
 /// @since 0.6.0
 enum class FontSource : uint32_t {
-	GameFace     = 0, ///< A game font face, such as Exocet.
-	ResourceFile = 1, ///< A font file resolved through the game file resolver.
-	SystemFamily = 2, ///< A font family installed in Windows.
+	/// A game font face, such as Exocet.
+	/// @since 0.6.0
+	GameFace     = 0,
+	/// A font file resolved through the game file resolver.
+	/// @since 0.6.0
+	ResourceFile = 1,
+	/// A font family installed in Windows.
+	/// @since 0.6.0
+	SystemFamily = 2,
 };
 
 /// Text alignment relative to the requested horizontal position.
+/// @origin d2rloader
 /// @since 0.6.0
 enum class TextAlignment : uint32_t {
-	Left   = 0, ///< The line starts at the position.
-	Center = 1, ///< The line is centered on the position.
-	Right  = 2, ///< The line ends at the position.
+	/// Each line starts at the position.
+	/// @since 0.6.0
+	Left   = 0,
+	/// Each line is centered on the position.
+	/// @since 0.6.0
+	Center = 1,
+	/// Each line ends at the position.
+	/// @since 0.6.0
+	Right  = 2,
 };
 
 /// Options for an owned font.
+/// @origin d2rloader
 /// @since 0.6.0
 enum class FontFlags : uint32_t {
-	None       = 0, ///< Use fallback faces for glyphs missing from the selected face.
-	NoFallback = 1, ///< Use only the selected face.
+	/// For missing glyphs, try the global face and then a system font.
+	/// @since 0.6.0
+	None       = 0,
+	/// Use only the selected face.
+	/// @since 0.6.0
+	NoFallback = 1,
 };
 
 /// Options for text layout.
+/// @origin d2rloader
 /// @since 0.6.0
 enum class TextStyleFlags : uint32_t {
-	None           = 0, ///< Treat text as ordinary UTF-8.
-	GameColorCodes = 1, ///< Interpret the game's inline color codes.
+	/// Treat text as ordinary UTF-8.
+	/// @since 0.6.0
+	None           = 0,
+	/// Interpret the game's inline color codes.
+	/// @since 0.6.0
+	GameColorCodes = 1,
 };
 
-/// Bits in the field mask from getProfileTextStyle.
+/// Bits in the field mask from getProfileTextStyle. Each bit shows that the profile sets that part of the style.
+/// @origin d2rloader
 /// @since 0.6.0
 enum class ProfileTextFields : uint32_t {
+	/// The profile specifies a font. getProfileTextStyle returns an owned font if the caller requests it.
+	/// @since 0.6.0
 	Font        = 1,
+	/// The profile sets TextStyle::size.
+	/// @since 0.6.0
 	Size        = 2,
+	/// The profile sets TextStyle::color.
+	/// @since 0.6.0
 	Color       = 4,
+	/// The profile specifies an outline, described by outlineColor and outlineWidth.
+	/// @since 0.6.0
 	Outline     = 8,
+	/// The profile specifies a shadow, described by shadowColor and shadowOffset.
+	/// @since 0.6.0
 	Shadow      = 16,
+	/// The profile sets TextStyle::alignment.
+	/// @since 0.6.0
 	Alignment   = 32,
+	/// The profile sets TextStyle::wrapWidth.
+	/// @since 0.6.0
 	WrapWidth   = 64,
+	/// The profile sets TextStyle::lineSpacing.
+	/// @since 0.6.0
 	LineSpacing = 128,
+	/// The profile sets TextStyle::flags.
+	/// @since 0.6.0
 	Flags       = 256,
 };
 
@@ -570,36 +643,88 @@ inline constexpr uint32_t FrameListenerRegistrationRequiredSize = offsetof(Frame
 /// Graphics mode in the latest view sample.
 /// @origin d2rloader
 /// @since 0.6.0
-enum class ViewMode : uint32_t { Hd = 0, Classic = 1 };
+enum class ViewMode : uint32_t {
+	/// The game uses HD graphics.
+	/// @since 0.6.0
+	Hd      = 0,
+	/// The game uses classic graphics.
+	/// @since 0.6.0
+	Classic = 1,
+};
 
 /// Optional drawing capabilities of the sampled mode.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class ViewFlags : uint32_t {
+	/// BeforeGameUi drawing is unavailable in this frame. AfterGameUi remains available.
+	/// @since 0.6.0
 	None                 = 0,
-	EarlyPhasesAvailable = 1, ///< BeforeGameUi drawing is available in this frame, in fully HD mode with an 8-bit UNORM world target.
+	/// BeforeGameUi drawing is available in this frame, in fully HD mode with an 8-bit UNORM world target.
+	/// @since 0.6.0
+	EarlyPhasesAvailable = 1,
 };
 
 /// Requests the origin or the point above a unit used for text placement.
 /// @origin d2rloader
 /// @since 0.6.0
-enum class UnitAnchor : uint32_t { Origin = 0, Top = 1 };
+enum class UnitAnchor : uint32_t {
+	/// Project the unit's position. In classic mode this matches worldToScreen at that position.
+	/// @since 0.6.0
+	Origin = 0,
+	/// Project the point above the unit. In classic mode, the game uses this point to place its text.
+	/// Layout can move the text. Missiles and tiles have no classic Top anchor.
+	/// @since 0.6.0
+	Top    = 1,
+};
 
 /// Placement of the automap in client pixels.
 /// @origin d2rloader
 /// @since 0.6.0
-enum class AutomapMode : uint32_t { Center = 0, Left = 1, Right = 2 };
+enum class AutomapMode : uint32_t {
+	/// The map uses the centered placement.
+	/// @since 0.6.0
+	Center = 0,
+	/// The map uses the left placement.
+	/// @since 0.6.0
+	Left   = 1,
+	/// The map uses the right placement.
+	/// @since 0.6.0
+	Right  = 2,
+};
 
 /// Bits that describe which values changed between view samples.
 /// @origin d2rloader
 /// @since 0.6.0
-enum class ViewChange : uint32_t { Mode = 1, ClientSize = 2, RenderSize = 4, Picture = 8, Dpi = 16, Flags = 32 };
+enum class ViewChange : uint32_t {
+	/// The graphics mode changed.
+	/// @since 0.6.0
+	Mode       = 1,
+	/// The client width or height changed.
+	/// @since 0.6.0
+	ClientSize = 2,
+	/// The render width or height changed.
+	/// @since 0.6.0
+	RenderSize = 4,
+	/// The game picture rectangle in client pixels changed.
+	/// @since 0.6.0
+	Picture    = 8,
+	/// The window's DPI scale changed.
+	/// @since 0.6.0
+	Dpi        = 16,
+	/// The ViewFlags bits changed.
+	/// @since 0.6.0
+	Flags      = 32,
+};
 
 /// A ground position in the local player's level, in subtiles.
 /// @origin d2rloader
 /// @since 0.6.0
 struct WorldPosition {
+	/// The x coordinate in subtiles.
+	/// @since 0.6.0
 	float x; // 0
+	/// The y coordinate in subtiles.
+	/// @since 0.6.0
 	float y; // 4
 };
 
@@ -607,31 +732,70 @@ struct WorldPosition {
 /// @origin d2rloader
 /// @since 0.6.0
 struct ViewInfo {
-	uint32_t structSize;   // 0
-	uint32_t flags;        // 4, ViewFlags bits
-	ViewMode mode;         // 8
-	uint32_t clientWidth;  // 12
+	/// The size in bytes. Set this to ViewInfoSize before calling getViewInfo.
+	/// @since 0.6.0
+	uint32_t structSize; // 0
+	/// Set this to zero before calling getViewInfo. The output contains the applicable ViewFlags bits.
+	/// @since 0.6.0
+	uint32_t flags; // 4
+	/// The graphics mode at the time of the sample.
+	/// @since 0.6.0
+	ViewMode mode; // 8
+	/// The width of the window's client area in pixels.
+	/// @since 0.6.0
+	uint32_t clientWidth; // 12
+	/// The height of the window's client area in pixels.
+	/// @since 0.6.0
 	uint32_t clientHeight; // 16
-	uint32_t renderWidth;  // 20
+	/// The width of the game render in pixels.
+	/// @since 0.6.0
+	uint32_t renderWidth; // 20
+	/// The height of the game render in pixels.
+	/// @since 0.6.0
 	uint32_t renderHeight; // 24
-	float    dpiScale;     // 28
-	Rect     picture;      // 32, in client pixels
-	uint64_t frameNumber;  // 48
+	/// The window's DPI scale factor.
+	/// @since 0.6.0
+	float    dpiScale; // 28
+	/// The rectangle that the game picture occupies, in client pixels.
+	/// @since 0.6.0
+	Rect     picture; // 32
+	/// The frame number of this sample. A change to this field alone does not issue a view notice.
+	/// @since 0.6.0
+	uint64_t frameNumber; // 48
 };
 
 /// A view change notice. The event and its view are valid only during the call.
 /// @origin d2rloader
 /// @since 0.6.0
 struct ViewChangedEvent {
+	/// The size in bytes. D2RLoader sets this to ViewChangedEventSize.
+	/// @since 0.6.0
 	uint32_t       structSize; // 0
-	uint32_t       flags;      // 4, zero
-	ListenerHandle listener;   // 8
-	uint32_t       changes;    // 16, ViewChange bits
-	uint32_t       reserved;   // 20
-	ViewInfo       view;       // 24
+	/// D2RLoader sets this to zero. No event flags are defined.
+	/// @since 0.6.0
+	uint32_t       flags; // 4
+	/// The handle of the listener that receives the notice.
+	/// @since 0.6.0
+	ListenerHandle listener; // 8
+	/// The ViewChange bits for the values that changed since the previous sample.
+	/// @since 0.6.0
+	uint32_t       changes; // 16
+	/// Reserved. D2RLoader sets this to zero.
+	/// @since 0.6.0
+	uint32_t       reserved; // 20
+	/// The new view sample.
+	/// @since 0.6.0
+	ViewInfo       view; // 24
 };
 
 /// Receives a view change on the UI thread, after the new view is available.
+///
+/// The first view sample does not issue a notice. A change to the frame number alone does not issue a notice.
+/// @param context The context of the plugin that registered the listener.
+/// @param event The view change and new sample. Both are valid only during this call.
+/// @param userData The pointer from ViewChangedListenerRegistration. It can be null.
+/// @side client
+/// @thread ui
 /// @origin d2rloader
 /// @since 0.6.0
 using ViewChangedCallback = void(__cdecl*)(const PluginContext* context, const ViewChangedEvent* event, void* userData) noexcept;
@@ -640,23 +804,45 @@ using ViewChangedCallback = void(__cdecl*)(const PluginContext* context, const V
 /// @origin d2rloader
 /// @since 0.6.0
 struct ViewChangedListenerRegistration {
-	uint32_t            structSize; // 0, set to ViewChangedListenerRegistrationSize
-	uint32_t            flags;      // 4, zero
-	int32_t             priority;   // 8
-	uint32_t            reserved;   // 12, zero
-	ViewChangedCallback callback;   // 16
-	void*               userData;   // 24
+	/// The size in bytes. Set this to ViewChangedListenerRegistrationSize.
+	/// @since 0.6.0
+	uint32_t            structSize; // 0
+	/// Set this to zero. No registration flags are defined.
+	/// @since 0.6.0
+	uint32_t            flags; // 4
+	/// Higher priorities run first. Ties follow plugin load order, then registration order.
+	/// @since 0.6.0
+	int32_t             priority; // 8
+	/// Set this to zero.
+	/// @since 0.6.0
+	uint32_t            reserved; // 12
+	/// The function to call for a view change. It cannot be null.
+	/// @since 0.6.0
+	ViewChangedCallback callback; // 16
+	/// Optional pointer. D2RLoader passes it to the callback unchanged and does not read through it.
+	/// @since 0.6.0
+	void*               userData; // 24
 };
 
 /// The automap placement and rectangle in client pixels. A hidden map has a zero rectangle.
 /// @origin d2rloader
 /// @since 0.6.0
 struct AutomapInfo {
+	/// The size in bytes. Set this to AutomapInfoSize before calling getAutomapInfo.
+	/// @since 0.6.0
 	uint32_t    structSize; // 0
-	uint32_t    flags;      // 4, zero
-	AutomapMode mode;       // 8, effective placement after side-panel adjustments
-	uint32_t    shown;      // 12, zero or one
-	Rect        rectangle;  // 16
+	/// Set this to zero before calling getAutomapInfo. No flags are defined.
+	/// @since 0.6.0
+	uint32_t    flags; // 4
+	/// The effective map placement after the game adjusts for side panels.
+	/// @since 0.6.0
+	AutomapMode mode; // 8
+	/// One when the map is visible, zero when it is hidden.
+	/// @since 0.6.0
+	uint32_t    shown; // 12
+	/// The automap clip rectangle in client pixels. All edges are zero when the map is hidden.
+	/// @since 0.6.0
+	Rect        rectangle; // 16
 };
 
 inline constexpr uint32_t MetricsSize                                 = static_cast<uint32_t>(sizeof(Metrics));

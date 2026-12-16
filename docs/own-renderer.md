@@ -73,29 +73,39 @@ D2RLoader sets the state it needs for the next draw.
 The command list, target, and target view belong to D2RLoader. Use them only
 during this call. Do not close, reset, or execute the command list. Do not call
 Present. The backend uses a ring of vertex and index buffers. Record once per
-frame and keep any resource a submitted frame still uses alive until the GPU
-finishes using it.
+frame and keep resources alive while recorded commands can still use them.
 
 ## Handle resizing and unload
 
+`DeviceEvent::flags` includes `Graphics::DeviceEventFlags::GpuIdle` when
+D2RLoader has confirmed that the GPU no longer uses the plugin's recorded
+commands, or the device has been removed. Use this flag to decide when it is
+safe to release or replace your GPU objects.
+
 - `BeforeResize`: stop recording and release any references to the old back
-  buffers. The sample keeps no back buffer or view between callbacks.
-- `AfterResize`: resume with the new target dimensions from the next frame.
-  Recreate the backend if the destination format or buffer count changed.
-- `DeviceClosing`: shut down the DX12 backend and release the owned heap before
-  returning. This notice also runs before plugin unload. Keep the device
-  listener registered until the loader sends it.
-- `D2RLoaderUnloadPlugin`: destroy the plugin's ImGui context. The loader closes
-  the plugin's text session and removes its listeners. Do not call UI-thread
-  functions from the unload export.
+  buffers, even if `GpuIdle` is clear. The sample keeps no back buffer or view
+  between callbacks. It keeps its own backend objects at this step.
+- `AfterResize`: a size change alone needs no backend rebuild. Use the new
+  dimensions from the next frame. If the target format or back buffer count
+  changed, rebuild only when `GpuIdle` is set. If the flag is clear, stop
+  drawing, log once, and keep the old objects alive until a later notice with
+  `GpuIdle`.
+- `DeviceClosing`: this notice always has `GpuIdle`. Shut down the DX12 backend
+  and release the owned heap directly in the callback. Keep the device listener
+  registered for this notice during teardown and plugin unload.
+- `D2RLoaderUnloadPlugin`: destroy the plugin's ImGui context only if no GPU
+  objects remain. If D2RLoader cannot prove GPU completion during teardown,
+  it skips `DeviceClosing` and keeps the DLL loaded until process exit. Leave
+  the backend, heap, and context alive in that case. Do not release them from
+  a DLL detach handler or static destructor. The loader closes the plugin's
+  text session and removes its listeners. Do not call UI-thread functions from
+  the unload export.
 
 Device notices can run outside the UI thread. D2RLoader serializes the device
 and render callbacks of a plugin. The sample keeps input data on the UI thread
-and does not call ImGui from the input or window listeners. This serialization
-only covers CPU execution. The GraphicsService ABI does not specify when
-recorded commands no longer use the plugin's resources. Before you use the
-sample for a resize that recreates the backend or for unload, confirm that
-D2RLoader has finished or discarded every command that uses those resources.
+and does not call ImGui from the input or window listeners. Callback
+serialization only covers CPU execution. Use the notice flag for GPU lifetime.
+Do not wait or signal the game's queue to reclaim resources.
 
 ## Connect pointer and text input
 
