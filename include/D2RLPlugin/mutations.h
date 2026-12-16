@@ -12,9 +12,15 @@ struct PluginContext;
 
 namespace Mutations {
 
-// A mutation is a byte patch, inline hook, or image relay. Commit applies the
-// staged mutations as a group. If commit fails, D2RLoader tries to restore
-// patches and hooks. Rollback can fail and does not clear written relay bytes.
+// A mutation is a byte patch, inline hook, function wrap, site hook, or image
+// relay. Commit applies the staged mutations as a group. If commit fails,
+// D2RLoader tries to restore patches and hooks. Rollback can fail and does not
+// clear written relay bytes.
+//
+// A function wrap runs plugin code in place of a whole game function, also when
+// D2RLoader replaced that function. A site hook runs a callback with the
+// registers at one instruction inside a game function. Several plugins can wrap
+// one function or hook one site. Use an inline hook only when neither fits.
 //
 // An image relay is a 16-byte slot inside D2R.exe that jumps to plugin code.
 // Use it when a relative call or jump must reach a function outside D2R.exe:
@@ -37,6 +43,14 @@ using OperationHandle   = uint64_t;
 inline constexpr TransactionHandle InvalidTransactionHandle = 0;
 inline constexpr OperationHandle   InvalidOperationHandle   = 0;
 inline constexpr uint32_t          MaxPatchSize             = 1U * 1'024U * 1'024U;
+// Function wraps and site hooks that one load of a plugin can hold, staged or committed.
+inline constexpr uint32_t          MaxFunctionWraps         = 256;
+inline constexpr uint32_t          MaxSiteHooks             = 256;
+// Wrap layers of all plugins on one function.
+inline constexpr uint32_t          MaxFunctionWrapLayers    = 64;
+// Bytes of whole instructions that a site hook displaces.
+inline constexpr uint32_t          MinSiteHookSize          = 5;
+inline constexpr uint32_t          MaxSiteHookSize          = 32;
 
 /// Reports the outcome of a mutation service call.
 /// @origin d2rloader
@@ -66,6 +80,10 @@ enum class Result : uint32_t {
 	RollbackFailed        = 10,
 	/// D2RLoader caught a fault when it read input or wrote output.
 	CallbackFault         = 11,
+	/// The plugin holds the maximum count of function wraps or site hooks, or the function has the maximum count
+	/// of wrap layers.
+	/// @since 0.6.0
+	LimitReached          = 12,
 };
 
 /// Reports the specific cause of a commit failure when D2RLoader has one.
@@ -73,27 +91,48 @@ enum class Result : uint32_t {
 /// @since 0.3.0
 enum class FailureReason : uint32_t {
 	/// No specific failure reason is available. A successful commit also uses this value.
-	None                  = 0,
+	None                   = 0,
 	/// The transaction has no staged operations.
-	EmptyTransaction      = 1,
+	EmptyTransaction       = 1,
 	/// Commit could not resolve or read a patch range, reach a relative target, or accept the relay range.
-	InvalidRange          = 2,
+	InvalidRange           = 2,
 	/// A staged range overlaps another staged range or an existing modification that still conflicts.
-	Overlap               = 3,
+	Overlap                = 3,
 	/// The bytes already at the operation's address differ from its expected bytes.
-	ExpectedBytesMismatch = 4,
+	ExpectedBytesMismatch  = 4,
 	/// D2RLoader could not obtain native hook access for a transaction with an inline hook.
-	NativeHooksRequired   = 5,
+	NativeHooksRequired    = 5,
 	/// D2RLoader could not initialize inline hooks or create a requested hook.
-	HookPreparationFailed = 6,
+	HookPreparationFailed  = 6,
 	/// D2RLoader could not write a patch or relay slot.
-	MemoryWriteFailed     = 7,
+	MemoryWriteFailed      = 7,
 	/// D2RLoader could not schedule or enable the prepared hooks.
-	HookEnableFailed      = 8,
+	HookEnableFailed       = 8,
 	/// D2RLoader could not record an applied operation for diagnostics.
-	TrackingFailed        = 9,
+	TrackingFailed         = 9,
 	/// Commit failed and D2RLoader could not remove all hooks or restore all patch bytes.
-	RollbackFailed        = 10,
+	RollbackFailed         = 10,
+	/// The range is inside a function that D2RLoader replaced. functionStartRva and functionKind of CommitResult
+	/// name the function. Use a function wrap.
+	/// @since 0.6.0
+	ReplacedByLoader       = 11,
+	/// The bytes differ from the expected bytes because D2RLoader patched them.
+	/// @since 0.6.0
+	ChangedByLoader        = 12,
+	/// A change of another plugin is in the range. ownerPluginId of CommitResult names that plugin.
+	/// @since 0.6.0
+	ChangedByPlugin        = 13,
+	/// The replacement that D2RLoader has for the function does not have the revision that the wrap expects.
+	/// @since 0.6.0
+	RevisionMismatch       = 14,
+	/// The address of a function wrap is not the start of a function, or D2RLoader does not permit a wrap of
+	/// that function.
+	/// @since 0.6.0
+	NotWrappable           = 15,
+	/// D2RLoader cannot move the instructions that a site hook displaces, or the expected bytes do not end at
+	/// the end of an instruction.
+	/// @since 0.6.0
+	UnsupportedInstruction = 16,
 };
 
 /// Describes whether D2RLoader reports that a failed commit left the original state restored.
@@ -161,6 +200,8 @@ struct Rel32PatchRequest {
 	Rel32PatchKind kind;
 	/// The destination as a byte offset from the base of D2R.exe. Use a relay RVA for a destination outside D2R.exe.
 	/// The same plugin must have staged the relay in this transaction or written it in one that is still committed.
+	/// A destination inside the module of the calling plugin needs no relay: give its address minus the base of
+	/// D2R.exe. D2RLoader then stages the relay slot itself, and the slot counts toward the limit of the plugin.
 	uint64_t       targetRva;
 	/// The total number of bytes to write, including the instruction and any NOPs. Supply 5 through MaxPatchSize bytes.
 	uint32_t       size;
@@ -210,9 +251,176 @@ struct RelayRequest {
 	const void* target;
 };
 
+/// Describes a function wrap. The plugin fills this structure for stageFunctionWrap.
+///
+/// The wrapper runs in place of the game function for each call that code of D2R.exe makes. It calls the pointer
+/// from getFunctionWrapNext to continue, with the same or with changed arguments, and it can change the result.
+/// A wrapper that does not call that pointer replaces the function.
+///
+/// Several plugins can wrap one function. A higher priority runs first. For an equal priority, the plugin that
+/// loaded first runs first, then the wrap that was committed first. The last layer continues with the code that
+/// ran before the first wrap: the game function, or the replacement of D2RLoader. A wrap works for each
+/// FunctionKind. An inline hook at the start of a native function is a layer with priority 0.
+///
+/// Calls that D2RLoader code makes to its own replacement do not run the wrapper. A function of the kind
+/// FunctionKind::Redirected is the exception: its wrapper is at the old body, so it runs only when D2RLoader calls
+/// the old function, and not for the calls of the game. D2RLoader cannot catch a fault in a wrapper, because the
+/// game calls it directly.
+/// @origin d2rloader
+/// @since 0.6.0
+struct FunctionWrapRequest {
+	/// The size of this structure in bytes. Set it to FunctionWrapRequestSize.
+	uint32_t structSize;
+	/// Function wrap flags. Set this field to zero.
+	uint32_t flags;
+	/// The place of the wrapper among the wrappers of the function. A higher value runs first.
+	int32_t  priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t reserved;
+	/// The start of the function, as a byte offset from the base of D2R.exe. For a function that D2RLoader
+	/// replaced, give the address of the game function, not an address of D2RCore.
+	uint64_t functionRva;
+	/// The revision of the replacement that the plugin reviewed, from FunctionInfo. Commit refuses a different
+	/// revision. Zero accepts each revision and each native function.
+	uint32_t expectedRevision;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t reserved2;
+	/// The wrapper: a function with the calling convention, the arguments, and the result of the game function.
+	/// It must not be null. Keep it valid until the transaction is reverted or the plugin unloads.
+	void*    wrapper;
+};
+
+/// A 128-bit XMM register in a SiteContext.
+/// @origin d2rloader
+/// @since 0.6.0
+struct SiteVector {
+	/// Bits 0 to 63 of the register.
+	uint64_t low;
+	/// Bits 64 to 127 of the register.
+	uint64_t high;
+};
+
+/// The registers of the game thread at a site hook. D2RLoader fills it and gives it to a SiteHookCallback.
+///
+/// The callback can change each general register except rsp, each XMM register, and the status flags. D2RLoader
+/// loads the changed values before the game continues. The pointer is valid only during the callback.
+///
+/// D2RLoader keeps the upper halves of the YMM registers, and the callback cannot change them. It does not keep
+/// AVX-512 state.
+/// @origin d2rloader
+/// @since 0.6.0
+struct SiteContext {
+	/// The size of this structure in bytes. D2RLoader sets it to SiteContextSize.
+	uint32_t   structSize;
+	/// Flags of the context. D2RLoader sets this field to zero.
+	uint32_t   flags;
+	/// The address of the hooked instruction, as a byte offset from the base of D2R.exe. A change has no effect.
+	uint64_t   rva;
+	/// Zero when the callback starts. Then the displaced instructions run and the game continues after them. Set
+	/// it to the RVA of an instruction of the same function to continue there. Then the displaced instructions do
+	/// not run. It must not be inside the displaced bytes after their first byte. D2RLoader ignores a value that
+	/// breaks these rules. The value of the last callback that sets it wins.
+	uint64_t   resumeRva;
+	/// The RFLAGS value at the site. D2RLoader loads only the status flags CF, PF, AF, ZF, SF, and OF from it.
+	uint64_t   rflags;
+	/// The RAX register.
+	uint64_t   rax;
+	/// The RCX register.
+	uint64_t   rcx;
+	/// The RDX register.
+	uint64_t   rdx;
+	/// The RBX register.
+	uint64_t   rbx;
+	/// The stack pointer at the site. Read the stack of the game function through it. A change has no effect.
+	uint64_t   rsp;
+	/// The RBP register.
+	uint64_t   rbp;
+	/// The RSI register.
+	uint64_t   rsi;
+	/// The RDI register.
+	uint64_t   rdi;
+	/// The R8 register.
+	uint64_t   r8;
+	/// The R9 register.
+	uint64_t   r9;
+	/// The R10 register.
+	uint64_t   r10;
+	/// The R11 register.
+	uint64_t   r11;
+	/// The R12 register.
+	uint64_t   r12;
+	/// The R13 register.
+	uint64_t   r13;
+	/// The R14 register.
+	uint64_t   r14;
+	/// The R15 register.
+	uint64_t   r15;
+	/// The registers XMM0 to XMM15.
+	SiteVector xmm[16];
+};
+
+/// Runs at a site hook, before the displaced instructions, on the thread that runs the hooked game code.
+///
+/// The callback must return quickly and must not unload its plugin. D2RLoader catches a fault in the callback,
+/// writes the plugin ID to the log, restores the registers of before the callback, and does not call this
+/// registration again. A fault does not stop the game.
+/// @param site The registers at the site. The callback can change them. The pointer is valid only during the call.
+/// @param userData The pointer that the plugin gave in SiteHookRequest.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.6.0
+using SiteHookCallback = void(__cdecl*)(SiteContext* site, void* userData) noexcept;
+
+/// Describes a site hook. The plugin fills this structure for stageSiteHook.
+///
+/// A site hook runs a callback at one instruction inside a function of D2R.exe. D2RLoader generates the code that
+/// saves the registers, calls the callback, loads the registers, runs the displaced instructions, and continues.
+/// It also registers the unwind data of that code, so a crash report and an exception pass through it. The plugin
+/// allocates no memory.
+///
+/// Several plugins can hook one site when rva and the expected bytes are equal. The callbacks run by priority,
+/// then by plugin load order, then by commit order. The site must be in the code of the game, outside each
+/// function that D2RLoader replaced and outside the sections that D2RLoader added. An exception in a displaced
+/// instruction, or one that passes through a displaced call instruction, does not reach an exception handler of
+/// the hooked function.
+///
+/// D2RLoader catches a fault in the callback and writes the plugin ID to the log. After its first fault, the
+/// callback of this registration is not called again. The game continues.
+/// @origin d2rloader
+/// @since 0.6.0
+struct SiteHookRequest {
+	/// The size of this structure in bytes. Set it to SiteHookRequestSize.
+	uint32_t         structSize;
+	/// Site hook flags. Set this field to zero.
+	uint32_t         flags;
+	/// The place of the callback among the callbacks of the site. A higher value runs first.
+	int32_t          priority;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t         reserved;
+	/// The address of the first displaced instruction, as a byte offset from the base of D2R.exe.
+	uint64_t         rva;
+	/// The bytes of the instructions that the hook displaces. Supply a nonnull pointer to expectedSize bytes.
+	/// D2RLoader copies them during staging.
+	const void*      expectedBytes;
+	/// The number of bytes in expectedBytes: MinSiteHookSize (5) to MaxSiteHookSize (32) bytes of whole
+	/// instructions.
+	uint32_t         expectedSize;
+	/// Reserved for future use. Set this field to zero.
+	uint32_t         reserved2;
+	/// The function to call at the site. It must not be null.
+	SiteHookCallback callback;
+	/// A plugin pointer that D2RLoader passes unchanged to the callback. It can be null.
+	void*            userData;
+};
+
 /// Receives the result of commit. The plugin sets structSize, and D2RLoader fills the structure.
 ///
 /// Check the return value as well. D2RLoader can fail to read or write the result structure.
+///
+/// D2RLoader fills the fields that structSize covers. A caller that sets structSize to less than CommitResultSize
+/// gets ExpectedBytesMismatch or Overlap as failureReason in place of ReplacedByLoader, ChangedByLoader, and
+/// ChangedByPlugin.
 /// @origin d2rloader
 /// @since 0.3.0
 struct CommitResult {
@@ -227,18 +435,37 @@ struct CommitResult {
 	FailureReason   failureReason;
 	/// The handle of the operation associated with the failure, or InvalidOperationHandle if none was identified.
 	OperationHandle operation;
+	/// For ReplacedByLoader, the start of the replaced function as a byte offset from the base of D2R.exe.
+	/// Otherwise zero.
+	/// @since 0.6.0
+	uint64_t        functionStartRva;
+	/// For ReplacedByLoader, the kind of the replaced function. Otherwise FunctionKind::Unknown.
+	/// @since 0.6.0
+	FunctionKind    functionKind;
+	/// Reserved for future use. D2RLoader sets this field to zero.
+	/// @since 0.6.0
+	uint32_t        reserved;
+	/// For ChangedByPlugin, the null-terminated ID of the plugin that changed the bytes. When several plugins
+	/// changed them, it is the first that D2RLoader found. Otherwise an empty string.
+	/// @since 0.6.0
+	char            ownerPluginId[64];
 };
 
-inline constexpr uint32_t BytePatchRequestSize          = static_cast<uint32_t>(sizeof(BytePatchRequest));
-inline constexpr uint32_t BytePatchRequestRequiredSize  = BytePatchRequestSize;
-inline constexpr uint32_t Rel32PatchRequestSize         = static_cast<uint32_t>(sizeof(Rel32PatchRequest));
-inline constexpr uint32_t Rel32PatchRequestRequiredSize = Rel32PatchRequestSize;
-inline constexpr uint32_t InlineHookRequestSize         = static_cast<uint32_t>(sizeof(InlineHookRequest));
-inline constexpr uint32_t InlineHookRequestRequiredSize = InlineHookRequestSize;
-inline constexpr uint32_t RelayRequestSize              = static_cast<uint32_t>(sizeof(RelayRequest));
-inline constexpr uint32_t RelayRequestRequiredSize      = RelayRequestSize;
-inline constexpr uint32_t CommitResultSize              = static_cast<uint32_t>(sizeof(CommitResult));
-inline constexpr uint32_t CommitResultRequiredSize      = CommitResultSize;
+inline constexpr uint32_t BytePatchRequestSize            = static_cast<uint32_t>(sizeof(BytePatchRequest));
+inline constexpr uint32_t BytePatchRequestRequiredSize    = BytePatchRequestSize;
+inline constexpr uint32_t Rel32PatchRequestSize           = static_cast<uint32_t>(sizeof(Rel32PatchRequest));
+inline constexpr uint32_t Rel32PatchRequestRequiredSize   = Rel32PatchRequestSize;
+inline constexpr uint32_t InlineHookRequestSize           = static_cast<uint32_t>(sizeof(InlineHookRequest));
+inline constexpr uint32_t InlineHookRequestRequiredSize   = InlineHookRequestSize;
+inline constexpr uint32_t RelayRequestSize                = static_cast<uint32_t>(sizeof(RelayRequest));
+inline constexpr uint32_t RelayRequestRequiredSize        = RelayRequestSize;
+inline constexpr uint32_t FunctionWrapRequestSize         = static_cast<uint32_t>(sizeof(FunctionWrapRequest));
+inline constexpr uint32_t FunctionWrapRequestRequiredSize = FunctionWrapRequestSize;
+inline constexpr uint32_t SiteHookRequestSize             = static_cast<uint32_t>(sizeof(SiteHookRequest));
+inline constexpr uint32_t SiteHookRequestRequiredSize     = SiteHookRequestSize;
+inline constexpr uint32_t SiteContextSize                 = static_cast<uint32_t>(sizeof(SiteContext));
+inline constexpr uint32_t CommitResultSize                = static_cast<uint32_t>(sizeof(CommitResult));
+inline constexpr uint32_t CommitResultRequiredSize        = static_cast<uint32_t>(offsetof(CommitResult, operation) + sizeof(OperationHandle));
 
 using BeginTransactionFn      = Result(__cdecl*)(const PluginContext* context, TransactionHandle* transaction) noexcept;
 using StageBytePatchFn        = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, const BytePatchRequest* request, OperationHandle* operation) noexcept;
@@ -248,6 +475,10 @@ using CommitFn                = Result(__cdecl*)(const PluginContext* context, T
 using GetInlineHookOriginalFn = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, OperationHandle operation, void** original) noexcept;
 using CancelTransactionFn     = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction) noexcept;
 using StageRelayFn            = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, const RelayRequest* request, OperationHandle* operation, uint64_t* relayRva) noexcept;
+using StageFunctionWrapFn     = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, const FunctionWrapRequest* request, OperationHandle* operation) noexcept;
+using GetFunctionWrapNextFn   = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, OperationHandle operation, void** next) noexcept;
+using StageSiteHookFn         = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction, const SiteHookRequest* request, OperationHandle* operation) noexcept;
+using RevertTransactionFn     = Result(__cdecl*)(const PluginContext* context, TransactionHandle transaction) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(FailureReason) == sizeof(uint32_t));
@@ -262,7 +493,27 @@ static_assert(sizeof(Rel32PatchRequest) == 48);
 static_assert(sizeof(InlineHookRequest) == 48);
 static_assert(sizeof(RelayRequest) == 16);
 static_assert(offsetof(RelayRequest, target) == 8);
-static_assert(sizeof(CommitResult) == 24);
+static_assert(std::is_standard_layout_v<FunctionWrapRequest> && std::is_trivially_copyable_v<FunctionWrapRequest>);
+static_assert(std::is_standard_layout_v<SiteHookRequest> && std::is_trivially_copyable_v<SiteHookRequest>);
+static_assert(std::is_standard_layout_v<SiteContext> && std::is_trivially_copyable_v<SiteContext>);
+static_assert(sizeof(FunctionWrapRequest) == 40);
+static_assert(offsetof(FunctionWrapRequest, functionRva) == 16);
+static_assert(offsetof(FunctionWrapRequest, wrapper) == 32);
+static_assert(sizeof(SiteHookRequest) == 56);
+static_assert(offsetof(SiteHookRequest, expectedBytes) == 24);
+static_assert(offsetof(SiteHookRequest, callback) == 40);
+static_assert(sizeof(SiteVector) == 16);
+static_assert(sizeof(SiteContext) == 416);
+static_assert(offsetof(SiteContext, rflags) == 24);
+static_assert(offsetof(SiteContext, rax) == 32);
+static_assert(offsetof(SiteContext, rsp) == 64);
+static_assert(offsetof(SiteContext, r15) == 152);
+static_assert(offsetof(SiteContext, xmm) == 160);
+static_assert(CommitResultRequiredSize == 24);
+static_assert(offsetof(CommitResult, functionStartRva) == 24);
+static_assert(offsetof(CommitResult, functionKind) == 32);
+static_assert(offsetof(CommitResult, ownerPluginId) == 40);
+static_assert(sizeof(CommitResult) == 104);
 
 }
 
@@ -365,22 +616,30 @@ struct MutationService {
 	/// restore the changes, and rollback can fail. A relay slot keeps its bytes after rollback once D2RLoader starts
 	/// writing it. Cancel the failed transaction to release it and retry any cleanup that is still necessary.
 	///
-	/// While the plugin loads, a commit with a staged inline hook must come from the thread that loads the plugin.
+	/// While the plugin loads, a commit with a staged inline hook, function wrap, or site hook must come from the
+	/// thread that loads the plugin. D2RLoader writes one log line for a refused operation, with the name of the
+	/// function when it knows it.
 	/// @param context The plugin context. It must not be null.
 	/// @param transaction A transaction handle from beginTransaction.
 	/// @param result A writable pointer that receives the outcome and, when available, the failure reason and operation
 	/// handle. Set structSize to CommitResultSize before the call.
 	/// @retval Success The transaction committed and all staged operations are active.
 	/// @retval Conflict An operation overlaps another operation in this transaction, a committed or partially restored
-	/// transaction, or an existing tracked modification.
+	/// transaction, or an existing tracked modification. Also: an inline hook or a site hook is inside a function
+	/// that D2RLoader replaced, a site hook overlaps a site hook with a different range or different bytes, or a
+	/// function wrap expects a different revision.
 	/// @retval ExpectedBytesMismatch The bytes at an operation's address do not match its expected bytes.
 	/// @retval CommitFailed Hook preparation, a memory write, hook activation, or change tracking failed.
 	/// The rollback succeeded.
 	/// @retval RollbackFailed D2RLoader could not restore the changes after a commit failure.
-	/// @retval Unsupported The transaction has an inline hook and the plugin did not declare PluginFlags::NativeHooks,
-	/// or the transaction has an inline hook and the call came from a different thread while the plugin loads.
+	/// @retval Unsupported The transaction has an inline hook, function wrap, or site hook, and the plugin did not
+	/// declare PluginFlags::NativeHooks or the call came from a different thread while the plugin loads. Also: a
+	/// function wrap names an address that D2RLoader cannot wrap, or D2RLoader cannot move the instructions of a
+	/// site hook.
+	/// @retval LimitReached A function already has 64 wrap layers.
 	/// @retval InvalidArgument context or result is null, structSize is too small, an address is outside D2R.exe,
-	/// a patch violates the relay slot rules, or a relative target is out of reach.
+	/// a patch violates the relay slot rules, a site hook is outside the code of the game, or a relative target is
+	/// out of reach.
 	/// @retval NotFound The transaction does not exist or belongs to a different plugin.
 	/// @retval InvalidState The transaction is empty or is no longer in the staging state.
 	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
@@ -413,7 +672,8 @@ struct MutationService {
 
 	/// Cancels a transaction that did not commit. It retries cleanup if an earlier rollback failed.
 	///
-	/// Cancel frees unwritten relay slots. Successful changes remain until the plugin unloads.
+	/// Cancel frees unwritten relay slots. The changes of a committed transaction remain until revertTransaction
+	/// or until the plugin unloads.
 	/// @param context The plugin context. It must not be null.
 	/// @param transaction The handle of the transaction to cancel.
 	/// @retval Success D2RLoader removed the transaction.
@@ -457,19 +717,131 @@ struct MutationService {
 	/// @when any
 	/// @since 0.5.0
 	Mutations::StageRelayFn stageRelay;
+
+	/// Stages a function wrap. It copies the request without changing game memory.
+	///
+	/// Commit checks the function: its address must be the start of a function that D2RLoader permits to wrap, and
+	/// its revision must match expectedRevision when that is not zero. After commit succeeds, use getFunctionWrapNext
+	/// for the pointer that continues the call. While the plugin loads, call it from the thread that loads the plugin.
+	///
+	/// A plugin can hold up to 256 function wraps, staged or committed. One function can have up to 64 layers of all
+	/// plugins.
+	/// @param context The plugin context. The plugin must declare PluginFlags::NativeHooks.
+	/// @param transaction A transaction handle from beginTransaction.
+	/// @param request The wrap request. Set structSize to FunctionWrapRequestSize and wrapper to a function with the
+	/// ABI of the game function.
+	/// @param operation A writable pointer that receives the staged operation handle.
+	/// @retval Success The wrap is staged and operation has its handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, the plugin did not declare PluginFlags::NativeHooks,
+	/// or the call came from a different thread while the plugin loads.
+	/// @retval InvalidArgument context, request, operation, or wrapper is null, structSize is too small, or D2RLoader
+	/// could not initialize operation.
+	/// @retval LimitReached The plugin already holds 256 function wraps.
+	/// @retval NotFound The transaction does not exist or belongs to a different plugin.
+	/// @retval InvalidState The transaction no longer accepts staged operations.
+	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
+	/// @retval CallbackFault D2RLoader could not read the request or could not write the new handle.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it staged the wrap.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Mutations::StageFunctionWrapFn stageFunctionWrap;
+
+	/// Gets the pointer that continues a wrapped call: the next wrapper of the function, or the function itself.
+	///
+	/// The pointer is available only after commit succeeds. It has the ABI of the game function. It does not change
+	/// while the wrap exists, also when another plugin adds or removes a layer. Do not call it after the transaction
+	/// is reverted.
+	/// @param context The plugin context. It must not be null.
+	/// @param transaction The handle of the committed transaction.
+	/// @param operation The handle from stageFunctionWrap for this transaction.
+	/// @param next A writable pointer that receives the pointer to call.
+	/// @retval Success next has the pointer to call.
+	/// @retval NotFound The transaction does not exist or belongs to a different plugin, or operation is not a function
+	/// wrap in this transaction.
+	/// @retval InvalidState The transaction did not commit successfully.
+	/// @retval InvalidArgument context or next is null, or D2RLoader could not initialize next to null.
+	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
+	/// @retval CallbackFault D2RLoader could not write the pointer after it initialized next.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it retrieved the pointer.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Mutations::GetFunctionWrapNextFn getFunctionWrapNext;
+
+	/// Stages a site hook. It copies the request and the expected bytes without changing game memory.
+	///
+	/// Commit checks the site: the bytes must match, the range must hold whole instructions that D2RLoader can move,
+	/// and it must be in the code of the game, outside each function that D2RLoader replaced. While the plugin
+	/// loads, call it from the thread that loads the plugin.
+	///
+	/// A plugin can hold up to 256 site hooks, staged or committed.
+	/// @param context The plugin context. The plugin must declare PluginFlags::NativeHooks.
+	/// @param transaction A transaction handle from beginTransaction.
+	/// @param request The site hook request. Set structSize to SiteHookRequestSize. Supply 5 to 32 expected bytes and
+	/// a non-null callback.
+	/// @param operation A writable pointer that receives the staged operation handle.
+	/// @retval Success The site hook is staged and operation has its handle.
+	/// @retval Unsupported flags, reserved, or reserved2 is not zero, the plugin did not declare PluginFlags::NativeHooks,
+	/// or the call came from a different thread while the plugin loads.
+	/// @retval InvalidArgument context, request, operation, expectedBytes, or callback is null, structSize is too small,
+	/// expectedSize is outside 5 to 32 bytes, or D2RLoader could not initialize operation.
+	/// @retval LimitReached The plugin already holds 256 site hooks.
+	/// @retval NotFound The transaction does not exist or belongs to a different plugin.
+	/// @retval InvalidState The transaction no longer accepts staged operations.
+	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
+	/// @retval CallbackFault D2RLoader could not read the request or expected bytes, or could not write the new handle.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it staged the site hook.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Mutations::StageSiteHookFn stageSiteHook;
+
+	/// Removes the hooks, wraps, and site hooks of one committed transaction and restores its bytes, in reverse order.
+	///
+	/// A plugin can so turn a feature off while the game runs. The call waits until no other thread runs a site
+	/// callback of the transaction, so do not hold a lock that such a callback takes. A thread that is inside a
+	/// wrapper or a hook function of the transaction continues safely. A written relay slot keeps its bytes and
+	/// counts toward the limit of the plugin. After Success the transaction handle is not valid.
+	/// @param context The plugin context. It must not be null.
+	/// @param transaction The handle of a committed transaction of the plugin.
+	/// @retval Success D2RLoader restored each change and removed the transaction.
+	/// @retval InvalidState The transaction is not committed. Use cancelTransaction for it.
+	/// @retval RollbackFailed D2RLoader could not restore each change. The transaction remains. Call
+	/// cancelTransaction to try the cleanup again.
+	/// @retval InvalidArgument context is null.
+	/// @retval NotFound The transaction does not exist or belongs to a different plugin.
+	/// @retval OwnerInactive D2RLoader could not acquire access for a loading or active plugin from context.
+	/// @retval Unavailable D2RLoader caught a C++ exception while it reverted the transaction.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Mutations::RevertTransactionFn revertTransaction;
 };
 
-inline constexpr uint32_t MutationServiceSize               = static_cast<uint32_t>(sizeof(MutationService));
-inline constexpr uint32_t MutationServiceRequiredSize       = static_cast<uint32_t>(offsetof(MutationService, cancelTransaction) + sizeof(Mutations::CancelTransactionFn));
-inline constexpr uint32_t MutationServiceStageRelayFieldEnd = static_cast<uint32_t>(offsetof(MutationService, stageRelay) + sizeof(Mutations::StageRelayFn));
+inline constexpr uint32_t MutationServiceSize                        = static_cast<uint32_t>(sizeof(MutationService));
+inline constexpr uint32_t MutationServiceRequiredSize                = static_cast<uint32_t>(offsetof(MutationService, cancelTransaction) + sizeof(Mutations::CancelTransactionFn));
+inline constexpr uint32_t MutationServiceStageRelayFieldEnd          = static_cast<uint32_t>(offsetof(MutationService, stageRelay) + sizeof(Mutations::StageRelayFn));
+inline constexpr uint32_t MutationServiceStageFunctionWrapFieldEnd   = static_cast<uint32_t>(offsetof(MutationService, stageFunctionWrap) + sizeof(Mutations::StageFunctionWrapFn));
+inline constexpr uint32_t MutationServiceGetFunctionWrapNextFieldEnd = static_cast<uint32_t>(offsetof(MutationService, getFunctionWrapNext) + sizeof(Mutations::GetFunctionWrapNextFn));
+inline constexpr uint32_t MutationServiceStageSiteHookFieldEnd       = static_cast<uint32_t>(offsetof(MutationService, stageSiteHook) + sizeof(Mutations::StageSiteHookFn));
+inline constexpr uint32_t MutationServiceRevertTransactionFieldEnd   = static_cast<uint32_t>(offsetof(MutationService, revertTransaction) + sizeof(Mutations::RevertTransactionFn));
 
 inline auto HasMutationServiceField(const MutationService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == MutationService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<MutationService> && std::is_trivially_copyable_v<MutationService>);
-static_assert(sizeof(MutationService) == 72);
+static_assert(sizeof(MutationService) == 104);
 static_assert(MutationServiceRequiredSize == 64);
 static_assert(MutationServiceStageRelayFieldEnd == 72);
+static_assert(MutationServiceStageFunctionWrapFieldEnd == 80);
+static_assert(MutationServiceGetFunctionWrapNextFieldEnd == 88);
+static_assert(MutationServiceStageSiteHookFieldEnd == 96);
+static_assert(MutationServiceRevertTransactionFieldEnd == 104);
 
 }
