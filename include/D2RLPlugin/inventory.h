@@ -987,8 +987,8 @@ struct InventoryService {
 	/// @retval Conflict The cursor is occupied on a take, or the placement is blocked or cannot fit.
 	/// A cursor state that does not permit placement can also cause this result.
 	/// @retval NotFound The page registration or source item does not exist.
-	/// @retval Busy The registration is not active, another move holds the transaction lock, or the page changed
-	/// before the move.
+	/// @retval Busy The page is inactive or changed, another move holds the lock, or a pending operation needs
+	/// the item, its place or the inventory storage that the move would change.
 	/// @retval Unsupported The game is not local or hosted, flags is not zero, or the page, player, grid, or item state
 	/// does not support this move.
 	/// @retval InvalidArgument handle is InvalidHandle, request is null, structSize is too small, the move kind is invalid,
@@ -1136,6 +1136,7 @@ struct InventoryService {
 	/// Lists items in a player's inventory and available shared stash. The inventory includes the cursor and equipment.
 	///
 	/// The game thread reads server units. The UI thread reads client units. The callback runs on the calling thread.
+	/// During host item preparation, the list reflects the changes so far. Fully consumed items no longer appear.
 	/// @param context The plugin context.
 	/// @param player The player handle owned by this plugin.
 	/// @param filter Null to include all containers in the search. Otherwise set structSize to ItemFilterSize and
@@ -1163,6 +1164,8 @@ struct InventoryService {
 	/// The game thread reads server units. The UI thread reads client units. The callback runs on the calling thread.
 	/// Each ItemInfo has container Ground and its x and y give the ground position. A listed item can be too far for
 	/// pickUpGroundItem.
+	/// A host callback can see a new pile of excess gold before it enters the game. On publication its handles
+	/// still work. If discarded, its ItemHandle becomes stale and its UnitHandle gives NotFound in this game.
 	/// @param context The plugin context.
 	/// @param player The player handle owned by this plugin.
 	/// @param filter Null to include Ground. Otherwise set structSize to ItemFilterSize and flags and reserved to zero.
@@ -1222,9 +1225,10 @@ struct InventoryService {
 	/// @retval Success The enumeration ended, including when there were no matches or the callback returned Stop.
 	/// @retval WrongThread The thread has neither host scope nor client scope.
 	/// @retval InvalidArgument context or callback is null, or owner is malformed.
-	/// @retval Unsupported The owner kind cannot have an inventory.
+	/// @retval Unsupported The owner is visible but cannot have an inventory, for example a missile.
 	/// @retval StaleHandle The handle belongs to a different game session.
 	/// @retval NotFound The owner is not present in the calling scope.
+	/// This includes a missile or gold pile discarded during item preparation in this game.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
 	/// @retval Unavailable The game session or inventory data is unavailable, or the enumeration could not finish.
 	/// @retval CallbackFault The call faulted or the callback returned an invalid action.
@@ -1472,7 +1476,7 @@ struct InventoryService {
 	/// checks. The client must receive the first matching reply before ItemMoveTimeoutMilliseconds (5 seconds)
 	/// elapse from that point. For a positive receipt, it must also confirm the matching change before that same
 	/// deadline. The callback can arrive later.
-	/// Only a walk to a ground item or a socket retry can give Pending. The first timely Pending reply frees the
+	/// Only a walk to a ground item or a cursor-to-socket retry can give Pending. The first timely Pending frees the
 	/// slot for the next request. The final reply must arrive before 30 seconds elapse from that first Pending
 	/// reply. Further Pending replies do not extend the deadline.
 	///
