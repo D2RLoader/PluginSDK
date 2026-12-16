@@ -686,7 +686,9 @@ struct WorldService {
 	/// Moves a host player to an active point or a stock arrival place.
 	///
 	/// A point needs a clear, active room in the same act. A missing room or a blocked point gives NotFound.
-	/// With no point, a town or waypoint level uses stock arrival, including across acts. Other levels give Unsupported.
+	/// With no point, the destination must be the town in the act's ActInfo row or a level with a waypoint.
+	/// This also works across acts. The waypoint need not be active. Registering a town does not add a stock arrival.
+	/// Classic games cannot enter Act V.
 	/// A point in another act gives Unsupported. Travel to that act first, then move to the point within the act.
 	/// This call does not test whether the character has reached the act. The plugin must make that check if needed.
 	/// If the arrival area is fully blocked, stock travel can fail after changing client state, Classic pets, and skill state.
@@ -711,20 +713,28 @@ struct WorldService {
 	/// @since 0.6.0
 	World::MovePlayerToLevelFn movePlayerToLevel;
 
-	/// Reveals a fully loaded level on the local player's automap.
-	/// To reveal a map for a remote player, send a message with NetworkService::sendToClient.
-	/// The client part of the plugin then calls revealLevelMap for its local player.
+	/// Requests a level reveal on one player's automap. A host can select its own player or a remote player.
+	///
+	/// On the game thread, the host submits a request only for the selected player's client. That client must support
+	/// the request. Every room of the level must be active on the host and list that client. This also applies when
+	/// the game and UI threads are the same. Success does not confirm delivery or a change to the client's map.
+	///
+	/// On the UI thread outside a host game call, use the local player. Both this call and a request from the host
+	/// require the selected player to be local when the client applies the reveal. The level must be in that player's
+	/// current act with every room active. The client checks all rooms before it changes the map. It discards a host
+	/// request if these checks fail. A refusal changes no room. The call does not load rooms or reveal later rooms.
 	/// @param context The plugin context.
-	/// @param player The local player's unit handle.
-	/// @param levelId The level to reveal.
-	/// @retval Success The local automap shows the level.
-	/// @retval Unsupported The player is remote or the full level is unavailable to the local client.
-	/// @retval NotFound The player no longer exists.
-	/// @retval InvalidArgument An argument or level ID is invalid.
+	/// @param player The selected player's unit handle.
+	/// @param levelId A level in the player's current act, from 1 to 65535.
+	/// @retval Success The host submitted the request to the game queue, or the local call ran the reveal for each room.
+	/// @retval Unsupported The level is unavailable, the client lacks support, or a client call selected a remote player.
+	/// @retval NotFound The unit is missing or the host has no active client for this player.
+	/// @retval InvalidArgument The context is null, the handle is invalid, the unit is not a player, or the ID is invalid.
 	/// @retval StaleHandle The unit handle belongs to a game session that ended.
 	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
-	/// @retval WrongThread The call does not run on the local game or UI thread.
-	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval WrongThread The call came from neither the game thread nor the UI thread.
+	/// @retval ActionFailed The host could not complete the queue call. Delivery is unknown.
+	/// @retval CallbackFault D2RLoader caught a fault. A fault during a local reveal can leave some rooms visible.
 	/// @side shared
 	/// @thread ui-or-game
 	/// @when active
