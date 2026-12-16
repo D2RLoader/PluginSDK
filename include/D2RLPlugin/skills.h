@@ -75,7 +75,7 @@ struct SkillEntry {
 	int32_t    baseLevel;
 	/// The level with bonuses, as the game calculates it for the unit.
 	int32_t    effectiveLevel;
-	/// The charge value of the entry as the game stores it. Zero for an entry without charges.
+	/// The current number of charges of the entry, not the maximum. Zero for an entry without charges.
 	int32_t    charges;
 	/// Reserved. D2RLoader sets it to zero.
 	int32_t    reserved;
