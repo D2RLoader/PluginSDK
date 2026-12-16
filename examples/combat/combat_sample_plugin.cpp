@@ -20,6 +20,28 @@ static constexpr uint32_t ProcCooldown    = 25;
 // also clears this map when a game ends.
 static std::unordered_map<uint64_t, uint32_t> lastCasts;
 
+// Register a timed state listener with ListenerSelectCurse. Call this after checking
+// the target's StatListInfo rows. Older hosts return Unsupported for this flag.
+// Supply the limit from the caster's stats and the listId to retire at that limit.
+// Leave this sample policy unregistered: the mod chooses the stat and the curse rows.
+[[maybe_unused]] static void LimitCurses(D2RL::Combat::TimedStateEvent* event, uint32_t limit, uint64_t recast, uint64_t retire) noexcept {
+	using namespace D2RL::Combat;
+	if (!HasTimedStateEventField(event, TimedStateEventReplaceCurseListFieldEnd)) return;
+	if (event->isCurse == 0 || event->action != StateAction::Native) return;
+	if (event->hasExisting != 0) return;
+	if (recast != 0) {
+		event->action           = StateAction::ReplaceExisting;
+		event->replaceCurseList = recast;
+	} else if (event->sameKindCount < limit) {
+		event->action = StateAction::AddSeparate;
+	} else if (limit != 0 && retire != 0) {
+		event->action           = StateAction::ReplaceExisting;
+		event->replaceCurseList = retire;
+	} else {
+		event->action = StateAction::Reject;
+	}
+}
+
 // Crushing Blow on a player removes at most 50 life. Life uses 8.8 fixed point.
 static void __cdecl LimitCrushingBlow(const D2RL::PluginContext*, D2RL::Combat::CrushingBlowEvent* event, void*) noexcept {
 	if (event->target.type != D2RL::Lifecycle::UnitType::Player) return;
