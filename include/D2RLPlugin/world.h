@@ -966,7 +966,10 @@ struct WorldService {
 	/// @param request The source and destination. Set structSize to PortalRequestSize.
 	/// @param result Receives the two handles. Set structSize to PortalResultSize.
 	/// @retval Success The host created both portals.
-	/// @retval ActionFailed The stock portal creation did not finish. The game may have activated the destination room.
+	/// @retval Busy The source placement checks passed, but another operation has reserved this game's random
+	/// seed for creation. The host did not start creating the portals.
+	/// @retval ActionFailed The game could not place the source portal, finish creating the pair or find the
+	/// second portal. The game may have activated the destination room.
 	/// @retval Unsupported The target is in another act or the owner cannot use the requested route.
 	/// @retval InvalidArgument An argument or level ID is invalid.
 	/// @retval NotFound The source room or owner is missing.
