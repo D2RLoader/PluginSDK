@@ -208,7 +208,7 @@ static_assert(sizeof(ItemInteractionListener) == 40);
 enum class ItemDecision : uint32_t {
 	/// Keep the game's own answer. This is the value when the event reaches the first listener.
 	Native = 0,
-	/// Say no, also when the game says yes.
+	/// Say no, also when the game says yes. This value is invalid for ItemUseEvent.
 	Deny   = 1,
 	/// Say yes, also when the game says no.
 	Allow  = 2,
@@ -463,7 +463,7 @@ enum class ItemUseTarget : uint32_t {
 	Item      = 2,
 };
 
-/// Describes an attempted item use. D2RLoader fills the event and the plugin can edit decision during the callback.
+/// Describes a use that the Uninterruptable state blocks. D2RLoader fills the event for a living player only.
 /// @origin d2rloader
 /// @since 0.6.0
 struct ItemUseEvent {
@@ -481,11 +481,11 @@ struct ItemUseEvent {
 	UnitHandle    item;
 	/// The game's four-byte base item code. Compare it with Items::MakeItemCode.
 	uint32_t      code;
-	/// The kind of target of the use.
+	/// The host reports the target of the final command. The client checks the item before sending and reports Self.
 	ItemUseTarget target;
-	/// One if the player is in the Uninterruptable state, otherwise zero.
+	/// Always one. The player has the Uninterruptable state (54).
 	uint32_t      uninterruptable;
-	/// Starts at Native. Deny refuses a host command. Allow passes only the Uninterruptable check.
+	/// Starts at Native, which keeps the block. Allow passes only the state check for this use. Deny is invalid.
 	ItemDecision  decision;
 };
 
@@ -542,7 +542,7 @@ struct ItemGenerationEvent {
 	UnitHandle     player;
 	/// The item level used to generate the item. The plugin can change it before the roll.
 	uint32_t       itemLevel;
-	/// The item quality for generation. The plugin can change it before the roll.
+	/// Leave the game's quality unchanged, or select a value from Inferior to Crafted before the roll.
 	Items::Quality quality;
 	/// Native keeps the game's roll. Allow makes the item ethereal. Deny makes it not ethereal.
 	ItemDecision   ethereal;
@@ -669,7 +669,7 @@ struct VendorPriceEvent {
 	UnitHandle      item;
 	/// The vendor for the operation.
 	UnitHandle      vendor;
-	/// The price in gold. The plugin can change it. It starts at nativePrice.
+	/// The price in gold. It starts at nativePrice. A plugin can set it to zero or a positive price.
 	int32_t         price;
 	/// The game's price in gold before any listener changes it.
 	int32_t         nativePrice;
@@ -1142,6 +1142,10 @@ struct ItemInteractionService {
 	///
 	/// The event gives the receiving plugin its own player and item handles. A listener registered during loading
 	/// starts when the plugin becomes active. D2RLoader removes the listener when the plugin unloads.
+	/// If D2RLoader cannot create a handle, it skips the callback without counting a fault.
+	///
+	/// D2RLoader logs a callback fault or an invalid answer and treats it as Continue. It removes this listener
+	/// on the third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. The pointer must not be null. Set structSize to at least 32 bytes.
 	/// @param handle Receives the listener handle. The pointer must not be null.
@@ -1157,7 +1161,10 @@ struct ItemInteractionService {
 	/// @when any
 	/// @since 0.2.0
 	ItemInteractions::RegisterListenerFn                registerListener;
-	/// Removes a listener. If its callback is running, waits for it to finish unless that callback makes this call.
+	/// Removes a listener and waits for its running calls on other threads to finish.
+	///
+	/// An item decision can remove a listener that called it on the same thread. That call resumes after the
+	/// nested callback returns. Keep its user data valid until it finishes.
 	/// @param context The context of the plugin that owns the listener. It must not be null.
 	/// @param handle The listener handle from registerListener. It must not be InvalidHandle.
 	/// @retval Success D2RLoader removed the listener.
@@ -1187,9 +1194,10 @@ struct ItemInteractionService {
 	/// registered, only gold waits, and admitted items are still taken.
 	///
 	/// The Admit question runs for each nearby item in each scan, so the callback must return quickly. The event
-	/// gives unit handles, which hold no record. The callback runs on the client thread. D2RLoader catches a fault
-	/// in the callback, writes a log line, and keeps the decision of the listeners before it. With no listener,
-	/// the auto pickup behaves as in the game.
+	/// gives unit handles, which hold no record. With no listener the auto pickup behaves as in the game.
+	///
+	/// D2RLoader logs a callback fault or an invalid decision and restores Native before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. The pointer must not be null. Set structSize to AutoPickupListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
@@ -1233,18 +1241,20 @@ struct ItemInteractionService {
 	/// @when any
 	/// @since 0.6.0
 	ItemInteractions::RegisterItemChangeListenerFn      registerItemChangeListener;
-	/// Registers a decision before the game handles an attempt to use an item.
+	/// Registers a decision when the Uninterruptable state (54) blocks an item use.
 	///
-	/// The host game thread calls the listener before the command's state check. Dead or dying players send no event.
-	/// On the client thread, the listener runs only when Uninterruptable blocks an inventory or belt use.
-	/// Deny refuses the command on the host. On the client, only Allow lets the command be sent in this case.
-	/// Allow passes only the Uninterruptable check. All other game checks still run.
+	/// Dead or dying players send no event. The host checks the final command after command wrappers have had
+	/// a chance to change it. If a wrapper stops the command, there is no host event. On the client the event
+	/// covers inventory and belt use only. A transient item state still blocks the use without an event.
+	///
+	/// Native keeps the block. Allow passes only the state check for this use. All other game checks still run.
+	/// Deny is invalid. To refuse a use, wrap the client command with NetworkService.wrapClientCommand.
 	///
 	/// Each listener sees the decision of the listeners before it. Give the same answer on the host and client.
 	/// In single player the plugin gets both calls when both checks run.
 	///
-	/// D2RLoader logs a callback fault with the plugin name and uses the native result. It removes the listener after its
-	/// third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
+	/// D2RLoader logs a callback fault or an invalid answer and restores Native before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemUseListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
@@ -1265,8 +1275,8 @@ struct ItemInteractionService {
 	/// Give the same answer on the host and client so that the client shows the result that the host applies. In single
 	/// player one plugin can receive both calls. The game can check many items in one frame, so return quickly.
 	///
-	/// D2RLoader logs a callback fault with the plugin name and uses the native result. It removes the listener after its
-	/// third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
+	/// D2RLoader logs a callback fault or an invalid answer and restores Native before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemRequirementListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
@@ -1284,8 +1294,8 @@ struct ItemInteractionService {
 	/// On the host game thread, the plugin can change the item level, quality, and whether the item is ethereal or
 	/// identified. Each listener sees the edits of the listeners before it. The game generates the item with the result.
 	///
-	/// D2RLoader logs a callback fault with the plugin name and uses the native result. It removes the listener after its
-	/// third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
+	/// D2RLoader logs a callback fault or an invalid edit and restores the game's inputs before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to ItemGenerationListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
@@ -1323,8 +1333,8 @@ struct ItemInteractionService {
 	/// for its recipe. Set Handled if the plugin made its own exchange, or Reject to refuse the command. Neither runs
 	/// the game's recipe or undoes an exchange that the plugin already made.
 	///
-	/// D2RLoader logs a callback fault with the plugin name and uses the native result. It removes the listener after its
-	/// third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
+	/// D2RLoader logs a callback fault or an invalid action and restores Native before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to CubeListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
@@ -1361,8 +1371,8 @@ struct ItemInteractionService {
 	/// before it. Give the same price on the host and client so that the client shows the price that the host applies.
 	/// In single player one plugin can receive both calls. The game can price many items in one frame, so return quickly.
 	///
-	/// D2RLoader logs a callback fault with the plugin name and uses the native result. It removes the listener after its
-	/// third fault. A fault in D2RLoader or the game below the callback does not count against the listener.
+	/// D2RLoader logs a callback fault or a negative price and restores the game's price before the next listener runs.
+	/// It removes this listener on the third fault. A fault in D2RLoader or the game does not count against it.
 	/// @param context The plugin context. It must not be null.
 	/// @param listener The listener settings. Set structSize to VendorPriceListenerSize.
 	/// @param handle Receives the listener handle. Remove the listener with unregisterListener.
