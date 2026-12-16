@@ -868,6 +868,8 @@ using SummonPetFn = Result(__cdecl*)(const PluginContext* context, const SummonP
 using AddMonsterModifierFn = Result(__cdecl*)(const PluginContext* context, UnitHandle monster, uint32_t modifier) noexcept;
 using UnregisterListenerFn = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
+using SetPrimeEvilFn = Result(__cdecl*)(const PluginContext* context, UnitHandle monster, bool marked) noexcept;
+
 }
 
 struct EncounterService {
@@ -1239,6 +1241,32 @@ struct EncounterService {
 	/// @when active
 	/// @since 0.6.0
 	Encounters::SummonPetFn summonPet;
+
+	/// Sets or clears this plugin's Prime Evil mark on one live monster.
+	///
+	/// The mark enables Prime Evil threat when a player or the player's missile damages the monster.
+	/// It does not change the monster's native class, native tables or which monsters native skills can target.
+	/// Clearing the mark leaves native Prime Evils, other plugins' marks and the threat-only marks from boss and
+	/// Herald decisions intact. It does not erase existing threat. The mark ends when the monster is destroyed,
+	/// the game ends or the plugin unloads.
+	/// @param context The plugin context. It cannot be null.
+	/// @param monster A UnitHandle for a live monster in the host game.
+	/// @param marked True to set this plugin's mark or false to clear it.
+	/// @retval Success This plugin's mark has the requested value, including when no change was needed.
+	/// @retval InvalidArgument context is null or monster is not a valid unit handle.
+	/// @retval Unsupported The unit is not a monster.
+	/// @retval NotFound The host cannot find a live monster for this handle.
+	/// @retval StaleHandle The handle belongs to a game session that ended.
+	/// @retval Unavailable The host game, its monster regions or the mark registry is unavailable.
+	/// @retval OwnerInactive D2RLoader could not obtain access to an active plugin.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval NotAuthoritative The call came from client scope.
+	/// @retval CallbackFault D2RLoader caught a fault while checking the monster.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Encounters::SetPrimeEvilFn setPrimeEvil;
 };
 
 inline constexpr uint32_t EncounterServiceSize         = static_cast<uint32_t>(sizeof(EncounterService));
@@ -1254,6 +1282,8 @@ inline constexpr uint32_t EncounterServiceRegisterMonsterSpawnedListenerFieldEnd
 inline constexpr uint32_t EncounterServiceAddMonsterModifierFieldEnd = static_cast<uint32_t>(offsetof(EncounterService, addMonsterModifier) + sizeof(Encounters::AddMonsterModifierFn));
 inline constexpr uint32_t EncounterServiceSpawnMonsterFieldEnd = static_cast<uint32_t>(offsetof(EncounterService, spawnMonster) + sizeof(Encounters::SpawnMonsterFn));
 inline constexpr uint32_t EncounterServiceSummonPetFieldEnd = static_cast<uint32_t>(offsetof(EncounterService, summonPet) + sizeof(Encounters::SummonPetFn));
+
+inline constexpr uint32_t EncounterServiceSetPrimeEvilFieldEnd = static_cast<uint32_t>(offsetof(EncounterService, setPrimeEvil) + sizeof(Encounters::SetPrimeEvilFn));
 
 inline auto HasEncounterServiceField(const EncounterService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceSize >= fieldEndOffset;
@@ -1294,6 +1324,8 @@ static_assert(offsetof(EncounterService, registerMonsterSpawnedListener) == 88);
 static_assert(offsetof(EncounterService, addMonsterModifier) == 96);
 static_assert(offsetof(EncounterService, spawnMonster) == 104);
 static_assert(offsetof(EncounterService, summonPet) == 112);
+static_assert(offsetof(EncounterService, setPrimeEvil) == 120);
+static_assert(EncounterServiceSetPrimeEvilFieldEnd == 128);
 static_assert(sizeof(Encounters::SummonPetRequest) == 32);
 static_assert(offsetof(Encounters::SummonPetRequest, owner) == 8);
 static_assert(sizeof(Encounters::SpawnMonsterRequest) == 56);
@@ -1313,7 +1345,7 @@ static_assert(offsetof(Encounters::HeraldDecision, treasureClassMonsterIndex) ==
 static_assert(offsetof(Encounters::HeraldDecision, bossHealthBoostPercent) == 32);
 static_assert(offsetof(Encounters::TestSpawnResult, monsterDataFlags) == 24);
 static_assert(offsetof(Encounters::TestSpawnResult, uniqueModifierMask) == 28);
-static_assert(sizeof(EncounterService) == 120);
+static_assert(sizeof(EncounterService) == 128);
 static_assert(std::is_standard_layout_v<Encounters::ProviderRegistration>);
 static_assert(std::is_trivially_copyable_v<Encounters::ProviderRegistration>);
 

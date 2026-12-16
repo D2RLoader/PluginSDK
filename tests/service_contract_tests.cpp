@@ -253,8 +253,11 @@ static_assert(offsetof(D2RL::Diagnostics::GameImageInfo, buildVersion) == 56);
 static_assert(offsetof(D2RL::Diagnostics::GameImageInfo, buildName) == 64);
 static_assert(D2RL::Diagnostics::GameImageInfoRequiredSize == 72);
 
-static_assert(sizeof(D2RL::EncounterService) == 120);
+static_assert(sizeof(D2RL::EncounterService) == 128);
 static_assert(D2RL::EncounterServiceSummonPetFieldEnd == 120);
+static_assert(offsetof(D2RL::EncounterService, setPrimeEvil) == 120);
+static_assert(D2RL::EncounterServiceSetPrimeEvilFieldEnd == 128);
+static_assert(std::is_same_v<decltype(D2RL::EncounterService::setPrimeEvil), D2RL::Encounters::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::UnitHandle, bool) noexcept>);
 static_assert(sizeof(D2RL::Encounters::SummonPetRequest) == 32);
 static_assert(D2RL::EncounterServiceSpawnMonsterFieldEnd == 112);
 static_assert(sizeof(D2RL::Encounters::SpawnMonsterRequest) == 56);
