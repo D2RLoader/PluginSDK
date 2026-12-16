@@ -244,8 +244,12 @@ using InitModIntegrationFn     = bool(__fastcall*)(const wchar_t* modName, char*
 using UpdateModIntegrationFn   = bool(__fastcall*)(const wchar_t* modName, char* errorBuffer, size_t errorBufferSize) noexcept;
 /// Compiles the Excel TXT tables of a mod to BIN files in its folder-style .mpq. It unloads and loads the game data tables.
 ///
-/// Only one compilation runs at a time. D2RLoader does not check the calling thread, and it does not check if a game
-/// runs. Call it on the thread that loaded the game data tables. In the game client, this is the UI thread.
+/// Only one compilation runs at a time. Call on the thread that loaded the game data tables. This is the UI thread
+/// in the graphical game and the game thread on a dedicated server. D2RLoader refuses calls from another thread,
+/// while a game starts, or while a host game or client runtime still exists. A refusal does not unload tables or write files.
+/// Plugin content is not written into the mod's files. A function cell with a name becomes "no function" in the BIN.
+/// Ship the table as TXT to keep its named functions.
+/// Before publication, a recoverable compile error returns false and a fatal game error stops the process, with final files unchanged and no new incomplete marker.
 /// @param modName The name of a mod with a folder-style .mpq. If modName is null or empty, D2RLoader uses the active mod.
 /// @param result Receives the counts and the flags of the compilation, also when the call fails. Can be null.
 /// @param errorBuffer A buffer for the error text. D2RLoader writes an empty text when the call succeeds. Can be null.
