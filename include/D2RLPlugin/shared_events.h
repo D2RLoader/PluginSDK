@@ -671,6 +671,63 @@ struct SkillTooltipListener {
 	void*                userData;
 };
 
+/// One change to an item property for display. The plugin supplies it in ItemTooltipStatEvent.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemTooltipStat {
+	/// An ItemStatCost row in the item's data bank, at most 32767. The game decides which stats have text.
+	uint32_t statId;
+	/// The full 32-bit native parameter. Use zero for an ordinary stat and the game's encoding for a skill.
+	uint32_t parameter;
+	/// The signed amount to add in stored units. A missing stat starts at zero. A zero total has no line.
+	int32_t  delta;
+};
+
+inline constexpr uint32_t MaxItemTooltipStats = 32;
+
+/// Holds a listener's changes for one displayed item or equipped comparison. D2RLoader supplies an empty array.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemTooltipStatEvent {
+	/// The size of this structure in bytes. D2RLoader sets it to ItemTooltipStatEventSize.
+	uint32_t        structSize;
+	/// Set this to the number of entries you filled, at most MaxItemTooltipStats.
+	uint32_t        count;
+	/// The item handle for this plugin, or InvalidItemHandle if no handle is available.
+	ItemHandle      item;
+	/// Write one entry per stat ID and parameter pair. Do not repeat a pair in the same call.
+	ItemTooltipStat stats[MaxItemTooltipStats];
+};
+
+/// Supplies extra item properties before the game groups and formats the lines. Do not change the item.
+/// @param context The plugin context.
+/// @param event The item and the entries to fill. The event is valid only during this call.
+/// @param userData The pointer supplied at registration. It can be null.
+/// @side client
+/// @thread ui
+/// @origin d2rloader
+/// @since 0.6.0
+using ItemTooltipStatCallback = void(__cdecl*)(const PluginContext* context, ItemTooltipStatEvent* event, void* userData) noexcept;
+
+/// Holds the settings a plugin supplies to add item properties for display.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemTooltipStatListener {
+	/// The size of this structure in bytes. Set it to at least ItemTooltipStatListenerSize.
+	uint32_t                structSize;
+	/// Set to zero.
+	uint32_t                flags;
+	/// Higher priorities run first. Equal priorities use registration order.
+	int32_t                 priority;
+	uint32_t                reserved;
+	/// The function that supplies the changes. It must not be null.
+	ItemTooltipStatCallback callback;
+	/// A plugin pointer passed unchanged to the callback. It can be null.
+	void*                   userData;
+};
+
+inline constexpr uint32_t ItemTooltipStatEventSize                  = sizeof(ItemTooltipStatEvent);
+inline constexpr uint32_t ItemTooltipStatListenerSize               = sizeof(ItemTooltipStatListener);
 inline constexpr uint32_t ItemTooltipEventSize                      = static_cast<uint32_t>(sizeof(ItemTooltipEvent));
 inline constexpr uint32_t ItemTooltipEventRequiredSize              = ItemTooltipEventSize;
 inline constexpr uint32_t UiMessageEventSize                        = static_cast<uint32_t>(sizeof(UiMessageEvent));
@@ -705,6 +762,8 @@ using RegisterHoverDisplayListenerFn        = Result(__cdecl*)(const PluginConte
 using UnregisterHoverDisplayListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 using RegisterSkillTooltipListenerFn        = Result(__cdecl*)(const PluginContext* context, const SkillTooltipListener* listener, ListenerHandle* handle) noexcept;
 using UnregisterSkillTooltipListenerFn      = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
+using RegisterItemTooltipStatListenerFn     = Result(__cdecl*)(const PluginContext* context, const ItemTooltipStatListener* listener, ListenerHandle* handle) noexcept;
+using UnregisterItemTooltipStatListenerFn   = Result(__cdecl*)(const PluginContext* context, ListenerHandle handle) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(UiMessageAction) == sizeof(uint32_t));
@@ -754,6 +813,18 @@ static_assert(sizeof(SkillTooltipEvent) == 48);
 static_assert(sizeof(InteractCandidateListener) == 32);
 static_assert(sizeof(HoverDisplayListener) == 32);
 static_assert(sizeof(SkillTooltipListener) == 32);
+static_assert(std::is_standard_layout_v<ItemTooltipStat> && std::is_trivially_copyable_v<ItemTooltipStat>);
+static_assert(std::is_standard_layout_v<ItemTooltipStatEvent> && std::is_trivially_copyable_v<ItemTooltipStatEvent>);
+static_assert(std::is_standard_layout_v<ItemTooltipStatListener> && std::is_trivially_copyable_v<ItemTooltipStatListener>);
+static_assert(sizeof(ItemTooltipStat) == 12);
+static_assert(offsetof(ItemTooltipStat, parameter) == 4);
+static_assert(offsetof(ItemTooltipStat, delta) == 8);
+static_assert(sizeof(ItemTooltipStatEvent) == 400);
+static_assert(offsetof(ItemTooltipStatEvent, item) == 8);
+static_assert(offsetof(ItemTooltipStatEvent, stats) == 16);
+static_assert(sizeof(ItemTooltipStatListener) == 32);
+static_assert(offsetof(ItemTooltipStatListener, callback) == 16);
+static_assert(offsetof(ItemTooltipStatListener, userData) == 24);
 
 }
 
@@ -1050,6 +1121,43 @@ struct SharedEventService {
 	/// @when any
 	/// @since 0.6.0
 	SharedEvents::UnregisterSkillTooltipListenerFn      unregisterSkillTooltipListener;
+	/// Adds display values to the ordinary properties of an identified item. The item and its equipped stats do not change.
+	///
+	/// Changes from different listeners add together. D2RLoader ignores a listener's entire batch on an invalid entry,
+	/// a repeated key, a signed 32-bit total overflow or more than 128 distinct keys across listeners. A callback fault
+	/// discards the batch. The third fault removes the listener. The game formats the combined values before text edits.
+	/// Changed keys show values instead of roll ranges. Text editors still receive the original stored value, or zero
+	/// for a new key. This does not recalculate base defense or weapon damage. SDK snapshots and previews are excluded.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The settings to copy. Set structSize to at least ItemTooltipStatListenerSize.
+	/// @param handle Receives the handle for removal. It must be writable.
+	/// @retval Success D2RLoader saved the listener and wrote the handle.
+	/// @retval InvalidArgument An argument or callback is null, or the structure is too small.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval CallbackFault D2RLoader could not read the settings or write the handle.
+	/// @retval Unavailable D2RLoader could not allocate or store the listener.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::RegisterItemTooltipStatListenerFn     registerItemTooltipStatListener;
+	/// Removes a listener that supplies item properties for display.
+	///
+	/// A listener can remove itself. A call from another thread waits for its running callback to finish.
+	/// @param context The owning plugin context. It must not be null.
+	/// @param handle The handle from registerItemTooltipStatListener.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound No item tooltip stat listener has this handle.
+	/// @retval OwnerMismatch Another plugin owns the listener.
+	/// @retval InvalidArgument context is null or handle is InvalidHandle.
+	/// @retval OwnerInactive D2RLoader could not obtain cleanup access for the plugin.
+	/// @retval Unavailable D2RLoader could not lock the registry or wait for the callback.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	SharedEvents::UnregisterItemTooltipStatListenerFn   unregisterItemTooltipStatListener;
 };
 
 inline constexpr uint32_t SharedEventServiceSize         = static_cast<uint32_t>(sizeof(SharedEventService));
@@ -1065,12 +1173,21 @@ inline constexpr uint32_t SharedEventServiceHoverDisplayFieldEnd
 inline constexpr uint32_t SharedEventServiceSkillTooltipFieldEnd
     = static_cast<uint32_t>(offsetof(SharedEventService, unregisterSkillTooltipListener) + sizeof(SharedEvents::UnregisterSkillTooltipListenerFn));
 
+inline constexpr uint32_t SharedEventServiceRegisterItemTooltipStatListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, registerItemTooltipStatListener) + sizeof(SharedEvents::RegisterItemTooltipStatListenerFn));
+inline constexpr uint32_t SharedEventServiceUnregisterItemTooltipStatListenerFieldEnd
+    = static_cast<uint32_t>(offsetof(SharedEventService, unregisterItemTooltipStatListener) + sizeof(SharedEvents::UnregisterItemTooltipStatListenerFn));
+
 inline auto HasSharedEventServiceField(const SharedEventService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == SharedEventService::AbiVersion && service->serviceSize >= fieldEndOffset;
 }
 
 static_assert(std::is_standard_layout_v<SharedEventService> && std::is_trivially_copyable_v<SharedEventService>);
-static_assert(sizeof(SharedEventService) == 120);
+static_assert(sizeof(SharedEventService) == 136);
+static_assert(offsetof(SharedEventService, registerItemTooltipStatListener) == 120);
+static_assert(offsetof(SharedEventService, unregisterItemTooltipStatListener) == 128);
+static_assert(SharedEventServiceRegisterItemTooltipStatListenerFieldEnd == 128);
+static_assert(SharedEventServiceUnregisterItemTooltipStatListenerFieldEnd == 136);
 static_assert(offsetof(SharedEventService, registerInteractCandidateListener) == 72);
 static_assert(offsetof(SharedEventService, registerHoverDisplayListener) == 88);
 static_assert(offsetof(SharedEventService, registerSkillTooltipListener) == 104);

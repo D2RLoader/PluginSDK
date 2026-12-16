@@ -32,16 +32,20 @@ static void __cdecl OnItemTooltip(const D2RL::PluginContext*, D2RL::SharedEvents
 	event->length = static_cast<uint32_t>(size);
 }
 
+static void __cdecl AddDisplayStrength(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipStatEvent* event, void*) noexcept {
+	if (event == nullptr || event->structSize < D2RL::SharedEvents::ItemTooltipStatEventSize) return;
+
+	// This changes only the displayed Strength line. The character gets no bonus.
+	event->stats[0] = { .statId = 0, .parameter = 0, .delta = 5 };
+	event->count    = 1;
+}
+
 static void __cdecl EditItemTooltip(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipEditEvent* event, void*) noexcept {
 	using D2RL::SharedEvents::ItemTooltipEditPart;
 	int size = 0;
 	switch (event->part) {
-		case ItemTooltipEditPart::Defense:
-			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK defense: %d", event->value);
-			break;
-		case ItemTooltipEditPart::WeaponDamage:
-			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK damage: %d to %d", event->value, event->secondValue);
-			break;
+		case ItemTooltipEditPart::Defense:      size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK defense: %d", event->value); break;
+		case ItemTooltipEditPart::WeaponDamage: size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK damage: %d to %d", event->value, event->secondValue); break;
 		case ItemTooltipEditPart::Stat:
 			if (event->hasBounds == 0) return;
 			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK stat %u: %d [%d to %d]", event->statId, event->value, event->minimum, event->maximum);
@@ -155,6 +159,15 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 
 	if (events->registerUiMessageListener(context, &messages, &messageHandle) != D2RL::SharedEvents::Result::Success) {
 		return false;
+	}
+
+	if (D2RL::HasSharedEventServiceField(events, D2RL::SharedEventServiceRegisterItemTooltipStatListenerFieldEnd) && events->registerItemTooltipStatListener != nullptr) {
+		const D2RL::SharedEvents::ItemTooltipStatListener stats {
+			.structSize = D2RL::SharedEvents::ItemTooltipStatListenerSize,
+			.callback   = AddDisplayStrength,
+		};
+		D2RL::SharedEvents::ListenerHandle statHandle = D2RL::SharedEvents::InvalidHandle;
+		if (events->registerItemTooltipStatListener(context, &stats, &statHandle) != D2RL::SharedEvents::Result::Success) return false;
 	}
 
 	if (D2RL::HasSharedEventServiceField(events, D2RL::SharedEventServiceItemTooltipEditFieldEnd)) {

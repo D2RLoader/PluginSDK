@@ -1357,7 +1357,15 @@ static_assert(static_cast<uint32_t>(D2RL::Resources::Result::LimitReached) == 13
 static_assert(D2RL::CustomTables::TableRegistrationRequiredSize == 40);
 static_assert(D2RL::CustomTables::TableRegistrationExtendsTableFieldEnd == 48);
 
-static_assert(sizeof(D2RL::SharedEventService) == 120);
+static_assert(sizeof(D2RL::SharedEventService) == 136);
+static_assert(sizeof(D2RL::SharedEvents::ItemTooltipStat) == 12);
+static_assert(sizeof(D2RL::SharedEvents::ItemTooltipStatEvent) == 400);
+static_assert(offsetof(D2RL::SharedEvents::ItemTooltipStatEvent, stats) == 16);
+static_assert(sizeof(D2RL::SharedEvents::ItemTooltipStatListener) == 32);
+static_assert(offsetof(D2RL::SharedEventService, registerItemTooltipStatListener) == 120);
+static_assert(offsetof(D2RL::SharedEventService, unregisterItemTooltipStatListener) == 128);
+static_assert(D2RL::SharedEventServiceRegisterItemTooltipStatListenerFieldEnd == 128);
+static_assert(D2RL::SharedEventServiceUnregisterItemTooltipStatListenerFieldEnd == 136);
 static_assert(alignof(D2RL::SharedEventService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::SharedEventService::Id) == 9);
 static_assert(D2RL::SharedEventService::AbiVersion == 1);
