@@ -1,6 +1,7 @@
 #pragma once
 
 #include <D2RLPlugin/services.h>
+#include <D2RLPlugin/units.h>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -562,6 +563,98 @@ inline constexpr uint32_t CallbackRegistrationSize              = static_cast<ui
 inline constexpr uint32_t CallbackRegistrationRequiredSize      = CallbackRegistrationSize;
 inline constexpr uint32_t FrameListenerRegistrationSize         = static_cast<uint32_t>(sizeof(FrameListenerRegistration));
 inline constexpr uint32_t FrameListenerRegistrationRequiredSize = offsetof(FrameListenerRegistration, userData) + sizeof(FrameListenerRegistration::userData);
+/// Graphics mode in the latest view sample.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ViewMode : uint32_t { Hd = 0, Classic = 1 };
+
+/// Optional drawing capabilities of the sampled mode.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ViewFlags : uint32_t {
+	None = 0,
+	EarlyPhasesAvailable = 1, ///< BeforeGameUi drawing is available in this mode.
+};
+
+/// Requests the origin or the point above a unit used for text placement.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class UnitAnchor : uint32_t { Origin = 0, Top = 1 };
+
+/// Placement of the automap in client pixels.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class AutomapMode : uint32_t { Center = 0, Left = 1, Right = 2 };
+
+/// Bits that describe which values changed between view samples.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ViewChange : uint32_t { Mode = 1, ClientSize = 2, RenderSize = 4, Picture = 8, Dpi = 16 };
+
+/// A ground position in the local player's level, in subtiles.
+/// @origin d2rloader
+/// @since 0.6.0
+struct WorldPosition {
+	float x; // 0
+	float y; // 4
+};
+
+/// A snapshot of the view. Client coordinates start at the top-left of the window client area.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ViewInfo {
+	uint32_t structSize;   // 0
+	uint32_t flags;        // 4, ViewFlags bits
+	ViewMode mode;         // 8
+	uint32_t clientWidth;  // 12
+	uint32_t clientHeight; // 16
+	uint32_t renderWidth;  // 20
+	uint32_t renderHeight; // 24
+	float    dpiScale;     // 28
+	Rect     picture;      // 32, in client pixels
+	uint64_t frameNumber;  // 48
+};
+
+/// A view change notice. The event and its view are valid only during the call.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ViewChangedEvent {
+	uint32_t       structSize; // 0
+	uint32_t       flags;      // 4, zero
+	ListenerHandle listener;   // 8
+	uint32_t       changes;    // 16, ViewChange bits
+	uint32_t       reserved;   // 20
+	ViewInfo       view;       // 24
+};
+
+/// Receives a view change on the UI thread, after the new view is available.
+/// @origin d2rloader
+/// @since 0.6.0
+using ViewChangedCallback = void(__cdecl*)(const PluginContext* context, const ViewChangedEvent* event, void* userData) noexcept;
+
+/// Parameters for a listener that receives view changes.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ViewChangedListenerRegistration {
+	uint32_t            structSize; // 0, set to ViewChangedListenerRegistrationSize
+	uint32_t            flags;      // 4, zero
+	int32_t             priority;   // 8
+	uint32_t            reserved;   // 12, zero
+	ViewChangedCallback callback;   // 16
+	void*               userData;   // 24
+};
+
+/// The automap placement and rectangle in client pixels. A hidden map has a zero rectangle.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AutomapInfo {
+	uint32_t    structSize; // 0
+	uint32_t    flags;      // 4, zero
+	AutomapMode mode;       // 8, effective placement after side-panel adjustments
+	uint32_t    shown;      // 12, zero or one
+	Rect        rectangle;  // 16
+};
+
 inline constexpr uint32_t MetricsSize                           = static_cast<uint32_t>(sizeof(Metrics));
 inline constexpr uint32_t MetricsRequiredSize                   = MetricsSize;
 inline constexpr uint32_t LineRequestSize                       = static_cast<uint32_t>(sizeof(LineRequest));
@@ -586,6 +679,13 @@ inline constexpr uint32_t FontDescriptionSize                   = static_cast<ui
 inline constexpr uint32_t FontDescriptionRequiredSize           = offsetof(FontDescription, name) + sizeof(FontDescription::name);
 inline constexpr uint32_t TextStyleSize                         = static_cast<uint32_t>(sizeof(TextStyle));
 inline constexpr uint32_t TextStyleRequiredSize                 = offsetof(TextStyle, lineSpacing) + sizeof(TextStyle::lineSpacing);
+inline constexpr uint32_t ViewInfoSize                          = static_cast<uint32_t>(sizeof(ViewInfo));
+inline constexpr uint32_t ViewInfoRequiredSize                  = ViewInfoSize;
+inline constexpr uint32_t ViewChangedEventSize                  = static_cast<uint32_t>(sizeof(ViewChangedEvent));
+inline constexpr uint32_t ViewChangedListenerRegistrationSize   = static_cast<uint32_t>(sizeof(ViewChangedListenerRegistration));
+inline constexpr uint32_t ViewChangedListenerRegistrationRequiredSize = ViewChangedListenerRegistrationSize;
+inline constexpr uint32_t AutomapInfoSize                       = static_cast<uint32_t>(sizeof(AutomapInfo));
+inline constexpr uint32_t AutomapInfoRequiredSize               = AutomapInfoSize;
 
 using RegisterFrameCallbackFn   = Result(__cdecl*)(const PluginContext* context, const CallbackRegistration* registration, CallbackHandle* handle) noexcept;
 using UnregisterFrameCallbackFn = Result(__cdecl*)(const PluginContext* context, CallbackHandle handle) noexcept;
@@ -615,6 +715,13 @@ using DrawStyledTextFn          = Result(__cdecl*)(const PluginContext* context,
 	const Point* position, const TextStyle* style) noexcept;
 using MeasureStyledTextFn       = Result(__cdecl*)(const PluginContext* context, FontHandle font, const char* text, uint32_t length, const TextStyle* style, Rect* bounds) noexcept;
 using GetProfileTextStyleFn     = Result(__cdecl*)(const PluginContext* context, const char* name, FontHandle* font, TextStyle* style, uint32_t* fields) noexcept;
+using GetViewInfoFn              = Result(__cdecl*)(const PluginContext* context, ViewInfo* info) noexcept;
+using RegisterViewChangedListenerFn = Result(__cdecl*)(const PluginContext* context, const ViewChangedListenerRegistration* registration, ListenerHandle* handle) noexcept;
+using UnitToScreenFn            = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, UnitAnchor anchor, Point* point, bool* visible) noexcept;
+using WorldToScreenFn           = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
+using ScreenToWorldFn           = Result(__cdecl*)(const PluginContext* context, const Point* point, WorldPosition* position, bool* found) noexcept;
+using GetAutomapInfoFn          = Result(__cdecl*)(const PluginContext* context, AutomapInfo* info) noexcept;
+using WorldToAutomapFn          = Result(__cdecl*)(const PluginContext* context, const WorldPosition* position, Point* point, bool* visible) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Phase) == sizeof(uint32_t));
@@ -646,6 +753,16 @@ static_assert(FontDescriptionSize == 24 && FontDescriptionRequiredSize == 24);
 static_assert(offsetof(FontDescription, name) == 16);
 static_assert(TextStyleSize == 88 && TextStyleRequiredSize == 84);
 static_assert(offsetof(TextStyle, color) == 16 && offsetof(TextStyle, shadowOffset) == 64);
+static_assert(std::is_standard_layout_v<WorldPosition> && std::is_trivially_copyable_v<WorldPosition>);
+static_assert(std::is_standard_layout_v<ViewInfo> && std::is_trivially_copyable_v<ViewInfo>);
+static_assert(std::is_standard_layout_v<ViewChangedEvent> && std::is_trivially_copyable_v<ViewChangedEvent>);
+static_assert(std::is_standard_layout_v<ViewChangedListenerRegistration> && std::is_trivially_copyable_v<ViewChangedListenerRegistration>);
+static_assert(std::is_standard_layout_v<AutomapInfo> && std::is_trivially_copyable_v<AutomapInfo>);
+static_assert(sizeof(WorldPosition) == 8);
+static_assert(ViewInfoSize == 56 && offsetof(ViewInfo, frameNumber) == 48);
+static_assert(ViewChangedEventSize == 80 && offsetof(ViewChangedEvent, view) == 24);
+static_assert(ViewChangedListenerRegistrationSize == 32 && offsetof(ViewChangedListenerRegistration, callback) == 16);
+static_assert(AutomapInfoSize == 32 && offsetof(AutomapInfo, rectangle) == 16);
 
 }
 
@@ -887,7 +1004,7 @@ struct OverlayService {
 	/// @since 0.6.0
 	Overlay::RegisterFrameListenerFn registerFrameListener;
 
-	/// Removes an overlay listener and ends its kept drawing.
+	/// Removes a frame or view listener. For a frame listener, this also ends its kept drawing.
 	///
 	/// The call waits for this listener's callback on another thread to finish. A listener can remove itself without waiting.
 	/// @param context The plugin context.
@@ -1209,6 +1326,137 @@ struct OverlayService {
 	/// @when active
 	/// @since 0.6.0
 	Overlay::GetProfileTextStyleFn getProfileTextStyle;
+
+	/// Copies the latest view sample. A frame listener always has a sample.
+	/// @param context The plugin context.
+	/// @param info Receives the view. Set structSize to ViewInfoSize and flags to zero before the call.
+	/// @retval Success D2RLoader wrote the view.
+	/// @retval InvalidArgument A required pointer is null or the output is too small.
+	/// @retval Unsupported The input flags are nonzero.
+	/// @retval NotReady No view sample is available yet.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not copy the view.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::GetViewInfoFn getViewInfo;
+
+	/// Registers a view listener. The first sample and frame number changes do not issue notices.
+	/// @param context The plugin context.
+	/// @param registration The callback, priority, and data. D2RLoader copies the registration.
+	/// @param handle Receives the listener handle for unregisterListener.
+	/// @retval Success D2RLoader registered the listener.
+	/// @retval InvalidArgument A required pointer or the callback is null, or the registration is too small.
+	/// @retval Unsupported The flags or reserved field is nonzero.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not register the listener.
+	/// @side client
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Overlay::RegisterViewChangedListenerFn registerViewChangedListener;
+
+	/// Projects a client unit into client pixels.
+	/// @param context The plugin context.
+	/// @param unit A handle to the unit in the local player's level.
+	/// @param anchor Origin, or Top. In classic mode, Top is the initial point for the game's text. Layout can move that text.
+	/// @param point Receives the projected point, or zero when there is no projection.
+	/// @param visible Receives whether the point is inside the game picture.
+	/// @retval Success D2RLoader wrote the result.
+	/// @retval InvalidArgument A required pointer is null or the handle is zero.
+	/// @retval Unsupported The anchor is unknown, or the unit has no classic Top anchor.
+	/// @retval NotReady The client has no active level or view.
+	/// @retval NotFound The handle no longer resolves to a unit in the level.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not project the unit.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::UnitToScreenFn unitToScreen;
+
+	/// Projects a ground position in the local player's level into client pixels.
+	/// @param context The plugin context.
+	/// @param position The ground position in subtiles.
+	/// @param point Receives the projected point, or zero when there is no projection.
+	/// @param visible Receives whether the point is inside the game picture.
+	/// @retval Success D2RLoader wrote the result.
+	/// @retval InvalidArgument A required pointer is null or a coordinate is not finite.
+	/// @retval NotReady The client has no active level or view.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not project the position.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::WorldToScreenFn worldToScreen;
+
+	/// Applies the game's click conversion and clamp to the supplied point without moving the pointer.
+	/// @param context The plugin context.
+	/// @param point A point in client pixels.
+	/// @param position Receives subtiles, or zero on a ray miss. A click uses the integer part of each coordinate.
+	/// @param found Receives whether the conversion found a ground position.
+	/// @retval Success D2RLoader wrote the result, including on a miss.
+	/// @retval InvalidArgument A required pointer is null or a coordinate is invalid.
+	/// @retval NotReady The client has no active level or view.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not convert the point.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::ScreenToWorldFn screenToWorld;
+
+	/// Gives the current automap mode, visibility, and clip in client pixels.
+	/// @param context The plugin context.
+	/// @param info Receives the automap state. Set structSize to AutomapInfoSize and flags to zero before the call.
+	/// @retval Success D2RLoader wrote the state. A hidden map has a zero rectangle.
+	/// @retval InvalidArgument A required pointer is null or the output is too small.
+	/// @retval Unsupported The input flags are nonzero.
+	/// @retval NotReady The client has no active level or view.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not copy the state.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::GetAutomapInfoFn getAutomapInfo;
+
+	/// Projects a ground position onto the automap in client pixels.
+	/// @param context The plugin context.
+	/// @param position The ground position in subtiles in the local player's level.
+	/// @param point Receives the projected point. A hidden map gives zero.
+	/// @param visible Receives whether the point is inside a visible map's clip.
+	/// @retval Success D2RLoader wrote the result. A hidden map gives visible=false.
+	/// @retval InvalidArgument A required pointer is null or a coordinate is invalid.
+	/// @retval NotReady The client has no active level or view.
+	/// @retval WrongThread The call came from outside the UI thread.
+	/// @retval NotAuthoritative The process runs only the game host.
+	/// @retval OwnerInactive D2RLoader could not obtain live access to the plugin.
+	/// @retval CallbackFault D2RLoader caught a fault while accessing plugin memory.
+	/// @retval Unavailable D2RLoader could not project the position.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Overlay::WorldToAutomapFn worldToAutomap;
 };
 
 inline constexpr uint32_t OverlayServiceSize                          = static_cast<uint32_t>(sizeof(OverlayService));
@@ -1229,6 +1477,13 @@ inline constexpr uint32_t OverlayServiceReleaseFontFieldEnd           = offsetof
 inline constexpr uint32_t OverlayServiceDrawStyledTextFieldEnd         = offsetof(OverlayService, drawStyledText) + sizeof(OverlayService::drawStyledText);
 inline constexpr uint32_t OverlayServiceMeasureStyledTextFieldEnd      = offsetof(OverlayService, measureStyledText) + sizeof(OverlayService::measureStyledText);
 inline constexpr uint32_t OverlayServiceGetProfileTextStyleFieldEnd    = offsetof(OverlayService, getProfileTextStyle) + sizeof(OverlayService::getProfileTextStyle);
+inline constexpr uint32_t OverlayServiceGetViewInfoFieldEnd            = offsetof(OverlayService, getViewInfo) + sizeof(OverlayService::getViewInfo);
+inline constexpr uint32_t OverlayServiceRegisterViewChangedListenerFieldEnd = offsetof(OverlayService, registerViewChangedListener) + sizeof(OverlayService::registerViewChangedListener);
+inline constexpr uint32_t OverlayServiceUnitToScreenFieldEnd           = offsetof(OverlayService, unitToScreen) + sizeof(OverlayService::unitToScreen);
+inline constexpr uint32_t OverlayServiceWorldToScreenFieldEnd          = offsetof(OverlayService, worldToScreen) + sizeof(OverlayService::worldToScreen);
+inline constexpr uint32_t OverlayServiceScreenToWorldFieldEnd          = offsetof(OverlayService, screenToWorld) + sizeof(OverlayService::screenToWorld);
+inline constexpr uint32_t OverlayServiceGetAutomapInfoFieldEnd         = offsetof(OverlayService, getAutomapInfo) + sizeof(OverlayService::getAutomapInfo);
+inline constexpr uint32_t OverlayServiceWorldToAutomapFieldEnd         = offsetof(OverlayService, worldToAutomap) + sizeof(OverlayService::worldToAutomap);
 
 inline auto HasOverlayServiceField(const OverlayService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == OverlayService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1251,5 +1506,12 @@ static_assert(offsetof(OverlayService, releaseFont) == 184);
 static_assert(offsetof(OverlayService, drawStyledText) == 192);
 static_assert(offsetof(OverlayService, measureStyledText) == 200);
 static_assert(offsetof(OverlayService, getProfileTextStyle) == 208);
+static_assert(offsetof(OverlayService, getViewInfo) == 216);
+static_assert(offsetof(OverlayService, registerViewChangedListener) == 224);
+static_assert(offsetof(OverlayService, unitToScreen) == 232);
+static_assert(offsetof(OverlayService, worldToScreen) == 240);
+static_assert(offsetof(OverlayService, screenToWorld) == 248);
+static_assert(offsetof(OverlayService, getAutomapInfo) == 256);
+static_assert(offsetof(OverlayService, worldToAutomap) == 264);
 
 }

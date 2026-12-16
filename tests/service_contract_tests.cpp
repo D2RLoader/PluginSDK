@@ -692,7 +692,7 @@ static_assert(offsetof(D2RL::Mutations::CommitResult, functionKind) == 32);
 static_assert(offsetof(D2RL::Mutations::CommitResult, reserved) == 36);
 static_assert(offsetof(D2RL::Mutations::CommitResult, ownerPluginId) == 40);
 
-static_assert(sizeof(D2RL::OverlayService) == 216);
+static_assert(sizeof(D2RL::OverlayService) == 272);
 static_assert(alignof(D2RL::OverlayService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::OverlayService::Id) == 20);
 static_assert(D2RL::OverlayService::AbiVersion == 1);
@@ -727,6 +727,13 @@ static_assert(D2RL::OverlayServiceReleaseFontFieldEnd == 192);
 static_assert(D2RL::OverlayServiceDrawStyledTextFieldEnd == 200);
 static_assert(D2RL::OverlayServiceMeasureStyledTextFieldEnd == 208);
 static_assert(D2RL::OverlayServiceGetProfileTextStyleFieldEnd == 216);
+static_assert(D2RL::OverlayServiceGetViewInfoFieldEnd == 224);
+static_assert(D2RL::OverlayServiceRegisterViewChangedListenerFieldEnd == 232);
+static_assert(D2RL::OverlayServiceUnitToScreenFieldEnd == 240);
+static_assert(D2RL::OverlayServiceWorldToScreenFieldEnd == 248);
+static_assert(D2RL::OverlayServiceScreenToWorldFieldEnd == 256);
+static_assert(D2RL::OverlayServiceGetAutomapInfoFieldEnd == 264);
+static_assert(D2RL::OverlayServiceWorldToAutomapFieldEnd == 272);
 static_assert(std::is_same_v<decltype(D2RL::OverlayService::registerFrameListener),
 	D2RL::Overlay::Result(__cdecl*)(const D2RL::PluginContext*, const D2RL::Overlay::FrameListenerRegistration*, D2RL::Overlay::ListenerHandle*) noexcept>);
 static_assert(std::is_same_v<decltype(D2RL::OverlayService::unregisterListener), D2RL::Overlay::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::Overlay::ListenerHandle) noexcept>);
