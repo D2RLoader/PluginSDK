@@ -14,7 +14,7 @@ const services = ["ChatCommandService", "CombatService", "CustomTableService", "
 const typeHeaders = [
 	"chat_commands.h", "client_commands.h", "combat.h", "console.h", "context.h", "custom_tables.h", "data_tables.h", "diagnostics.h", "encounters.h", "game_rules.h", "handles.h",
 	"hooks.h", "http.h", "input.h", "inventory.h", "item.h", "item_interactions.h", "lifecycle.h", "lifecycle_events.h", "localization.h", "mutations.h", "network.h",
-	"overlay.h", "panels.h", "patching.h", "plugin_communication.h", "resources.h", "server_commands.h", "services.h", "shared_events.h", "skills.h", "stats.h", "threads.h", "units.h", "widgets.h",
+	"overlay.h", "panels.h", "patching.h", "plugin_communication.h", "plugin_files.h", "resources.h", "server_commands.h", "services.h", "shared_events.h", "skills.h", "stats.h", "threads.h", "units.h", "widgets.h",
 ];
 // The lists of the functions that D2RCore.dll exports by ordinal: the namespace in D2RL, and the title and the path of the list page.
 const exportLists: ExportListName[] = [
@@ -409,6 +409,11 @@ function readGroup(headers: Headers, header: string, decls: Decl[], errors: stri
 
 	const types = decls.map((decl) => readType(headers, decl, errors)).filter((type) => type !== undefined);
 	types.sort((a, b) => a.name.localeCompare(b.name));
+	const slugCounts = new Map<string, number>();
+	for (const type of types) slugCounts.set(type.slug, (slugCounts.get(type.slug) ?? 0) + 1);
+	for (const type of types) {
+		if ((slugCounts.get(type.slug) ?? 0) > 1) type.slug = kebab(type.name.replaceAll("::", "-"));
+	}
 	const bySlug = new Map<string, string>();
 	for (const type of types) {
 		const first = bySlug.get(type.slug);

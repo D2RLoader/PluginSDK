@@ -4,6 +4,7 @@
 #include <D2RLPlugin/hooks.h>
 #include <D2RLPlugin/lifecycle.h>
 #include <D2RLPlugin/patching.h>
+#include <D2RLPlugin/plugin_files.h>
 #include <D2RLPlugin/services.h>
 #include <cstddef>
 #include <cstdint>
@@ -303,15 +304,136 @@ struct PluginApi {
 	/// @when any
 	/// @since 0.2.0
 	QueryServiceFn           queryService;
+	/// Copies a storage or save directory path. The first successful request for PluginData or Cache creates the directory.
+	///
+	/// PluginData and Cache use the game directory, then d2rloader, then plugin-data or cache, then the active mod name
+	/// or vanilla, then the plugin ID. The plugin's load scope does not change these paths.
+	/// @param context The plugin context. It must not be null.
+	/// @param kind The directory to resolve.
+	/// @param buffer Receives the path including its final null character. Pass null with zero capacity to ask for the size.
+	/// @param capacity The buffer capacity in wchar_t characters, including space for the final null character.
+	/// @param requiredSize Receives the required capacity in characters. It must not be null.
+	/// @retval Success D2RLoader copied the path.
+	/// @retval BufferTooSmall The required capacity was returned, but no path was copied and no directory was created.
+	/// @retval Unavailable D2RLoader could not resolve or create the directory.
+	/// @retval InvalidArgument An argument is null where it is required, or kind is unknown.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Storage::GetPathFn getStoragePath;
+	/// Reads one typed value from the plugin's TOML file.
+	/// @param context The plugin context. It must not be null.
+	/// @param key A null-terminated dotted key of fewer than 1 MiB. Use bare TOML keys for each part. A single part addresses the root.
+	/// @param type The requested type. Number accepts a TOML float or integer.
+	/// @param value The output structure and, for Text, its buffer. It must not be null.
+	/// @retval Success D2RLoader copied the value.
+	/// @retval NotFound The config file or key is missing.
+	/// @retval TypeMismatch The stored value does not have the requested type.
+	/// @retval BufferTooSmall Value::textSize received the required size, but no text was copied.
+	/// @retval Unavailable D2RLoader could not read a stable, valid TOML file.
+	/// @retval InvalidArgument The context, key, type, or value structure is invalid.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Config::ReadValueFn readConfigValue;
+	/// Writes one typed value to the plugin's TOML file. It creates the file, table, or key if missing.
+	///
+	/// This uses the same file as writeConfig, including the mod-scoped config file. An existing key keeps its line
+	/// position and trailing comment. A change to multiplayer compatibility may require a new game before more players can join.
+	/// @param context The plugin context. It must not be null.
+	/// @param key A null-terminated dotted key of fewer than 1 MiB. Use bare TOML keys for each part. A single part addresses the root.
+	/// @param type The type to write.
+	/// @param value The input structure. It must not be null.
+	/// @retval Success The file has the requested value.
+	/// @retval TypeMismatch The key already has a different type. The file is unchanged.
+	/// @retval Unavailable D2RLoader could not read or write the config file, or the edit would make the TOML invalid.
+	/// @retval InvalidArgument The context, key, type, or input value is invalid.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Config::WriteValueFn writeConfigValue;
+	/// Registers a listener for changes to the plugin's config file.
+	///
+	/// A registration made during load starts when the plugin becomes active. D2RLoader delivers notices from the frame
+	/// pump, never inside the write call. It checks for external changes at most once every 500 ms. D2RLoader removes
+	/// the listener after its third fault.
+	/// @param context The plugin context. It must not be null.
+	/// @param listener The registration. Keep its callback and userData valid while the listener can run.
+	/// @param handle Receives the listener handle. It must not be null.
+	/// @retval Success D2RLoader registered the listener and returned its handle.
+	/// @retval Unavailable D2RLoader could not access the config path or retain the registration.
+	/// @retval InvalidArgument A pointer is null, or the registration is invalid.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Config::RegisterConfigChangedListenerFn registerConfigChangedListener;
+	/// Removes a config listener. It waits for a running callback on another thread before returning.
+	/// @param context The plugin context. It must not be null.
+	/// @param handle The handle from registerConfigChangedListener. It must not be zero.
+	/// @retval Success D2RLoader removed the listener.
+	/// @retval NotFound This plugin has no listener with that handle.
+	/// @retval InvalidArgument The context is null or the handle is zero.
+	/// @retval Unavailable D2RLoader could not complete the removal.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Config::UnregisterConfigChangedListenerFn unregisterConfigChangedListener;
+	/// Reads the effective D2RLoader setting after it applies the global and mod config layers.
+	/// @param context The plugin context. It must not be null.
+	/// @param key The null-terminated section and key from d2rloader.toml, joined by a dot.
+	/// @param type Use Bool for a boolean, Integer for an integer or port, and Text for a string or named option.
+	/// @param value The output structure and, for Text, its buffer. It must not be null.
+	/// @retval Success D2RLoader copied the setting. Named options use their TOML spelling.
+	/// @retval NotFound D2RLoader does not recognize the key.
+	/// @retval TypeMismatch The setting does not have the requested type.
+	/// @retval BufferTooSmall Value::textSize received the required size, but no text was copied.
+	/// @retval Unavailable D2RLoader could not prepare the result.
+	/// @retval InvalidArgument The context, key, type, or value structure is invalid.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @side shared
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Config::GetLoaderSettingFn getLoaderSetting;
 };
 
 inline constexpr uint32_t PluginApiV2Size           = static_cast<uint32_t>(offsetof(PluginApi, queryService));
 inline constexpr uint32_t PluginApiQueryServiceSize = static_cast<uint32_t>(offsetof(PluginApi, queryService) + sizeof(QueryServiceFn));
-inline constexpr uint32_t PluginApiSize             = static_cast<uint32_t>(sizeof(PluginApi));
+inline constexpr uint32_t PluginApiSize             = static_cast<uint32_t>(offsetof(PluginApi, queryService) + sizeof(QueryServiceFn));
+inline constexpr uint32_t PluginApiGetStoragePathFieldEnd = offsetof(PluginApi, getStoragePath) + sizeof(Storage::GetPathFn);
+inline constexpr uint32_t PluginApiReadConfigValueFieldEnd = offsetof(PluginApi, readConfigValue) + sizeof(Config::ReadValueFn);
+inline constexpr uint32_t PluginApiWriteConfigValueFieldEnd = offsetof(PluginApi, writeConfigValue) + sizeof(Config::WriteValueFn);
+inline constexpr uint32_t PluginApiRegisterConfigChangedListenerFieldEnd = offsetof(PluginApi, registerConfigChangedListener) + sizeof(Config::RegisterConfigChangedListenerFn);
+inline constexpr uint32_t PluginApiUnregisterConfigChangedListenerFieldEnd = offsetof(PluginApi, unregisterConfigChangedListener) + sizeof(Config::UnregisterConfigChangedListenerFn);
+inline constexpr uint32_t PluginApiGetLoaderSettingFieldEnd = offsetof(PluginApi, getLoaderSetting) + sizeof(Config::GetLoaderSettingFn);
+inline constexpr uint32_t PluginApiFullSize = sizeof(PluginApi);
 
 static_assert(sizeof(void*) == 8);
 static_assert(PluginApiV2Size == 216);
 static_assert(PluginApiSize == 224);
+static_assert(offsetof(PluginApi, getStoragePath) == 224);
+static_assert(offsetof(PluginApi, readConfigValue) == 232);
+static_assert(offsetof(PluginApi, writeConfigValue) == 240);
+static_assert(offsetof(PluginApi, registerConfigChangedListener) == 248);
+static_assert(offsetof(PluginApi, unregisterConfigChangedListener) == 256);
+static_assert(offsetof(PluginApi, getLoaderSetting) == 264);
+static_assert(PluginApiFullSize == 272);
 
 inline auto HasPluginApiField(const PluginApi* api, uint32_t fieldEndOffset) noexcept -> bool {
 	return api != nullptr && api->apiSize >= fieldEndOffset;

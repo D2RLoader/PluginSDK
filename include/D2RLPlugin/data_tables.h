@@ -9,6 +9,7 @@
 namespace D2RL {
 
 struct PluginContext;
+using UnitHandle = uint64_t;
 
 namespace DataTables {
 
@@ -28,16 +29,28 @@ enum class Result : uint32_t {
 	Conflict        = 4,
 	/// The lookup did not find a readable row.
 	NotFound        = 5,
-	/// D2RLoader could not confirm that the query came from the thread that finished loading the tables.
+	/// A table reload is pending, or an existing query ran outside the permitted threads.
 	Busy            = 6,
 	/// The context is unknown or the plugin is neither loading nor active.
 	OwnerInactive   = 7,
-	/// DataTableService does not report ownership mismatches.
+	/// A table edit registration belongs to another plugin.
 	OwnerMismatch   = 8,
-	/// DataTableService does not use row or table handles.
+	/// A row view or listener registration is no longer current.
 	StaleHandle     = 9,
 	/// D2RLoader caught a structured exception during the query.
 	CallbackFault   = 10,
+	/// The caller is not on a thread that can perform this operation.
+	/// @since 0.6.0
+	WrongThread = 11,
+	/// The expected column type differs from the compiled column type.
+	/// @since 0.6.0
+	TypeMismatch = 12,
+	/// The value does not fit the column or the output buffer.
+	/// @since 0.6.0
+	OutOfRange = 13,
+	/// The caller is not inside its table edit callback.
+	/// @since 0.6.0
+	OutsideCallback = 14,
 };
 
 /// Selects the game version's data table bank. The plugin supplies one bank for each query.
@@ -215,12 +228,42 @@ enum class TableId : uint32_t {
 	/// findRowById uses the row index.
 	/// @since 0.3.0
 	TreasureClasses      = 76,
+	/// Compiled sound definitions.
+	/// @since 0.6.0
+	Sounds = 77,
+	/// Compiled sound environment definitions.
+	/// @since 0.6.0
+	SoundEnviron = 78,
+	/// Sorted gambling entries. Each row is a 32-bit row index in Items.
+	/// @since 0.6.0
+	Gamble = 79,
+	/// Preset object records indexed by act. The records contain native vectors.
+	/// @since 0.6.0
+	ObjPreset = 80,
+	/// Object animation modes.
+	/// @since 0.6.0
+	ObjMode = 81,
+	/// Level substitution records in their native runtime layout.
+	/// @since 0.6.0
+	LvlSub = 82,
+	/// Automap tile records in their native runtime layout. All banks use the same list.
+	/// @since 0.6.0
+	AutoMap = 83,
+	/// Player animation types.
+	/// @since 0.6.0
+	PlrType = 84,
+	/// Combined RareSuffix and RarePrefix rows, in that order.
+	/// @since 0.6.0
+	RareAffixes = 85,
+	/// Custom NPC entries that select dialog tables.
+	/// @since 0.6.0
+	CustomNpcs = 86,
 };
 
 /// Describes an active compiled table. D2RLoader fills this structure when getTable succeeds.
 ///
-/// Use rows only on the thread that finished loading the tables. Do not change or free the data.
-/// Stop using rows when the tables unload or the next table load starts.
+/// Read rows on the table load thread, the client UI thread, or the host game thread.
+/// Do not save, change, or free the borrowed pointer. Use it only during the callback that obtains it.
 /// @origin d2rloader
 /// @since 0.2.0
 struct TableView {
@@ -318,11 +361,158 @@ using GetRowFn        = Result(__cdecl*)(const PluginContext* context, Bank bank
 using FindRowByIdFn   = Result(__cdecl*)(const PluginContext* context, Bank bank, TableId tableId, uint32_t id, RowView* view) noexcept;
 using FindRowByCodeFn = Result(__cdecl*)(const PluginContext* context, Bank bank, TableId tableId, uint32_t code, RowView* view) noexcept;
 
-// getTable and getRow support every listed table. findRowById supports Items,
-// ItemTypes, TreasureClasses, Skills, and Levels. Items, ItemTypes, and
-// TreasureClasses use their row indexes. findRowByCode supports Items and
-// ItemTypes.
-// Calls made off the captured game thread return Busy.
+/// Selects the native inventory screen for a unit's layout lookup.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class InventoryPage : uint32_t {
+	/// Selects the main inventory.
+	Inventory = 0,
+	/// Selects the equipment layout.
+	Equip = 1,
+	/// Selects the trade layout.
+	Trade = 2,
+	/// Selects the Horadric Cube layout.
+	Cube = 3,
+	/// Selects the Classic or expansion stash layout.
+	Stash = 4,
+};
+
+/// Describes the compiled representation of a column.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class ColumnType : uint32_t {
+	/// A signed 8-bit integer.
+	Int8 = 1,
+	/// An unsigned 8-bit integer.
+	UInt8 = 2,
+	/// A signed 16-bit integer.
+	Int16 = 3,
+	/// An unsigned 16-bit integer.
+	UInt16 = 4,
+	/// A signed 32-bit integer.
+	Int32 = 5,
+	/// An unsigned 32-bit integer.
+	UInt32 = 6,
+	/// Fixed-size ASCII text.
+	Ascii = 7,
+	/// A packed four-byte code.
+	Code = 8,
+	/// A single bit in a compiled word.
+	Bit = 9,
+	/// An 8-bit row index resolved from a name.
+	Link8 = 10,
+	/// A 16-bit row index resolved from a name.
+	Link16 = 11,
+	/// A 32-bit row index resolved from a name.
+	Link32 = 12,
+};
+
+/// Describes the location and representation of a column in a compiled row. D2RLoader fills this structure.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ColumnInfo {
+	/// The size in bytes. Set it to ColumnInfoSize.
+	uint32_t structSize;
+	/// D2RLoader sets these flags to zero.
+	uint32_t flags;
+	/// The ID of the table that owns this column.
+	TableId tableId;
+	/// The compiled representation of the column.
+	ColumnType type;
+	/// The byte offset from the start of the row.
+	uint32_t offset;
+	/// The size of the field in bytes.
+	uint32_t size;
+	/// The zero-based bit index within the field for a Bit column. Zero for other columns.
+	uint32_t bitIndex;
+	/// For a link, the table that contains its target row. Unknown if the target cannot be identified.
+	TableId linkTableId;
+	/// D2RLoader sets this field to zero.
+	uint32_t reserved;
+};
+
+/// Carries a typed value for a compiled column. The plugin supplies the expected type, even for a read.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ColumnValue {
+	/// The size in bytes. Set it to ColumnValueSize.
+	uint32_t structSize;
+	/// The expected column type.
+	ColumnType type;
+	/// The integer, link index, or bit value. A bit uses zero or one.
+	int64_t integer;
+	/// The packed value of a Code column.
+	uint32_t code;
+	/// The capacity of text for a read or its size for a write, in bytes including the trailing null.
+	uint32_t textSize;
+	/// A plugin buffer for the null-terminated value of an Ascii column.
+	char* text;
+	/// Set this field to zero.
+	uint64_t reserved;
+};
+
+/// Identifies the load revision available to a table edit callback. D2RLoader fills this event.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TableEditEvent {
+	/// The event size in bytes.
+	uint32_t structSize;
+	/// D2RLoader sets these flags to zero.
+	uint32_t flags;
+	/// The load revision that the callback can edit.
+	uint64_t revision;
+};
+
+/// Receives a table edit notice on the thread that loads the data tables.
+/// @param context The plugin context.
+/// @param event The event. It is valid only during the call.
+/// @param userData The pointer supplied at registration.
+/// @side shared
+/// @thread owner
+/// @origin d2rloader
+/// @since 0.6.0
+using TableEditCallback = void(__cdecl*)(const PluginContext* context, const TableEditEvent* event, void* userData) noexcept;
+
+/// Configures a callback that may edit compiled tables before D2RLoader publishes the load revision.
+/// @origin d2rloader
+/// @since 0.6.0
+struct TableEditListener {
+	/// The size in bytes. Set it to TableEditListenerSize.
+	uint32_t structSize;
+	/// The flags. Set them to zero.
+	uint32_t flags;
+	/// Within one plugin, higher priorities run first. Ties follow registration order.
+	int32_t priority;
+	/// Set this field to zero.
+	uint32_t reserved;
+	/// The function D2RLoader calls after the tables load.
+	TableEditCallback callback;
+	/// A pointer D2RLoader passes to the callback. It can be null.
+	void* userData;
+};
+
+/// Identifies a table edit listener registration owned by one plugin.
+/// @origin d2rloader
+/// @since 0.6.0
+using TableEditListenerHandle = uint64_t;
+
+inline constexpr uint32_t ColumnInfoSize = sizeof(ColumnInfo);
+inline constexpr uint32_t ColumnValueSize = sizeof(ColumnValue);
+inline constexpr uint32_t TableEditEventSize = sizeof(TableEditEvent);
+inline constexpr uint32_t TableEditListenerSize = sizeof(TableEditListener);
+
+static_assert(sizeof(ColumnInfo) == 36);
+static_assert(offsetof(ColumnInfo, linkTableId) == 28);
+static_assert(offsetof(ColumnInfo, reserved) == 32);
+
+using GetUnitBankFn = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, Bank* bank) noexcept;
+using FindRowByNameFn = Result(__cdecl*)(const PluginContext* context, Bank bank, TableId tableId, const char* name, RowView* row) noexcept;
+using GetColumnInfoFn = Result(__cdecl*)(const PluginContext* context, TableId tableId, const char* columnName, ColumnInfo* info) noexcept;
+using ReadColumnFn = Result(__cdecl*)(const PluginContext* context, const RowView* row, const ColumnInfo* column, ColumnValue* value) noexcept;
+using GetInventoryRecordIdFn = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, InventoryPage page, uint32_t* recordId) noexcept;
+using RegisterTableEditListenerFn = Result(__cdecl*)(const PluginContext* context, const TableEditListener* listener, TableEditListenerHandle* handle) noexcept;
+using UnregisterTableEditListenerFn = Result(__cdecl*)(const PluginContext* context, TableEditListenerHandle handle) noexcept;
+using WriteColumnFn = Result(__cdecl*)(const PluginContext* context, const RowView* row, const ColumnInfo* column, const ColumnValue* value) noexcept;
 
 static_assert(sizeof(Result) == sizeof(uint32_t));
 static_assert(sizeof(Bank) == sizeof(uint32_t));
@@ -368,8 +558,7 @@ struct DataTableService {
 	/// Check rowSize against the layout of the running game before you cast rows. TreasureClasses uses the compiled
 	/// runtime form of TreasureClassEx, which has a dynamic item list.
 	///
-	/// Call it on the thread that loaded the tables, for example in a DataTablesLoadedEvent callback. Do not save,
-	/// change, or free the row pointer. It expires when the next table load starts.
+	/// Follow the thread and pointer lifetime rules of TableView.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -378,7 +567,7 @@ struct DataTableService {
 	/// @retval Unsupported The table ID is not supported, or the table has more than 4,294,967,295 rows.
 	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
 	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
-	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval Busy Reload is pending, or the call is outside the table load, client UI, and host game threads.
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
@@ -388,9 +577,7 @@ struct DataTableService {
 	DataTables::GetTableFn      getTable;
 	/// Gets a read-only view of one compiled row by its position in the table.
 	///
-	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
-	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
-	/// when the next table load starts.
+	/// Check rowSize before casting row. Follow the thread and pointer lifetime rules of RowView.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -401,7 +588,7 @@ struct DataTableService {
 	/// @retval Unsupported The table ID is not supported, or the table has more than 4,294,967,295 rows.
 	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
 	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
-	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval Busy Reload is pending, or the call is outside the table load, client UI, and host game threads.
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
@@ -411,23 +598,22 @@ struct DataTableService {
 	DataTables::GetRowFn        getRow;
 	/// Finds a compiled row by its ID and gives a read-only view of the row.
 	///
-	/// Skills and Levels use logical IDs, and the lookup uses the first matching row in table order. Items, ItemTypes,
-	/// and TreasureClasses use zero-based row indexes as IDs.
+	/// Skills, Levels, MonStats, Missiles, States, and ItemStatCost use the first matching logical ID in row order.
+	/// Items, ItemTypes, TreasureClasses, Objects, SuperUniques, and LvlPrest use zero-based row indexes.
+	/// RareAffixes uses one-based row indexes.
 	///
-	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
-	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
-	/// when the next table load starts.
+	/// Check rowSize before casting row. Follow the thread and pointer lifetime rules of RowView.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
-	/// @param id A 16-bit skill ID, an 8-bit level ID, or a zero-based row index for the other supported tables.
+	/// @param id The 16-bit logical ID or the row index used by the table.
 	/// @param view Receives the row view. Set structSize to RowViewSize in bytes before the call.
 	/// @retval Success view contains the row view, including the physical row index.
 	/// @retval NotFound The table has no row with this ID.
 	/// @retval Unsupported The table does not support ID lookup, or it has more than 4,294,967,295 rows.
 	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
 	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
-	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval Busy Reload is pending, or the call is outside the table load, client UI, and host game threads.
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
@@ -439,9 +625,7 @@ struct DataTableService {
 	///
 	/// Only Items and ItemTypes support this lookup. It uses the first matching row in table order.
 	///
-	/// Check rowSize against the layout of the running game before you cast row. Call it on the thread that loaded the
-	/// tables, for example in a DataTablesLoadedEvent callback. Do not save, change, or free the row pointer. It expires
-	/// when the next table load starts.
+	/// Check rowSize before casting row. Follow the thread and pointer lifetime rules of RowView.
 	/// @param context The plugin context.
 	/// @param bank The table bank: Classic, Lod, or Rotw.
 	/// @param tableId The stable ID of the table.
@@ -452,7 +636,7 @@ struct DataTableService {
 	/// @retval Unsupported The table does not support code lookup, or it has more than 4,294,967,295 rows.
 	/// @retval InvalidArgument context or view is null, bank is invalid, tableId is Unknown, or structSize is too small.
 	/// @retval Unavailable The tables are not ready, the bank is unavailable, or D2RLoader caught a C++ exception.
-	/// @retval Busy D2RLoader could not confirm that the call came from the thread that loaded the tables.
+	/// @retval Busy Reload is pending, or the call is outside the table load, client UI, and host game threads.
 	/// @retval OwnerInactive The context is unknown, or the plugin is neither loading nor active.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example while reading or writing view.
 	/// @side shared
@@ -460,10 +644,172 @@ struct DataTableService {
 	/// @when any
 	/// @since 0.2.0
 	DataTables::FindRowByCodeFn findRowByCode;
+	/// Gets the data table bank of a unit. A Classic unit reports Classic even if the storage is shared with LoD.
+	/// @param context The plugin context.
+	/// @param unit A unit handle from the host game thread or client UI thread.
+	/// @param bank Receives the unit's bank.
+	/// @retval Success bank contains the unit's bank.
+	/// @retval InvalidArgument An argument is null or the handle is malformed.
+	/// @retval NotFound No unit matches the handle.
+	/// @retval StaleHandle The handle is from another game session.
+	/// @retval Unavailable No session is active or the unit has no supported bank.
+	/// @retval WrongThread The caller is outside the host game and client UI threads.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.6.0
+	DataTables::GetUnitBankFn getUnitBank;
+	/// Resolves a name or packed code through the native table linker.
+	/// For a table indexed by row, the linked index selects that row. For a table
+	/// with a stored link ID, the first row with that ID is returned.
+	/// @param context The plugin context.
+	/// @param bank The table bank.
+	/// @param tableId The stable ID of the table.
+	/// @param name A null-terminated name. Codes match all four bytes, including padding.
+	/// @param row Receives the row view. Set structSize to RowViewSize.
+	/// @retval Success row contains a borrowed row view. Follow the lifetime rules of RowView.
+	/// @retval NotFound The lookup did not find a physical row.
+	/// @retval Unsupported The table has no supported name lookup.
+	/// @retval InvalidArgument An argument is missing or invalid, or structSize is too small.
+	/// @retval Busy Reload is pending.
+	/// @retval Unavailable The table bank is not ready, or D2RLoader caught a C++ exception.
+	/// @retval WrongThread The caller is outside the threads listed in RowView.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.6.0
+	DataTables::FindRowByNameFn findRowByName;
+	/// Gets column metadata for a compiled table.
+	/// The description applies to both physical banks. A scalar reports its signed storage width unless the descriptor is unsigned.
+	/// Columns that use a callback and tables with different bank layouts are unsupported.
+	/// @param context The plugin context.
+	/// @param tableId The stable ID of the table.
+	/// @param columnName The null-terminated source column name.
+	/// @param info Receives the description. Set structSize to ColumnInfoSize.
+	/// @retval Success info describes the column.
+	/// @retval Unsupported There is no supported descriptor for the column or table.
+	/// @retval NotFound No descriptor has that name.
+	/// @retval Busy Reload is pending.
+	/// @retval Unavailable The tables are not ready.
+	/// @retval InvalidArgument An argument is invalid.
+	/// @retval WrongThread The caller is outside the threads listed in RowView.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.6.0
+	DataTables::GetColumnInfoFn getColumnInfo;
+	/// Reads one compiled column from a row.
+	/// @param context The plugin context.
+	/// @param row The current row view.
+	/// @param column The description from getColumnInfo.
+	/// @param value Receives the value. Set structSize and the expected type before calling.
+	/// @retval Success value contains the column value.
+	/// @retval TypeMismatch The requested type has a different width or kind. Either signedness works for a scalar of the same width.
+	/// @retval OutOfRange The output text buffer is too small.
+	/// @retval StaleHandle The row belongs to another table revision.
+	/// @retval Unsupported The column or table is unsupported.
+	/// @retval Busy Reload is pending.
+	/// @retval Unavailable The tables are not ready.
+	/// @retval InvalidArgument An argument is invalid.
+	/// @retval WrongThread The caller is outside the threads listed in RowView.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.6.0
+	DataTables::ReadColumnFn readColumn;
+	/// Gets the native inventory layout record ID for a unit and screen.
+	/// @param context The plugin context.
+	/// @param unit A unit handle from the host game thread or client UI thread.
+	/// @param page The inventory screen to look up.
+	/// @param recordId Receives the record ID before any high-resolution layout offset.
+	/// @retval Success recordId contains the record ID.
+	/// @retval InvalidArgument An argument is invalid or the handle is malformed.
+	/// @retval NotFound No unit or layout matches the arguments.
+	/// @retval StaleHandle The handle is from another game session.
+	/// @retval Unavailable No session is active or the unit has no supported bank.
+	/// @retval WrongThread The caller is outside the host game and client UI threads.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when any
+	/// @since 0.6.0
+	DataTables::GetInventoryRecordIdFn getInventoryRecordId;
+	/// Registers a callback that can edit the compiled data tables. D2RLoader removes it after its third fault.
+	/// Callbacks run in plugin load order after custom tables load and before D2RLoader publishes the new revision.
+	/// @param context The plugin context.
+	/// @param listener The callback and its options.
+	/// @param handle Receives the registration handle.
+	/// @retval Success The listener is registered.
+	/// @retval InvalidArgument An argument is missing or invalid.
+	/// @retval WrongThread The caller is outside the permitted threads.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval Unavailable Registration failed.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.6.0
+	DataTables::RegisterTableEditListenerFn registerTableEditListener;
+	/// Removes a table edit listener. Removal on another thread waits for its running callback.
+	/// @param context The plugin context.
+	/// @param handle The registration handle.
+	/// @retval Success The listener is removed.
+	/// @retval InvalidArgument An argument is missing or invalid.
+	/// @retval StaleHandle There is no such registration.
+	/// @retval OwnerMismatch Another plugin owns the registration.
+	/// @retval WrongThread The caller is outside the permitted threads.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval Unavailable Removal failed.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread owner
+	/// @when any
+	/// @since 0.6.0
+	DataTables::UnregisterTableEditListenerFn unregisterTableEditListener;
+	/// Writes a compiled column before the load revision is published.
+	/// A link value must identify a row in its target table in the same bank. D2RLoader includes successful writes in multiplayer compatibility checks.
+	/// @param context The plugin context.
+	/// @param row The current row view from this edit callback.
+	/// @param column The description from getColumnInfo.
+	/// @param value The typed value to write. Set structSize and type before calling.
+	/// @retval Success The column has the new value.
+	/// @retval OutsideCallback The caller is outside its table edit callback.
+	/// @retval TypeMismatch The supplied type has a different width or kind. Either signedness works for a scalar of the same width.
+	/// @retval OutOfRange The value does not fit, or the link is outside its target table.
+	/// @retval StaleHandle The row belongs to another table revision.
+	/// @retval Unsupported The column or table is unsupported, or the column links to an unknown target table.
+	/// @retval InvalidArgument An argument is invalid.
+	/// @retval WrongThread The caller is not on the table load thread.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the plugin.
+	/// @retval Unavailable D2RLoader could not prepare the write.
+	/// @retval Busy The tables are loading on another thread.
+	/// @retval CallbackFault D2RLoader caught a structured exception.
+	/// @side shared
+	/// @thread callback
+	/// @when active
+	/// @since 0.6.0
+	DataTables::WriteColumnFn writeColumn;
 };
 
 inline constexpr uint32_t DataTableServiceSize         = static_cast<uint32_t>(sizeof(DataTableService));
 inline constexpr uint32_t DataTableServiceRequiredSize = static_cast<uint32_t>(offsetof(DataTableService, findRowByCode) + sizeof(DataTables::FindRowByCodeFn));
+inline constexpr uint32_t DataTableServiceGetUnitBankFieldEnd = offsetof(DataTableService, getUnitBank) + sizeof(DataTables::GetUnitBankFn);
+inline constexpr uint32_t DataTableServiceFindRowByNameFieldEnd = offsetof(DataTableService, findRowByName) + sizeof(DataTables::FindRowByNameFn);
+inline constexpr uint32_t DataTableServiceGetColumnInfoFieldEnd = offsetof(DataTableService, getColumnInfo) + sizeof(DataTables::GetColumnInfoFn);
+inline constexpr uint32_t DataTableServiceReadColumnFieldEnd = offsetof(DataTableService, readColumn) + sizeof(DataTables::ReadColumnFn);
+inline constexpr uint32_t DataTableServiceGetInventoryRecordIdFieldEnd = offsetof(DataTableService, getInventoryRecordId) + sizeof(DataTables::GetInventoryRecordIdFn);
+inline constexpr uint32_t DataTableServiceRegisterTableEditListenerFieldEnd = offsetof(DataTableService, registerTableEditListener) + sizeof(DataTables::RegisterTableEditListenerFn);
+inline constexpr uint32_t DataTableServiceUnregisterTableEditListenerFieldEnd = offsetof(DataTableService, unregisterTableEditListener) + sizeof(DataTables::UnregisterTableEditListenerFn);
+inline constexpr uint32_t DataTableServiceWriteColumnFieldEnd = offsetof(DataTableService, writeColumn) + sizeof(DataTables::WriteColumnFn);
 
 inline auto HasDataTableServiceField(const DataTableService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == DataTableService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -478,6 +824,14 @@ static_assert(offsetof(DataTableService, getRow) == 16);
 static_assert(offsetof(DataTableService, findRowById) == 24);
 static_assert(offsetof(DataTableService, findRowByCode) == 32);
 static_assert(DataTableServiceRequiredSize == 40);
-static_assert(sizeof(DataTableService) == 40);
+static_assert(offsetof(DataTableService, getUnitBank) == 40);
+static_assert(offsetof(DataTableService, findRowByName) == 48);
+static_assert(offsetof(DataTableService, getColumnInfo) == 56);
+static_assert(offsetof(DataTableService, readColumn) == 64);
+static_assert(offsetof(DataTableService, getInventoryRecordId) == 72);
+static_assert(offsetof(DataTableService, registerTableEditListener) == 80);
+static_assert(offsetof(DataTableService, unregisterTableEditListener) == 88);
+static_assert(offsetof(DataTableService, writeColumn) == 96);
+static_assert(sizeof(DataTableService) == 104);
 
 }
