@@ -446,8 +446,10 @@
 		"D2RL::GameFunctionServiceRegisterSkillDescriptionFunctionFieldEnd": 56,
 		"D2RL::GameFunctionServiceRegisterSkillFunctionFieldEnd": 16,
 		"D2RL::GameFunctionServiceRequiredSize": 152,
-		"D2RL::GameFunctionServiceSize": 152,
+		"D2RL::GameFunctionServiceSize": 168,
 		"D2RL::GameFunctionServiceUnbindFunctionFromRowFieldEnd": 144,
+		"D2RL::GameFunctionServiceUnwrapMonsterAiFieldEnd": 168,
+		"D2RL::GameFunctionServiceWrapMonsterAiFieldEnd": 160,
 		"D2RL::GameFunctions::BindFunctionRequestSize": 32,
 		"D2RL::GameFunctions::ClientMissileHitDefaultEffects": 1,
 		"D2RL::GameFunctions::ClientMissileHitSuppressEffects": 0,
@@ -460,13 +462,16 @@
 		"D2RL::GameFunctions::HostSkillDoEffect": 1,
 		"D2RL::GameFunctions::HostSkillDoNoEffect": 0,
 		"D2RL::GameFunctions::InvalidFunctionHandle": 0,
+		"D2RL::GameFunctions::InvalidMonsterAiWrapHandle": 0,
 		"D2RL::GameFunctions::InvalidRowBindingHandle": 0,
 		"D2RL::GameFunctions::ItemEffectCallSize": 48,
 		"D2RL::GameFunctions::ItemEffectFunctionRegistrationSize": 40,
+		"D2RL::GameFunctions::MaxMonsterAiLayers": 16,
 		"D2RL::GameFunctions::MissileCallSize": 56,
 		"D2RL::GameFunctions::MissileFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::MonsterAiCallSize": 64,
 		"D2RL::GameFunctions::MonsterAiFunctionRegistrationSize": 40,
+		"D2RL::GameFunctions::MonsterAiWrapRegistrationSize": 40,
 		"D2RL::GameFunctions::NoRow": 4294967295,
 		"D2RL::GameFunctions::ObjectFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::ObjectInitCallSize": 32,
@@ -481,6 +486,7 @@
 		"D2RL::GameFunctions::SkillFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::SkillStartContinue": 1,
 		"D2RL::GameFunctions::SkillStartStop": 0,
+		"D2RL::GameFunctions::StockMonsterAiCount": 155,
 		"D2RL::GameRuleService::AbiVersion": 1,
 		"D2RL::GameRuleService::Id": 11,
 		"D2RL::GameRuleServiceGetActTownFieldEnd": 96,
@@ -4625,7 +4631,7 @@
 		"files": {
 			"../probe_context.h": "18bfbbf80e99549282bccfb137f19f72156fee7068f3eb6c83dd3c68f3050b9b",
 			"../probe_services.h": "c46a50d995ff47978bc38eb85de3de8f72cda2d3de06ab30763c06630391d56d",
-			"probe.cpp": "86a7d7f6bf9b94fe878f1ecac5af8638317898877708fa94925dddee3ecf884a",
+			"probe.cpp": "c551e709ac92052985f50b507ca5cb57a2081f6ab1974896fd5641387a640e4d",
 			"probe.rc": "6089db1fcaf727ae79af5f4c345f9f7caea6d7f1361a812d7e246afe9f388c9b"
 		},
 		"version": "0.6.0"
@@ -5171,6 +5177,16 @@
 					"name": "getRowBindingInfo",
 					"offset": 144,
 					"signature": "fn(ptr,u64,enum:u32,ptr)->enum:u32"
+				},
+				{
+					"name": "wrapMonsterAi",
+					"offset": 152,
+					"signature": "fn(ptr,ptr,ptr)->enum:u32"
+				},
+				{
+					"name": "unwrapMonsterAi",
+					"offset": 160,
+					"signature": "fn(ptr,u64)->enum:u32"
 				}
 			]
 		},
@@ -14591,9 +14607,21 @@
 					"offset": 144,
 					"shape": "fn(ptr,u64,enum:u32,ptr)->enum:u32",
 					"size": 8
+				},
+				{
+					"name": "wrapMonsterAi",
+					"offset": 152,
+					"shape": "fn(ptr,ptr,ptr)->enum:u32",
+					"size": 8
+				},
+				{
+					"name": "unwrapMonsterAi",
+					"offset": 160,
+					"shape": "fn(ptr,u64)->enum:u32",
+					"size": 8
 				}
 			],
-			"size": 152,
+			"size": 168,
 			"sizeField": "serviceSize"
 		},
 		"D2RL::GameFunctions::BindFunctionRequest": {
@@ -14964,6 +14992,55 @@
 					"name": "callback",
 					"offset": 24,
 					"shape": "fn(ptr,ptr,ptr)->void",
+					"size": 8
+				},
+				{
+					"name": "userData",
+					"offset": 32,
+					"shape": "ptr",
+					"size": 8
+				}
+			],
+			"size": 40,
+			"sizeField": "structSize"
+		},
+		"D2RL::GameFunctions::MonsterAiWrapRegistration": {
+			"align": 8,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "priority",
+					"offset": 4,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "records",
+					"offset": 8,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "count",
+					"offset": 16,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "reserved",
+					"offset": 20,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "callback",
+					"offset": 24,
+					"shape": "fn(ptr,u32,ptr,ptr)->void",
 					"size": 8
 				},
 				{

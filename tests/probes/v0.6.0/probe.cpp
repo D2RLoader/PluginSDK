@@ -128,6 +128,9 @@ static auto CheckGameFunctions(const PluginContext* context, const GameFunctionS
 	constexpr auto Refused = Result::InvalidArgument;
 	constexpr auto Outside = Result::OutsideCallback;
 	if (!HasAllSlots(service)) return "Missing game function operation";
+	MonsterAiWrapHandle wrapper {};
+	if (service.wrapMonsterAi(context, nullptr, &wrapper) != Refused) return "wrapMonsterAi did not reject a missing registration";
+	if (service.unwrapMonsterAi(context, InvalidMonsterAiWrapHandle) != Refused) return "unwrapMonsterAi did not reject an empty handle";
 	FunctionHandle function {};
 	if (service.registerSkillFunction(context, nullptr, &function) != Refused) return "registerSkillFunction did not reject a missing registration";
 	if (service.registerMissileFunction(context, nullptr, &function) != Refused) return "registerMissileFunction did not reject a missing registration";

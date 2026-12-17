@@ -21,6 +21,15 @@ using FunctionHandle = uint64_t;
 /// @since 0.6.0
 using RowBindingHandle = uint64_t;
 
+/// Identifies one stock monster AI wrapper of the plugin load that owns it. Zero is invalid.
+/// @origin d2rloader
+/// @since 0.6.0
+using MonsterAiWrapHandle = uint64_t;
+
+inline constexpr MonsterAiWrapHandle InvalidMonsterAiWrapHandle = 0;
+inline constexpr uint32_t StockMonsterAiCount = 155;
+inline constexpr uint32_t MaxMonsterAiLayers = 16;
+
 inline constexpr FunctionHandle   InvalidFunctionHandle   = 0;
 inline constexpr RowBindingHandle InvalidRowBindingHandle = 0;
 inline constexpr uint32_t         NoRow                   = UINT32_MAX;
@@ -74,7 +83,8 @@ enum class Result : uint32_t {
 	/// The token is stale, belongs to another thread, or is not the current invocation.
 	OutsideCallback  = 12,
 	/// The plugin is already active for a load-only call, a binding removal would cause a circular wait,
-	/// a pending change blocks a write, or D2RLoader cannot prepare a replayed effect.
+	/// a pending change blocks a write, or D2RLoader cannot prepare a replayed effect. A monster AI wrapper can also
+	/// be running during removal or have already continued the current call.
 	Busy             = 13,
 };
 
@@ -464,6 +474,45 @@ using ItemEffectCallback = void(__cdecl*)(const PluginContext* context, const It
 /// @origin d2rloader
 /// @since 0.6.0
 using MonsterAiCallback = void(__cdecl*)(const PluginContext* context, const MonsterAiCall* call, void* userData) noexcept;
+
+/// Wraps a regular stock think function. Call callPreviousFunction once to continue, or return without it to handle the tick.
+///
+/// The game has already prepared the tick. Use the AI actions before continuing. After continuation, the monster may
+/// no longer exist and the actions reject this token. A fault before continuation runs the next layer. A fault after
+/// continuation does not repeat it. D2RLoader removes a registration on its third fault.
+/// @param context The context of the plugin that registered the wrapper.
+/// @param record The regular AI record whose cached think runs, not a MonStats row number or a special state.
+/// @param call The prepared tick. It is valid only during this callback. The target can be absent.
+/// @param userData The pointer supplied at registration.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using MonsterAiWrapper = void(__cdecl*)(const PluginContext* context, uint32_t record, const MonsterAiCall* call, void* userData) noexcept;
+
+/// Selects the regular stock AI records for one wrapper. The plugin fills this structure for wrapMonsterAi.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MonsterAiWrapRegistration {
+	/// Set to MonsterAiWrapRegistrationSize in bytes.
+	uint32_t structSize;
+	/// Higher priorities run first. Equal priorities run in registration order.
+	int32_t priority;
+	/// Distinct record numbers from zero through StockMonsterAiCount minus one. Null selects all records with count zero.
+	/// D2RLoader copies the selection during registration.
+	const uint32_t* records;
+	/// Number of records in the array. Zero selects all regular records, including the empty think at zero.
+	uint32_t count;
+	uint32_t reserved;
+	/// The function that handles the tick or continues the chain. It cannot be null.
+	MonsterAiWrapper callback;
+	/// Optional plugin data. Keep it valid until removal succeeds or the plugin unloads.
+	void* userData;
+};
+
+inline constexpr uint32_t MonsterAiWrapRegistrationSize = static_cast<uint32_t>(sizeof(MonsterAiWrapRegistration));
+using WrapMonsterAiFn = Result(__cdecl*)(const PluginContext* context, const MonsterAiWrapRegistration* registration, MonsterAiWrapHandle* handle) noexcept;
+using UnwrapMonsterAiFn = Result(__cdecl*)(const PluginContext* context, MonsterAiWrapHandle handle) noexcept;
 
 /// Writes text for one skill description line.
 /// @param context The context of the plugin that registered the function.
@@ -887,8 +936,8 @@ struct GameFunctionService {
 	/// an override still uses ItemEffect or ItemCltEffect. Binding the ordinary cell does not bind either override.
 	/// Item effects and skill description lines take the selector of their column. A bound skill description function
 	/// replaces the line and cannot run its stock text.
-	/// A bound monster AI replaces the monster's stock AI in its regular state. A special AI state of the game
-	/// stays a separate path. D2RLoader 1.4.2 cannot call the stock AI from the plugin function. If the plugin unloads
+	/// A bound monster AI replaces the monster's stock AI in its regular state. Use wrapMonsterAi to keep the stock
+	/// preparation and continue into stock AI instead. Special states stay separate. If the plugin unloads
 	/// or the function is retired after faults, the monster does nothing in its regular state until the next table load
 	/// unless there is a previous plugin function that can still run.
 	/// @param context The plugin context.
@@ -910,24 +959,25 @@ struct GameFunctionService {
 	/// @since 0.6.0
 	GameFunctions::BindFunctionToRowFn bindFunctionToRow;
 
-	/// Calls the function named by the bound cell with the current native arguments.
+	/// Calls the previous function of a bound cell or continues a regular stock monster AI wrapper.
 	///
 	/// This runs the previous callback only. It does not repeat game work that happened before dispatch.
-	/// For monster AI, this can call a previous plugin function. D2RLoader 1.4.2 cannot call the previous stock AI.
+	/// A bound AI replacement can call a previous plugin function only. Inside a stock AI wrapper the next wrapper
+	/// or the original think runs with the prepared tick. Only the first continuation runs.
 	/// @param context The context of the running callback.
-	/// @param call The current invocation token from a bound function.
+	/// @param call The current invocation token from a bound function or stock AI wrapper.
 	/// @param result Required for functions that return a value. For object init, item effect and monster AI,
 	/// it may be null. D2RLoader clears a supplied result before replay. On Success it writes the low 32 bits
 	/// of the return value, or zero for a function without a return value.
 	/// @retval Success The previous function ran. Zero is a valid result. During item preparation you get the
 	/// result immediately, but the game applies the effect only if the item change commits.
-	/// @retval Busy A pending item change blocked a write, or D2RLoader could not prepare the effect. A supplied
+	/// @retval Busy The wrapper already continued, a pending item change blocked a write, or preparation failed. A supplied
 	/// result stays zero. Failed preparation stops the item change even if you ignore Busy. A missing function
 	/// or invalid argument alone does not. A blocked independent replay fails only that call, not the pending
 	/// item change or an enclosing operateObject request.
 	/// @retval Unsupported For SkillDescription, the game formats lines in one function without a callable stock line.
-	/// D2RLoader does not change the line buffer. For MonsterAi, the previous function is stock. D2RLoader runs nothing
-	/// and writes zero to a supplied result.
+	/// D2RLoader does not change the line buffer. For a bound MonsterAi replacement, the previous function is stock.
+	/// D2RLoader runs nothing and writes zero to a supplied result.
 	/// @retval NotFound There is no previous function that is still available.
 	/// @retval InvalidArgument A required argument fails validation.
 	/// @retval OutsideCallback The token is stale, belongs to another thread, or is not current.
@@ -943,7 +993,7 @@ struct GameFunctionService {
 	/// Calls a numbered stock function of the current kind with the current native arguments.
 	///
 	/// A stock call does not include an effect that a skill substitutes for the stock handler during an event.
-	/// D2RLoader 1.4.2 cannot call stock monster AI from a plugin function. A monster's special AI state stays separate.
+	/// A monster AI wrapper can continue with callPreviousFunction. It cannot select an arbitrary stock AI record.
 	/// @param context The context of the running callback.
 	/// @param call The current invocation token.
 	/// @param number The stock function number. Do not pass a plugin function number. For host missile do the stock
@@ -1132,6 +1182,42 @@ struct GameFunctionService {
 	/// @when any
 	/// @since 0.6.0
 	GameFunctions::GetRowBindingInfoFn getRowBindingInfo;
+
+	/// Adds a wrapper to the regular stock AI records selected by the plugin. Register on the plugin load thread.
+	///
+	/// The wrapper runs after the game selects a target and prepares the tick. It does not wrap special states,
+	/// alternate transition functions or plugin AI replacements. Each record supports MaxMonsterAiLayers wrappers
+	/// across all plugins. A failed registration adds no layers. A registration starts when the plugin becomes active.
+	/// @param context The plugin context.
+	/// @param registration The selection, priority, callback and optional plugin data. Set reserved to zero.
+	/// @param handle Receives the registration handle. It must be writable.
+	/// @retval Success D2RLoader registered the wrapper.
+	/// @retval InvalidArgument A required pointer is null, the size or reserved field is invalid, or the selection is invalid.
+	/// @retval Busy The plugin is already active.
+	/// @retval WrongThread The call came from a different thread during load.
+	/// @retval OwnerInactive D2RLoader could not obtain a loading owner.
+	/// @retval LimitReached A selected record is full or D2RLoader could not reserve the registration.
+	/// @retval CallbackFault D2RLoader could not read the registration or selection, or could not write the handle.
+	/// @side server
+	/// @thread owner
+	/// @when load
+	/// @since 0.6.0
+	GameFunctions::WrapMonsterAiFn wrapMonsterAi;
+
+	/// Removes a stock AI wrapper from all its records, including for existing monsters.
+	/// @param context The plugin context.
+	/// @param handle The handle from wrapMonsterAi.
+	/// @retval Success No call to the wrapper remains or can start.
+	/// @retval Busy A call is running. The wrapper stays registered. Try again after the call.
+	/// @retval InvalidArgument The context is null or the handle is zero.
+	/// @retval NotFound No registration has this handle.
+	/// @retval OwnerMismatch A different plugin load owns the wrapper.
+	/// @retval OwnerInactive D2RLoader could not obtain access for removal.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	GameFunctions::UnwrapMonsterAiFn unwrapMonsterAi;
 };
 
 inline constexpr uint32_t GameFunctionServiceRegisterSkillFunctionFieldEnd
@@ -1159,6 +1245,8 @@ inline constexpr uint32_t GameFunctionServiceAiIdleFieldEnd               = stat
 inline constexpr uint32_t GameFunctionServiceUnbindFunctionFromRowFieldEnd
     = static_cast<uint32_t>(offsetof(GameFunctionService, unbindFunctionFromRow) + sizeof(GameFunctions::UnbindFunctionFromRowFn));
 inline constexpr uint32_t GameFunctionServiceGetRowBindingInfoFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, getRowBindingInfo) + sizeof(GameFunctions::GetRowBindingInfoFn));
+inline constexpr uint32_t GameFunctionServiceWrapMonsterAiFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, wrapMonsterAi) + sizeof(GameFunctions::WrapMonsterAiFn));
+inline constexpr uint32_t GameFunctionServiceUnwrapMonsterAiFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, unwrapMonsterAi) + sizeof(GameFunctions::UnwrapMonsterAiFn));
 inline constexpr uint32_t GameFunctionServiceSize                      = static_cast<uint32_t>(sizeof(GameFunctionService));
 inline constexpr uint32_t GameFunctionServiceRequiredSize              = GameFunctionServiceGetRowBindingInfoFieldEnd;
 
@@ -1188,6 +1276,8 @@ static_assert(offsetof(GameFunctionService, aiFlee) == 120);
 static_assert(offsetof(GameFunctionService, aiIdle) == 128);
 static_assert(offsetof(GameFunctionService, unbindFunctionFromRow) == 136);
 static_assert(offsetof(GameFunctionService, getRowBindingInfo) == 144);
-static_assert(sizeof(GameFunctionService) == 152);
+static_assert(offsetof(GameFunctionService, wrapMonsterAi) == 152);
+static_assert(offsetof(GameFunctionService, unwrapMonsterAi) == 160);
+static_assert(sizeof(GameFunctionService) == 168);
 
 }

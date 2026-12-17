@@ -1523,7 +1523,12 @@ static_assert(D2RL::GameFunctionServiceAiMoveToFieldEnd == 120);
 static_assert(D2RL::GameFunctionServiceAiFleeFieldEnd == 128);
 static_assert(D2RL::GameFunctionServiceAiIdleFieldEnd == 136);
 static_assert(D2RL::GameFunctionServiceUnbindFunctionFromRowFieldEnd == 144);
-static_assert(D2RL::GameFunctionServiceGetRowBindingInfoFieldEnd == sizeof(GameFunctionService));
+static_assert(D2RL::GameFunctionServiceGetRowBindingInfoFieldEnd == 152);
+static_assert(D2RL::GameFunctionServiceWrapMonsterAiFieldEnd == 160);
+static_assert(D2RL::GameFunctionServiceUnwrapMonsterAiFieldEnd == sizeof(GameFunctionService));
+static_assert(GameFunctions::MonsterAiWrapRegistrationSize == 40);
+static_assert(offsetof(GameFunctions::MonsterAiWrapRegistration, callback) == 24);
+static_assert(std::is_same_v<GameFunctions::MonsterAiWrapper, void(__cdecl*)(const D2RL::PluginContext*, uint32_t, const GameFunctions::MonsterAiCall*, void*) noexcept>);
 
 static_assert(GameFunctions::SkillFunctionRegistrationSize == 40);
 static_assert(GameFunctions::MissileFunctionRegistrationSize == 40);
