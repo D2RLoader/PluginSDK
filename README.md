@@ -67,6 +67,9 @@ its binary contract in `abi/<version>.json` and its probe in `tests/probes/v<ver
 
 ## Documentation and license
 
+Did your plugin write to a skill, missile, object or monster AI function table?
+See [Migrating from native function tables](https://wiki.d2rloader.net/en/sdk/guides/function-tables).
+
 The [SDK wiki](https://wiki.d2rloader.net/en/sdk) has [service guides](https://wiki.d2rloader.net/en/sdk/guides),
 the [API reference](https://wiki.d2rloader.net/en/sdk/api) and
 [low-level D2RCore access](https://wiki.d2rloader.net/en/sdk/advanced/core-exports).
