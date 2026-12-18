@@ -147,18 +147,18 @@ inline constexpr uint32_t FocusItemSlot     = 1U << 1;
 /// @since 0.6.0
 struct FocusEntry {
 	/// The calling plugin's handle for the target path, or InvalidHandle if it has no handle for that path.
-	WidgetHandle widget;
+	WidgetHandle     widget;
 	/// FocusPresent means the entry names a widget. FocusItemSlot means the widget is a grid, belt, or equipment slot.
-	uint32_t     flags;
-	uint32_t     reserved;
+	uint32_t         flags;
+	uint32_t         reserved;
 	/// The item in the cell or slot. InvalidUnitHandle if the cell is empty or the target is not an item slot.
-	UnitHandle   item;
+	UnitHandle       item;
 	/// The unit bound to the target grid or slot, or InvalidUnitHandle if there is no such owner.
-	UnitHandle   owner;
+	UnitHandle       owner;
 	/// The panel name in UTF-8 with a terminating null byte.
-	char         panelName[MaxFocusNameBytes];
+	char             panelName[MaxFocusNameBytes];
 	/// The path inside the panel in UTF-8 with a terminating null byte. A slash separates each name.
-	char         widgetName[MaxFocusNameBytes];
+	char             widgetName[MaxFocusNameBytes];
 	/// The place of the target cell or slot, even when it is empty. Unknown means no place is available.
 	/// For a vendor grid the place names the vendor only, and item names the item or is InvalidUnitHandle for an empty cell.
 	/// Use getContainerView for the vendor tab.
@@ -366,6 +366,70 @@ static_assert(offsetof(ActionPromptDescriptor, structSize) == 0 && offsetof(Acti
 static_assert(offsetof(ActionPromptDescriptor, labelKey) == 8 && offsetof(ActionPromptDescriptor, maxWidth) == 16);
 static_assert(offsetof(ActionPromptDescriptor, reserved) == 20 && sizeof(ActionPromptDescriptor) == 24);
 
+/// D2RLoader samples a health or mana orb at the time of the call. The numbers follow the orb text rules
+/// even when the label is hidden. All fills are fractions from zero to one before pixel rounding.
+/// @origin d2rloader
+/// @since 0.6.0
+struct AttributeBallState {
+	/// Set this to AttributeBallStateSize. On success D2RLoader writes the size it supplied.
+	uint32_t structSize;
+	/// The current level of the moving liquid edge.
+	float    animatedFill;
+	/// The last target of the animation, relative to the current maximum.
+	float    targetFill;
+	/// The top of the potion preview, or zero when hasPreview is false.
+	float    previewFill;
+	/// The animated whole points. A living player has at least one displayed life point.
+	int32_t  displayedCurrent;
+	/// The maximum in whole points.
+	int32_t  displayedMaximum;
+	/// True when the potion would draw at least one pixel above the liquid.
+	bool     hasPreview;
+	/// True when the health orb selects its poison color. Always false for mana.
+	bool     poisonTint;
+	uint8_t  reserved[2];
+};
+
+/// The plugin supplies RGB multipliers and HSV offsets for an HD image. Use one for each tint channel and zero for
+/// each offset to show the original layout color. All values must be finite.
+///
+/// RGB multiplies the saved layout tint. Zero HSV offsets preserve the layout transform. Otherwise the supplied
+/// offsets replace that transform and apply to the full color range.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ImageColor {
+	/// Set this to ImageColorSize.
+	uint32_t structSize;
+	/// Red tint from zero to one.
+	float    red;
+	/// Green tint from zero to one.
+	float    green;
+	/// Blue tint from zero to one.
+	float    blue;
+	/// Hue offset from -1 to 1 in turns.
+	float    hue;
+	/// Saturation offset from -1 to 1.
+	float    saturation;
+	/// Value (brightness) offset from -1 to 1.
+	float    value;
+};
+
+inline constexpr uint32_t AttributeBallStateSize         = sizeof(AttributeBallState);
+inline constexpr uint32_t AttributeBallStateRequiredSize = AttributeBallStateSize;
+inline constexpr uint32_t ImageColorSize                 = sizeof(ImageColor);
+inline constexpr uint32_t ImageColorRequiredSize         = ImageColorSize;
+static_assert(std::is_standard_layout_v<AttributeBallState> && std::is_trivially_copyable_v<AttributeBallState>);
+static_assert(offsetof(AttributeBallState, structSize) == 0 && offsetof(AttributeBallState, animatedFill) == 4);
+static_assert(offsetof(AttributeBallState, targetFill) == 8 && offsetof(AttributeBallState, previewFill) == 12);
+static_assert(offsetof(AttributeBallState, displayedCurrent) == 16 && offsetof(AttributeBallState, displayedMaximum) == 20);
+static_assert(offsetof(AttributeBallState, hasPreview) == 24 && offsetof(AttributeBallState, poisonTint) == 25);
+static_assert(offsetof(AttributeBallState, reserved) == 26 && sizeof(AttributeBallState) == 28);
+static_assert(std::is_standard_layout_v<ImageColor> && std::is_trivially_copyable_v<ImageColor>);
+static_assert(offsetof(ImageColor, structSize) == 0 && offsetof(ImageColor, red) == 4);
+static_assert(offsetof(ImageColor, green) == 8 && offsetof(ImageColor, blue) == 12);
+static_assert(offsetof(ImageColor, hue) == 16 && offsetof(ImageColor, saturation) == 20);
+static_assert(offsetof(ImageColor, value) == 24 && sizeof(ImageColor) == 28);
+
 using FindPanelFn                 = Result(__cdecl*)(const PluginContext* context, const char* name, WidgetHandle* handle) noexcept;
 using FindWidgetFn                = Result(__cdecl*)(const PluginContext* context, WidgetHandle parent, const char* name, WidgetHandle* handle) noexcept;
 using GetWidgetRectFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, Rect* rect) noexcept;
@@ -410,6 +474,9 @@ using GetDropdownItemCountFn      = Result(__cdecl*)(const PluginContext* contex
 using ClearFocusFn                = Result(__cdecl*)(const PluginContext* context) noexcept;
 using GetGlyphTextFn              = Result(__cdecl*)(const PluginContext* context, Input::ControllerButton button, char* output, uint32_t outputSize, uint32_t* requiredSize) noexcept;
 using SetActionPromptFn           = Result(__cdecl*)(const PluginContext* context, Input::ActionHandle action, const ActionPromptDescriptor* descriptor) noexcept;
+using GetAttributeBallStateFn     = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, AttributeBallState* state) noexcept;
+using SetImageColorFn             = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle, const ImageColor* color) noexcept;
+using ResetImageColorFn           = Result(__cdecl*)(const PluginContext* context, WidgetHandle handle) noexcept;
 
 // Use ThreadService::runOnUiThread for calls that require the UI thread.
 // The comment on each WidgetService member
@@ -1307,6 +1374,70 @@ struct WidgetService {
 	/// @since 0.6.0
 	/// @origin d2rloader
 	Widgets::SetActionPromptFn setActionPrompt;
+
+	/// Reads the health or mana orb without advancing its animation. This samples the current draw inputs,
+	/// which can differ from the last frame on screen.
+	/// @param context The plugin context.
+	/// @param handle An AttributeBallWidget, for example HealthBall under HUDPanel.
+	/// @param state Set structSize to AttributeBallStateSize. Receives the sample on success.
+	/// @retval Success D2RLoader wrote the orb state.
+	/// @retval Unsupported The widget is not a health or mana AttributeBallWidget.
+	/// @retval Unavailable The player, animation, maximum or height is not ready, or the handle lookup failed.
+	/// @retval InvalidArgument context or state is null, handle is zero, or structSize is too small.
+	/// @retval StaleHandle The handle was released, is unknown or has no current widget.
+	/// @retval OwnerMismatch The handle belongs to another plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the active plugin.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval CallbackFault D2RLoader caught a fault reading the widget or accessing plugin memory.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::GetAttributeBallStateFn getAttributeBallState;
+
+	/// Sets the tint and HSV offsets on an HD ImageWidget. This preserves the sprite, frame, size, alpha and transparency.
+	///
+	/// The first call saves the current layout color. Each adjustment starts from that color. Neutral settings
+	/// keep the handle in control until resetImageColor or release. D2RLoader does not reapply the adjustment
+	/// if the game changes the color or rebuilds the widget.
+	/// @param context The plugin context.
+	/// @param handle A plain ImageWidget outside the orb's own images.
+	/// @param color The new color. D2RLoader copies it during the call.
+	/// @retval Success The image now uses the supplied color.
+	/// @retval Unsupported The renderer is not HD, the widget is not a supported image or another color mode takes priority.
+	/// @retval Busy Another handle controls this image.
+	/// @retval InvalidArgument context or color is null, handle is zero, structSize is too small or a channel is invalid.
+	/// @retval StaleHandle The handle was released, is unknown or has no current widget.
+	/// @retval OwnerMismatch The handle belongs to another plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the active plugin.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval Unavailable D2RLoader could not look up the handle or save the original color.
+	/// @retval CallbackFault D2RLoader caught a fault accessing the widget or plugin memory.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::SetImageColorFn setImageColor;
+
+	/// Restores the layout color saved before the first setImageColor call, even after a switch to legacy graphics.
+	/// Releasing the handle or unloading the plugin also requests restoration on the UI thread.
+	/// @param context The plugin context.
+	/// @param handle The same ImageWidget handle that set the color.
+	/// @retval Success The image has its original color again.
+	/// @retval NotFound This handle has no adjustment on the current image, or the game changed its color.
+	/// @retval Unsupported The widget is not a supported ImageWidget.
+	/// @retval InvalidArgument context is null or handle is zero.
+	/// @retval StaleHandle The handle was released, is unknown or has no current widget.
+	/// @retval OwnerMismatch The handle belongs to another plugin.
+	/// @retval OwnerInactive D2RLoader could not obtain access for the active plugin.
+	/// @retval WrongThread The call did not come from the UI thread.
+	/// @retval Unavailable D2RLoader could not look up the handle.
+	/// @retval CallbackFault D2RLoader caught a fault accessing the widget.
+	/// @side client
+	/// @thread ui
+	/// @when active
+	/// @since 0.6.0
+	Widgets::ResetImageColorFn resetImageColor;
 };
 
 inline constexpr uint32_t WidgetServiceSize                              = static_cast<uint32_t>(sizeof(WidgetService));
@@ -1348,6 +1479,9 @@ inline constexpr uint32_t WidgetServiceGetDropdownItemCountFieldEnd      = stati
 inline constexpr uint32_t WidgetServiceClearFocusFieldEnd                = static_cast<uint32_t>(offsetof(WidgetService, clearFocus) + sizeof(Widgets::ClearFocusFn));
 inline constexpr uint32_t WidgetServiceGetGlyphTextFieldEnd              = static_cast<uint32_t>(offsetof(WidgetService, getGlyphText) + sizeof(Widgets::GetGlyphTextFn));
 inline constexpr uint32_t WidgetServiceSetActionPromptFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, setActionPrompt) + sizeof(Widgets::SetActionPromptFn));
+inline constexpr uint32_t WidgetServiceGetAttributeBallStateFieldEnd     = static_cast<uint32_t>(offsetof(WidgetService, getAttributeBallState) + sizeof(Widgets::GetAttributeBallStateFn));
+inline constexpr uint32_t WidgetServiceSetImageColorFieldEnd             = static_cast<uint32_t>(offsetof(WidgetService, setImageColor) + sizeof(Widgets::SetImageColorFn));
+inline constexpr uint32_t WidgetServiceResetImageColorFieldEnd           = static_cast<uint32_t>(offsetof(WidgetService, resetImageColor) + sizeof(Widgets::ResetImageColorFn));
 
 inline auto HasWidgetServiceField(const WidgetService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == WidgetService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -1380,6 +1514,9 @@ static_assert(WidgetServiceGetDropdownItemCountFieldEnd == 336);
 static_assert(WidgetServiceClearFocusFieldEnd == 344);
 static_assert(offsetof(WidgetService, getGlyphText) == 344 && WidgetServiceGetGlyphTextFieldEnd == 352);
 static_assert(offsetof(WidgetService, setActionPrompt) == 352 && WidgetServiceSetActionPromptFieldEnd == 360);
-static_assert(sizeof(WidgetService) == 360);
+static_assert(offsetof(WidgetService, getAttributeBallState) == 360 && WidgetServiceGetAttributeBallStateFieldEnd == 368);
+static_assert(offsetof(WidgetService, setImageColor) == 368 && WidgetServiceSetImageColorFieldEnd == 376);
+static_assert(offsetof(WidgetService, resetImageColor) == 376 && WidgetServiceResetImageColorFieldEnd == 384);
+static_assert(sizeof(WidgetService) == 384);
 
 }

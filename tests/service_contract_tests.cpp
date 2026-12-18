@@ -2045,7 +2045,12 @@ static_assert(D2RL::Stats::AllStatLists == 0xFFFFFFFFU && D2RL::Stats::NoState =
 
 static_assert(offsetof(D2RL::WidgetService, getGlyphText) == 344 && D2RL::WidgetServiceGetGlyphTextFieldEnd == 352);
 static_assert(offsetof(D2RL::WidgetService, setActionPrompt) == 352 && D2RL::WidgetServiceSetActionPromptFieldEnd == 360);
-static_assert(sizeof(D2RL::WidgetService) == 360);
+static_assert(offsetof(D2RL::WidgetService, getAttributeBallState) == 360 && D2RL::WidgetServiceGetAttributeBallStateFieldEnd == 368);
+static_assert(offsetof(D2RL::WidgetService, setImageColor) == 368 && D2RL::WidgetServiceSetImageColorFieldEnd == 376);
+static_assert(offsetof(D2RL::WidgetService, resetImageColor) == 376 && D2RL::WidgetServiceResetImageColorFieldEnd == 384);
+static_assert(sizeof(D2RL::WidgetService) == 384);
+static_assert(D2RL::Widgets::AttributeBallStateSize == 28 && D2RL::Widgets::AttributeBallStateRequiredSize == 28);
+static_assert(D2RL::Widgets::ImageColorSize == 28 && D2RL::Widgets::ImageColorRequiredSize == 28);
 static_assert(D2RL::Widgets::ActionPromptDescriptorSize == 24);
 static_assert(static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::None) == 0 && static_cast<uint32_t>(D2RL::Widgets::ActionPromptFlag::Show) == 1);
 static_assert(offsetof(D2RL::Widgets::FocusEntry, place) == 288);
@@ -2624,11 +2629,18 @@ static auto __cdecl FakeUnwrapOutgoing(const D2RL::PluginContext*, D2RL::Network
 	return D2RL::Network::Result::Success;
 }
 
-// A plugin built with the new header must check the field end before it calls an
-// function of a later version. An old D2RLoader publishes a table of 64, 80, 96, 112,
-// or 128 bytes. A new one publishes 144 bytes. The check that every existing plugin
-// does, NetworkServiceRequiredSize, must pass for all of them.
-static void TestNetworkServiceGrowth() {
+static void TestWidgetServiceGrowth() {
+	using namespace D2RL;
+	WidgetService service {};
+	service.serviceVersion = WidgetService::AbiVersion;
+	for (const auto end : { WidgetServiceGetAttributeBallStateFieldEnd, WidgetServiceSetImageColorFieldEnd, WidgetServiceResetImageColorFieldEnd }) {
+		service.serviceSize = end - 1;
+		Check(!HasWidgetServiceField(&service, end), "A partial widget function pointer is unavailable");
+		service.serviceSize = end;
+		Check(HasWidgetServiceField(&service, end), "A complete widget slot is available at its own field end");
+	}
+}
+
 static void TestCombatServiceGrowth() {
 	using namespace D2RL;
 	CombatService service {};
@@ -2649,6 +2661,11 @@ static void TestCombatServiceGrowth() {
 	Check(Combat::HasTimedStateEventField(&event, Combat::TimedStateEventHitIdFieldEnd), "The full event includes the burn hit ID");
 }
 
+// A plugin built with the new header must check the field end before it calls an
+// function of a later version. An old D2RLoader publishes a table of 64, 80, 96, 112,
+// or 128 bytes. A new one publishes 144 bytes. The check that every existing plugin
+// does, NetworkServiceRequiredSize, must pass for all of them.
+static void TestNetworkServiceGrowth() {
 	D2RL::NetworkService oldLoader {};
 	oldLoader.serviceSize    = sizeof(NetworkServiceV1);
 	oldLoader.serviceVersion = D2RL::NetworkService::AbiVersion;
@@ -3241,6 +3258,8 @@ auto main() -> int {
 	TestPluginLoadServiceGrowth();
 	TestLoaderVersion();
 	TestNetworkServiceGrowth();
+	TestCombatServiceGrowth();
+	TestWidgetServiceGrowth();
 	TestWrapperTypes();
 	TestServerWrapperTypes();
 	TestOutgoingWrapperTypes();
@@ -3258,7 +3277,6 @@ auto main() -> int {
 	TestService<D2RL::DiagnosticsService>(10);
 	TestService<D2RL::EncounterService>(18);
 	TestService<D2RL::GameFunctionService>(30);
-	TestCombatServiceGrowth();
 	TestService<D2RL::GameRuleService>(11);
 	TestService<D2RL::GraphicsService>(31);
 	TestService<D2RL::HttpService>(16);

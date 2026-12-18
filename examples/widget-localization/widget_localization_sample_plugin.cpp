@@ -31,8 +31,13 @@ static constexpr char PanelLayout[] = R"json({
 					"type": "TextBoxWidget", "name": "Heading",
 					"fields": {
 						"rect": { "x": 78, "y": 70, "width": 1076, "height": 70 },
-						"text": "Widget and localization services",
-						"style": "$StyleSettingsTitle"
+						"text": "\ue07e1Widget\ue07e4 and localization services",
+						"style": {
+							"fontColor": "$FontColorWhite",
+							"pointSize": "$MediumFontSize",
+							"alignment": { "h": "center", "v": "center" },
+							"options": { "pipeCharacterBehavior": "handle" }
+						}
 					}
 				},
 				{
@@ -63,6 +68,18 @@ static constexpr char PanelLayout[] = R"json({
 					}
 				},
 				{
+					"type": "TextBoxWidget", "name": "ColorExample",
+					"fields": {
+						"rect": { "x": 150, "y": 325, "width": 956, "height": 50 },
+						"style": {
+							"fontColor": "$FontColorWhite",
+							"pointSize": "$SmallFontSize",
+							"alignment": { "h": "center", "v": "center" },
+							"options": { "pipeCharacterBehavior": "handle" }
+						}
+					}
+				},
+				{
 					"type": "ButtonWidget", "name": "LocalizedCancel",
 					"fields": {
 						"rect": { "x": 477, "y": 380 },
@@ -86,6 +103,42 @@ static const D2RL::LocalizationService* localization;
 static const D2RL::PanelService*        panels;
 static const D2RL::WidgetService*       widgets;
 static D2RL::Panels::RegistrationHandle panel = D2RL::Panels::InvalidHandle;
+
+static auto ShowInlineColors(const D2RL::PluginContext* context, D2RL::Widgets::WidgetHandle panelWidget) noexcept -> bool {
+	if (!D2RL::HasWidgetServiceField(widgets, D2RL::WidgetServiceSetTextFieldEnd)) return true;
+	D2RL::Widgets::WidgetHandle label = D2RL::Widgets::InvalidHandle;
+	const auto                  found = widgets->findWidget(context, panelWidget, "ColorExample", &label);
+	if (found != D2RL::Widgets::Result::Success) return false;
+
+	// setText takes UTF-8. Split the U+E07E bytes from the color digit so it cannot extend the hex escape.
+	static constexpr char Text[] = "\xEE\x81\xBE"
+								   "1Red "
+								   "\xEE\x81\xBE"
+								   "4Gold";
+	return widgets->setText(context, label, Text) == D2RL::Widgets::Result::Success;
+}
+
+static void ShowHealthBall(const D2RL::PluginContext* context) noexcept {
+	using namespace D2RL::Widgets;
+	if (!D2RL::HasWidgetServiceField(widgets, D2RL::WidgetServiceGetAttributeBallStateFieldEnd)) return;
+	if (!widgets->getAttributeBallState || !widgets->releaseHandle) return;
+
+	WidgetHandle hud  = InvalidHandle;
+	WidgetHandle ball = InvalidHandle;
+	if (widgets->findPanel(context, "HUDPanel", &hud) != Result::Success) return;
+	const auto found = widgets->findWidget(context, hud, "HealthBall", &ball);
+	widgets->releaseHandle(context, hud);
+	if (found != Result::Success) return;
+
+	AttributeBallState state { .structSize = AttributeBallStateSize };
+	const auto         result = widgets->getAttributeBallState(context, ball, &state);
+	widgets->releaseHandle(context, ball);
+	if (result != Result::Success || state.structSize < AttributeBallStateRequiredSize) return;
+
+	char message[96] {};
+	std::snprintf(message, sizeof(message), "The health orb shows %d of %d life.", state.displayedCurrent, state.displayedMaximum);
+	context->WriteConsoleMessage(message);
+}
 
 static auto WidgetLocalizationCommand(D2R::Game::Client*, const D2RL::ConsoleCommandContext* command, void*) noexcept -> D2RL::ConsoleCommandResult {
 	if (command == nullptr || command->plugin == nullptr) {
@@ -116,6 +169,8 @@ static auto WidgetLocalizationCommand(D2R::Game::Client*, const D2RL::ConsoleCom
 	if (widgets->findPanel(command->plugin, "widget-localization-sample/SamplePanel", &panelWidget) != D2RL::Widgets::Result::Success) {
 		return D2RL::ConsoleCommandResult::Failed;
 	}
+
+	if (!ShowInlineColors(command->plugin, panelWidget)) return D2RL::ConsoleCommandResult::Failed;
 
 	if (widgets->findWidget(command->plugin, panelWidget, "LocalizedCancel", &cancelWidget) != D2RL::Widgets::Result::Success) {
 		return D2RL::ConsoleCommandResult::Failed;
@@ -154,6 +209,7 @@ static auto WidgetLocalizationCommand(D2R::Game::Client*, const D2RL::ConsoleCom
 	std::snprintf(message, sizeof(message), "Input=\"%s\"; localized strCancel=\"%s\"; LocalizedCancel rect is %d,%d %dx%d.", inputText.data(), text.data(), rect.x, rect.y, rect.width, rect.height);
 	command->plugin->WriteConsoleMessage(message);
 	command->plugin->LogInfo(message);
+	ShowHealthBall(command->plugin);
 	return D2RL::ConsoleCommandResult::Handled;
 }
 
@@ -190,6 +246,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	if (!D2RL::HasWidgetServiceField(widgets, D2RL::WidgetServiceRequiredSize)) {
 		return false;
 	}
+	if (!widgets->findPanel || !widgets->findWidget) return false;
 
 	if (context->QueryService(&localization) != D2RL::ServiceQueryResult::Success) {
 		return false;
