@@ -193,14 +193,23 @@ static auto HasTail(const PluginContext* context, Functions Service::*... slots)
 	return ((table->*slots != nullptr) && ...);
 }
 
-static auto CheckCurseListener(const PluginContext* context) noexcept -> const char* {
+static auto CheckCombatListeners(const PluginContext* context) noexcept -> const char* {
 	using namespace Combat;
 	const CombatService* service = nullptr;
 	if (context->QueryService(&service) != ServiceQueryResult::Success) return "Missing Combat service";
-	if (!HasCombatServiceField(service, CombatServiceRequiredSize)) return "Short Combat service";
+	if (!HasCombatServiceField(service, CombatServiceRegisterMissileCollisionListenerFieldEnd)) return "Short Combat service";
 
 	const TimedStateListener listener { .structSize = sizeof(listener), .flags = ListenerSelectCurse, .stateId = AnyState, .callback = IgnoreEvent<TimedStateEvent> };
 	if (!RegisterAndRemove(context, listener, service->registerTimedStateListener, service->unregisterListener)) return "Curse listener registration or removal failed";
+	auto cold   = listener;
+	cold.flags |= ListenerIncludeCold;
+	if (!RegisterAndRemove(context, cold, service->registerTimedStateListener, service->unregisterListener)) return "Cold and curse listener registration or removal failed";
+	const MitigationListener mitigation { .structSize = sizeof(mitigation), .flags = ListenerResistanceFloor, .callback = IgnoreEvent<MitigationEvent> };
+	if (!RegisterAndRemove(context, mitigation, service->registerMitigationListener, service->unregisterListener)) return "Resistance floor listener registration or removal failed";
+	const LifeTickListener credit { .structSize = sizeof(credit), .flags = ListenerSelectLifeTickCredit, .callback = IgnoreEvent<LifeTickEvent> };
+	if (!RegisterAndRemove(context, credit, service->registerLifeTickListener, service->unregisterListener)) return "Life tick credit listener registration or removal failed";
+	const MissileCollisionListener collision { .structSize = sizeof(collision), .callback = IgnoreEvent<MissileCollisionEvent> };
+	if (!RegisterAndRemove(context, collision, service->registerMissileCollisionListener, service->unregisterListener)) return "Missile collision listener registration or removal failed";
 	return nullptr;
 }
 
@@ -237,9 +246,11 @@ static auto CheckGameplayTails(const PluginContext* context) noexcept -> const c
 			&C::setActiveSkill,
 			&C::changeSkillRank,
 			&C::registerMissileCreateListener,
-			&C::createMissile))
+			&C::createMissile,
+			&C::registerMissileCollisionListener,
+			&C::createMissileWithOverrides))
 		return "Combat";
-	if (const auto* failure = CheckCurseListener(context)) return failure;
+	if (const auto* failure = CheckCombatListeners(context)) return failure;
 
 	using E = EncounterService;
 	if (!HasTail<32>(context,
@@ -329,6 +340,17 @@ static auto CheckItemTails(const PluginContext* context) noexcept -> const char*
 	return nullptr;
 }
 
+static auto CheckTooltipEditor(const PluginContext* context) noexcept -> const char* {
+	using namespace SharedEvents;
+	const SharedEventService* service = nullptr;
+	if (context->QueryService(&service) != ServiceQueryResult::Success) return "Missing SharedEvent service";
+	if (!HasSharedEventServiceField(service, SharedEventServiceItemTooltipEditFieldEnd)) return "Short SharedEvent service";
+	constexpr auto                flags = ItemTooltipEditIncludeNamedParts | ItemTooltipEditIncludePreviews;
+	const ItemTooltipEditListener editor { .structSize = sizeof(editor), .flags = flags, .callback = IgnoreEvent<ItemTooltipEditEvent> };
+	if (!RegisterAndRemove(context, editor, service->registerItemTooltipEditListener, service->unregisterItemTooltipEditListener)) return "Preview editor registration or removal failed";
+	return nullptr;
+}
+
 static auto CheckUiTails(const PluginContext* context) noexcept -> const char* {
 	using I = InputService;
 	if (!HasTail<48>(context,
@@ -405,6 +427,7 @@ static auto CheckUiTails(const PluginContext* context) noexcept -> const char* {
 			&S::registerItemTooltipStatListener,
 			&S::unregisterItemTooltipStatListener))
 		return "SharedEvent";
+	if (const auto* failure = CheckTooltipEditor(context)) return failure;
 
 	using W = WidgetService;
 	if (!HasTail<216>(context,
@@ -425,7 +448,10 @@ static auto CheckUiTails(const PluginContext* context) noexcept -> const char* {
 			&W::getDropdownItemCount,
 			&W::clearFocus,
 			&W::getGlyphText,
-			&W::setActionPrompt))
+			&W::setActionPrompt,
+			&W::getAttributeBallState,
+			&W::setImageColor,
+			&W::resetImageColor))
 		return "Widget";
 	return nullptr;
 }

@@ -164,7 +164,8 @@
 		"D2RL::Combat::CrushingBlowEventSize": 96,
 		"D2RL::Combat::CrushingBlowListenerRequiredSize": 32,
 		"D2RL::Combat::CrushingBlowListenerSize": 32,
-		"D2RL::Combat::DamageBuildEventSize": 112,
+		"D2RL::Combat::DamageBuildEventAilmentsFieldEnd": 140,
+		"D2RL::Combat::DamageBuildEventSize": 144,
 		"D2RL::Combat::DamageBuildListenerSize": 32,
 		"D2RL::Combat::DamageEventHitIdFieldEnd": 88,
 		"D2RL::Combat::DamageEventSize": 88,
@@ -193,17 +194,36 @@
 		"D2RL::Combat::ItemEffectListenerRequiredSize": 32,
 		"D2RL::Combat::ItemEffectListenerSize": 32,
 		"D2RL::Combat::LastItemEffectHandler": 40,
-		"D2RL::Combat::LifeTickEventSize": 48,
+		"D2RL::Combat::LifeTickEventSelectedCreditFieldEnd": 56,
+		"D2RL::Combat::LifeTickEventSize": 56,
 		"D2RL::Combat::LifeTickListenerSize": 32,
 		"D2RL::Combat::ListenerIncludeCharges": 2,
 		"D2RL::Combat::ListenerIncludeClient": 1,
+		"D2RL::Combat::ListenerIncludeCold": 8,
+		"D2RL::Combat::ListenerResistanceFloor": 32,
 		"D2RL::Combat::ListenerSelectCurse": 4,
+		"D2RL::Combat::ListenerSelectLifeTickCredit": 16,
 		"D2RL::Combat::MaxSkillCooldownFrames": 90000,
 		"D2RL::Combat::MaxTimedStateStats": 16,
+		"D2RL::Combat::MissileCollisionEventSize": 40,
+		"D2RL::Combat::MissileCollisionListenerSize": 32,
 		"D2RL::Combat::MissileCreateEventSize": 64,
 		"D2RL::Combat::MissileCreateListenerSize": 32,
+		"D2RL::Combat::MissileOverrideBurn": 64,
+		"D2RL::Combat::MissileOverrideBurnFrames": 512,
+		"D2RL::Combat::MissileOverrideCold": 8,
+		"D2RL::Combat::MissileOverrideColdFrames": 128,
+		"D2RL::Combat::MissileOverrideFire": 2,
+		"D2RL::Combat::MissileOverrideLifetimeFrames": 1024,
+		"D2RL::Combat::MissileOverrideLightning": 4,
+		"D2RL::Combat::MissileOverrideMagic": 16,
+		"D2RL::Combat::MissileOverridePhysical": 1,
+		"D2RL::Combat::MissileOverridePoison": 32,
+		"D2RL::Combat::MissileOverridePoisonFrames": 256,
+		"D2RL::Combat::MissileOverridesSize": 80,
 		"D2RL::Combat::MissileRequestSize": 56,
-		"D2RL::Combat::MitigationEventSize": 88,
+		"D2RL::Combat::MitigationEventMinimumResistanceFieldEnd": 96,
+		"D2RL::Combat::MitigationEventSize": 96,
 		"D2RL::Combat::MitigationImmune": 1,
 		"D2RL::Combat::MitigationListenerSize": 32,
 		"D2RL::Combat::NativeReflectedResultFlags": 16417,
@@ -242,10 +262,11 @@
 		"D2RL::Combat::SkillUseListenerSize": 32,
 		"D2RL::Combat::TimedStateEndEventSize": 48,
 		"D2RL::Combat::TimedStateEndListenerSize": 32,
+		"D2RL::Combat::TimedStateEventHitIdFieldEnd": 184,
 		"D2RL::Combat::TimedStateEventReplaceCurseListFieldEnd": 176,
 		"D2RL::Combat::TimedStateEventReplaceListFieldEnd": 160,
 		"D2RL::Combat::TimedStateEventRootOwnerFieldEnd": 144,
-		"D2RL::Combat::TimedStateEventSize": 176,
+		"D2RL::Combat::TimedStateEventSize": 184,
 		"D2RL::Combat::TimedStateListenerRequiredSize": 32,
 		"D2RL::Combat::TimedStateListenerSize": 32,
 		"D2RL::Combat::TimedStateRequestSize": 304,
@@ -261,6 +282,7 @@
 		"D2RL::CombatServiceCastSkillFieldEnd": 256,
 		"D2RL::CombatServiceChangeSkillRankFieldEnd": 304,
 		"D2RL::CombatServiceCreateMissileFieldEnd": 320,
+		"D2RL::CombatServiceCreateMissileWithOverridesFieldEnd": 336,
 		"D2RL::CombatServiceEndTimedStateFieldEnd": 176,
 		"D2RL::CombatServiceGetEffectiveResistanceFieldEnd": 120,
 		"D2RL::CombatServiceGetSkillCooldownFieldEnd": 264,
@@ -271,6 +293,7 @@
 		"D2RL::CombatServiceRegisterHitResultListenerFieldEnd": 112,
 		"D2RL::CombatServiceRegisterHitRollListenerFieldEnd": 80,
 		"D2RL::CombatServiceRegisterLifeTickListenerFieldEnd": 136,
+		"D2RL::CombatServiceRegisterMissileCollisionListenerFieldEnd": 328,
 		"D2RL::CombatServiceRegisterMissileCreateListenerFieldEnd": 312,
 		"D2RL::CombatServiceRegisterMitigationListenerFieldEnd": 96,
 		"D2RL::CombatServiceRegisterSkillCooldownListenerFieldEnd": 280,
@@ -286,7 +309,7 @@
 		"D2RL::CombatServiceSetSkillCooldownFieldEnd": 272,
 		"D2RL::CombatServiceSetTimedStateExpiryFieldEnd": 184,
 		"D2RL::CombatServiceSetTimedStateStatFieldEnd": 192,
-		"D2RL::CombatServiceSize": 320,
+		"D2RL::CombatServiceSize": 336,
 		"D2RL::CombatServiceStartAuraFieldEnd": 208,
 		"D2RL::CombatServiceStopAuraFieldEnd": 216,
 		"D2RL::Config::ConfigChangedEventSize": 12,
@@ -543,10 +566,12 @@
 		"D2RL::Input::ActionEventDeviceFieldEnd": 36,
 		"D2RL::Input::ActionEventRequiredSize": 32,
 		"D2RL::Input::ActionEventSize": 40,
+		"D2RL::Input::ActionRegistrationCategoryKeyFieldEnd": 104,
 		"D2RL::Input::ActionRegistrationContextFieldEnd": 88,
 		"D2RL::Input::ActionRegistrationControllerFieldEnd": 72,
+		"D2RL::Input::ActionRegistrationDisplayNameKeyFieldEnd": 96,
 		"D2RL::Input::ActionRegistrationRequiredSize": 64,
-		"D2RL::Input::ActionRegistrationSize": 88,
+		"D2RL::Input::ActionRegistrationSize": 104,
 		"D2RL::Input::BindingSize": 8,
 		"D2RL::Input::ControllerBindingSize": 8,
 		"D2RL::Input::ControllerInfoRequiredSize": 32,
@@ -1430,12 +1455,16 @@
 		"D2RL::SharedEvents::InteractCandidateEventSize": 112,
 		"D2RL::SharedEvents::InteractCandidateListenerSize": 32,
 		"D2RL::SharedEvents::InvalidHandle": 0,
+		"D2RL::SharedEvents::ItemTooltipEditEventPreviewFieldEnd": 96,
 		"D2RL::SharedEvents::ItemTooltipEditEventSize": 80,
+		"D2RL::SharedEvents::ItemTooltipEditIncludeNamedParts": 2,
+		"D2RL::SharedEvents::ItemTooltipEditIncludePreviews": 1,
 		"D2RL::SharedEvents::ItemTooltipEditListenerSize": 32,
 		"D2RL::SharedEvents::ItemTooltipEventRequiredSize": 32,
 		"D2RL::SharedEvents::ItemTooltipEventSize": 32,
 		"D2RL::SharedEvents::ItemTooltipListenerRequiredSize": 48,
 		"D2RL::SharedEvents::ItemTooltipListenerSize": 48,
+		"D2RL::SharedEvents::ItemTooltipPreviewEditEventSize": 96,
 		"D2RL::SharedEvents::ItemTooltipStatEventSize": 400,
 		"D2RL::SharedEvents::ItemTooltipStatListenerSize": 32,
 		"D2RL::SharedEvents::MaxItemTooltipStats": 32,
@@ -1606,6 +1635,7 @@
 		"D2RL::WidgetServiceDropdownSelectionFieldEnd": 96,
 		"D2RL::WidgetServiceFocusWidgetFieldEnd": 144,
 		"D2RL::WidgetServiceForEachChildWidgetFieldEnd": 256,
+		"D2RL::WidgetServiceGetAttributeBallStateFieldEnd": 368,
 		"D2RL::WidgetServiceGetDropdownItemCountFieldEnd": 336,
 		"D2RL::WidgetServiceGetGlyphTextFieldEnd": 352,
 		"D2RL::WidgetServiceGetSliderRangeFieldEnd": 328,
@@ -1623,10 +1653,12 @@
 		"D2RL::WidgetServiceReleaseHandleFieldEnd": 216,
 		"D2RL::WidgetServiceRemoveChildLayoutFieldEnd": 320,
 		"D2RL::WidgetServiceRequiredSize": 64,
+		"D2RL::WidgetServiceResetImageColorFieldEnd": 384,
 		"D2RL::WidgetServiceSetActionPromptFieldEnd": 360,
 		"D2RL::WidgetServiceSetButtonFrameFieldEnd": 288,
 		"D2RL::WidgetServiceSetDropdownSelectionFieldEnd": 160,
 		"D2RL::WidgetServiceSetDropdownUpdateMessageFieldEnd": 104,
+		"D2RL::WidgetServiceSetImageColorFieldEnd": 376,
 		"D2RL::WidgetServiceSetImageSpriteFieldEnd": 88,
 		"D2RL::WidgetServiceSetInputTextFieldEnd": 128,
 		"D2RL::WidgetServiceSetSliderValueFieldEnd": 192,
@@ -1636,16 +1668,20 @@
 		"D2RL::WidgetServiceSetTooltipTextFieldEnd": 80,
 		"D2RL::WidgetServiceSetWidgetEventMessageFieldEnd": 200,
 		"D2RL::WidgetServiceSetWidgetRectFieldEnd": 152,
-		"D2RL::WidgetServiceSize": 360,
+		"D2RL::WidgetServiceSize": 384,
 		"D2RL::WidgetServiceUiToOverlayPointFieldEnd": 272,
 		"D2RL::WidgetServiceUnregisterUiFocusListenerFieldEnd": 240,
 		"D2RL::Widgets::ActionPromptDescriptorSize": 24,
+		"D2RL::Widgets::AttributeBallStateRequiredSize": 28,
+		"D2RL::Widgets::AttributeBallStateSize": 28,
 		"D2RL::Widgets::FocusChangedFocused": 1,
 		"D2RL::Widgets::FocusChangedHovered": 2,
 		"D2RL::Widgets::FocusEntryRequiredSize": 336,
 		"D2RL::Widgets::FocusEntrySize": 336,
 		"D2RL::Widgets::FocusItemSlot": 2,
 		"D2RL::Widgets::FocusPresent": 1,
+		"D2RL::Widgets::ImageColorRequiredSize": 28,
+		"D2RL::Widgets::ImageColorSize": 28,
 		"D2RL::Widgets::InvalidHandle": 0,
 		"D2RL::Widgets::LayoutRectRequiredSize": 32,
 		"D2RL::Widgets::LayoutRectSize": 32,
@@ -1824,6 +1860,13 @@
 			},
 			"width": 4
 		},
+		"D2RL::Combat::MissileCollisionAction": {
+			"values": {
+				"Continue": 0,
+				"Skip": 1
+			},
+			"width": 4
+		},
 		"D2RL::Combat::MissileCreateAction": {
 			"values": {
 				"Native": 0,
@@ -1834,6 +1877,8 @@
 		"D2RL::Combat::Origin": {
 			"values": {
 				"Burn": 5,
+				"Chill": 8,
+				"Freeze": 9,
 				"ItemCrushingBlow": 1,
 				"ItemOpenWounds": 3,
 				"ItemSlow": 4,
@@ -2073,6 +2118,9 @@
 				"Ascii": 1,
 				"Byte": 2,
 				"Dword": 4,
+				"Int16": 6,
+				"Int32": 7,
+				"Int8": 5,
 				"Word": 3
 			},
 			"width": 4
@@ -4167,8 +4215,17 @@
 		},
 		"D2RL::SharedEvents::ItemTooltipEditPart": {
 			"values": {
+				"ActionFooter": 12,
+				"AttackSpeed": 10,
 				"Body": 0,
+				"ChanceToBlock": 4,
 				"Defense": 2,
+				"Durability": 5,
+				"Quantity": 6,
+				"RequiredDexterity": 8,
+				"RequiredLevel": 9,
+				"RequiredStrength": 7,
+				"Sockets": 11,
 				"Stat": 1,
 				"WeaponDamage": 3
 			},
@@ -4631,7 +4688,7 @@
 		"files": {
 			"../probe_context.h": "18bfbbf80e99549282bccfb137f19f72156fee7068f3eb6c83dd3c68f3050b9b",
 			"../probe_services.h": "c46a50d995ff47978bc38eb85de3de8f72cda2d3de06ab30763c06630391d56d",
-			"probe.cpp": "c551e709ac92052985f50b507ca5cb57a2081f6ab1974896fd5641387a640e4d",
+			"probe.cpp": "a69a8908888e1988c46929c7a7fb111cce198f4ddc5cdc2b73c264fd8707ae49",
 			"probe.rc": "6089db1fcaf727ae79af5f4c345f9f7caea6d7f1361a812d7e246afe9f388c9b"
 		},
 		"version": "0.6.0"
@@ -4872,6 +4929,16 @@
 					"name": "createMissile",
 					"offset": 312,
 					"signature": "fn(ptr,ptr,ptr)->enum:u32"
+				},
+				{
+					"name": "registerMissileCollisionListener",
+					"offset": 320,
+					"signature": "fn(ptr,ptr,ptr)->enum:u32"
+				},
+				{
+					"name": "createMissileWithOverrides",
+					"offset": 328,
+					"signature": "fn(ptr,ptr,ptr,ptr)->enum:u32"
 				}
 			]
 		},
@@ -7065,6 +7132,21 @@
 					"name": "setActionPrompt",
 					"offset": 352,
 					"signature": "fn(ptr,u64,ptr)->enum:u32"
+				},
+				{
+					"name": "getAttributeBallState",
+					"offset": 360,
+					"signature": "fn(ptr,u64,ptr)->enum:u32"
+				},
+				{
+					"name": "setImageColor",
+					"offset": 368,
+					"signature": "fn(ptr,u64,ptr)->enum:u32"
+				},
+				{
+					"name": "resetImageColor",
+					"offset": 376,
+					"signature": "fn(ptr,u64)->enum:u32"
 				}
 			]
 		},
@@ -8508,9 +8590,57 @@
 					"offset": 88,
 					"shape": "array:6:i32",
 					"size": 24
+				},
+				{
+					"name": "nativeBurn",
+					"offset": 112,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "nativeBurnFrames",
+					"offset": 116,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "nativePoisonFrames",
+					"offset": 120,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "burn",
+					"offset": 124,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "burnFrames",
+					"offset": 128,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "poisonFrames",
+					"offset": 132,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "instantPoison",
+					"offset": 136,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "reserved2",
+					"offset": 140,
+					"shape": "u32",
+					"size": 4
 				}
 			],
-			"size": 112,
+			"size": 144,
 			"sizeField": "structSize"
 		},
 		"D2RL::Combat::DamageBuildListener": {
@@ -9303,12 +9433,110 @@
 					"offset": 44,
 					"shape": "u32",
 					"size": 4
+				},
+				{
+					"name": "selectedCredit",
+					"offset": 48,
+					"shape": "u64",
+					"size": 8
 				}
 			],
-			"size": 48,
+			"size": 56,
 			"sizeField": "structSize"
 		},
 		"D2RL::Combat::LifeTickListener": {
+			"align": 8,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "flags",
+					"offset": 4,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "priority",
+					"offset": 8,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "reserved",
+					"offset": 12,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "callback",
+					"offset": 16,
+					"shape": "fn(ptr,ptr,ptr)->void",
+					"size": 8
+				},
+				{
+					"name": "userData",
+					"offset": 24,
+					"shape": "ptr",
+					"size": 8
+				}
+			],
+			"size": 32,
+			"sizeField": "structSize"
+		},
+		"D2RL::Combat::MissileCollisionEvent": {
+			"align": 8,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "flags",
+					"offset": 4,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "missile",
+					"offset": 8,
+					"shape": "u64",
+					"size": 8
+				},
+				{
+					"name": "owner",
+					"offset": 16,
+					"shape": "u64",
+					"size": 8
+				},
+				{
+					"name": "targetUnit",
+					"offset": 24,
+					"shape": "u64",
+					"size": 8
+				},
+				{
+					"name": "missileId",
+					"offset": 32,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "action",
+					"offset": 36,
+					"shape": "enum:u32",
+					"size": 4
+				}
+			],
+			"size": 40,
+			"sizeField": "structSize"
+		},
+		"D2RL::Combat::MissileCollisionListener": {
 			"align": 8,
 			"fields": [
 				{
@@ -9479,6 +9707,80 @@
 			"size": 32,
 			"sizeField": "structSize"
 		},
+		"D2RL::Combat::MissileDamageRange": {
+			"align": 4,
+			"fields": [
+				{
+					"name": "minimum",
+					"offset": 0,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "maximum",
+					"offset": 4,
+					"shape": "i32",
+					"size": 4
+				}
+			],
+			"size": 8,
+			"sizeField": null
+		},
+		"D2RL::Combat::MissileOverrides": {
+			"align": 4,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "mask",
+					"offset": 4,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "damage",
+					"offset": 8,
+					"shape": "array:6:struct:8/4",
+					"size": 48
+				},
+				{
+					"name": "burn",
+					"offset": 56,
+					"shape": "struct:8/4",
+					"size": 8
+				},
+				{
+					"name": "coldFrames",
+					"offset": 64,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "poisonFrames",
+					"offset": 68,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "burnFrames",
+					"offset": 72,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "lifetimeFrames",
+					"offset": 76,
+					"shape": "i32",
+					"size": 4
+				}
+			],
+			"size": 80,
+			"sizeField": "structSize"
+		},
 		"D2RL::Combat::MissileRequest": {
 			"align": 8,
 			"fields": [
@@ -9608,9 +9910,21 @@
 					"offset": 84,
 					"shape": "u32",
 					"size": 4
+				},
+				{
+					"name": "beforeFloor",
+					"offset": 88,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "minimumResistance",
+					"offset": 92,
+					"shape": "i32",
+					"size": 4
 				}
 			],
-			"size": 88,
+			"size": 96,
 			"sizeField": "structSize"
 		},
 		"D2RL::Combat::MitigationListener": {
@@ -10914,9 +11228,15 @@
 					"offset": 168,
 					"shape": "u64",
 					"size": 8
+				},
+				{
+					"name": "hitId",
+					"offset": 176,
+					"shape": "u64",
+					"size": 8
 				}
 			],
-			"size": 176,
+			"size": 184,
 			"sizeField": "structSize"
 		},
 		"D2RL::Combat::TimedStateListener": {
@@ -11517,9 +11837,21 @@
 					"offset": 312,
 					"shape": "fn(ptr,ptr,ptr)->enum:u32",
 					"size": 8
+				},
+				{
+					"name": "registerMissileCollisionListener",
+					"offset": 320,
+					"shape": "fn(ptr,ptr,ptr)->enum:u32",
+					"size": 8
+				},
+				{
+					"name": "createMissileWithOverrides",
+					"offset": 328,
+					"shape": "fn(ptr,ptr,ptr,ptr)->enum:u32",
+					"size": 8
 				}
 			],
-			"size": 320,
+			"size": 336,
 			"sizeField": "serviceSize"
 		},
 		"D2RL::Config::ConfigChangedEvent": {
@@ -16356,9 +16688,21 @@
 					"offset": 80,
 					"shape": "ptr",
 					"size": 8
+				},
+				{
+					"name": "displayNameKey",
+					"offset": 88,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "categoryKey",
+					"offset": 96,
+					"shape": "ptr",
+					"size": 8
 				}
 			],
-			"size": 88,
+			"size": 104,
 			"sizeField": "structSize"
 		},
 		"D2RL::Input::Binding": {
@@ -28473,6 +28817,43 @@
 			"size": 48,
 			"sizeField": "structSize"
 		},
+		"D2RL::SharedEvents::ItemTooltipPreviewEditEvent": {
+			"align": 8,
+			"fields": [
+				{
+					"name": "edit",
+					"offset": 0,
+					"shape": "struct:80/8",
+					"size": 80
+				},
+				{
+					"name": "isPreview",
+					"offset": 80,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "code",
+					"offset": 84,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "quality",
+					"offset": 88,
+					"shape": "enum:u32",
+					"size": 4
+				},
+				{
+					"name": "qualityRecordId",
+					"offset": 92,
+					"shape": "u32",
+					"size": 4
+				}
+			],
+			"size": 96,
+			"sizeField": null
+		},
 		"D2RL::SharedEvents::ItemTooltipStat": {
 			"align": 4,
 			"fields": [
@@ -30517,9 +30898,27 @@
 					"offset": 352,
 					"shape": "fn(ptr,u64,ptr)->enum:u32",
 					"size": 8
+				},
+				{
+					"name": "getAttributeBallState",
+					"offset": 360,
+					"shape": "fn(ptr,u64,ptr)->enum:u32",
+					"size": 8
+				},
+				{
+					"name": "setImageColor",
+					"offset": 368,
+					"shape": "fn(ptr,u64,ptr)->enum:u32",
+					"size": 8
+				},
+				{
+					"name": "resetImageColor",
+					"offset": 376,
+					"shape": "fn(ptr,u64)->enum:u32",
+					"size": 8
 				}
 			],
-			"size": 360,
+			"size": 384,
 			"sizeField": "serviceSize"
 		},
 		"D2RL::Widgets::ActionPromptDescriptor": {
@@ -30557,6 +30956,67 @@
 				}
 			],
 			"size": 24,
+			"sizeField": "structSize"
+		},
+		"D2RL::Widgets::AttributeBallState": {
+			"align": 4,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "animatedFill",
+					"offset": 4,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "targetFill",
+					"offset": 8,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "previewFill",
+					"offset": 12,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "displayedCurrent",
+					"offset": 16,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "displayedMaximum",
+					"offset": 20,
+					"shape": "i32",
+					"size": 4
+				},
+				{
+					"name": "hasPreview",
+					"offset": 24,
+					"shape": "bool",
+					"size": 1
+				},
+				{
+					"name": "poisonTint",
+					"offset": 25,
+					"shape": "bool",
+					"size": 1
+				},
+				{
+					"name": "reserved",
+					"offset": 26,
+					"shape": "array:2:u8",
+					"size": 2
+				}
+			],
+			"size": 28,
 			"sizeField": "structSize"
 		},
 		"D2RL::Widgets::FocusEntry": {
@@ -30613,6 +31073,55 @@
 			],
 			"size": 336,
 			"sizeField": null
+		},
+		"D2RL::Widgets::ImageColor": {
+			"align": 4,
+			"fields": [
+				{
+					"name": "structSize",
+					"offset": 0,
+					"shape": "u32",
+					"size": 4
+				},
+				{
+					"name": "red",
+					"offset": 4,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "green",
+					"offset": 8,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "blue",
+					"offset": 12,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "hue",
+					"offset": 16,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "saturation",
+					"offset": 20,
+					"shape": "f32",
+					"size": 4
+				},
+				{
+					"name": "value",
+					"offset": 24,
+					"shape": "f32",
+					"size": 4
+				}
+			],
+			"size": 28,
+			"sizeField": "structSize"
 		},
 		"D2RL::Widgets::LayoutRect": {
 			"align": 4,
