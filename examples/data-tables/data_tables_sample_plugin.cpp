@@ -15,16 +15,21 @@ static constexpr D2RL::PluginInfo DataTablesPluginInfo {
 	.flags       = D2RL::PluginFlags::Shared,
 };
 
+#pragma pack(push, 1)
+
 struct OfferRow {
 	char     itemCode[4];
 	uint32_t price;
+	int16_t  adjustment;
 };
 
-static_assert(sizeof(OfferRow) == 8);
+#pragma pack(pop)
 
-static constexpr char OfferTableText[] = "item\tprice\nr01\t3\ncap\t25\n";
+static_assert(sizeof(OfferRow) == 10 && offsetof(OfferRow, adjustment) == 8);
 
-static constexpr std::array<D2RL::CustomTables::ColumnDefinition, 2> OfferColumns {
+static constexpr char OfferTableText[] = "item\tprice\tadjustment\nr01\t3\t-2\ncap\t25\t5\n";
+
+static constexpr std::array<D2RL::CustomTables::ColumnDefinition, 3> OfferColumns {
 	D2RL::CustomTables::ColumnDefinition {
 										  .structSize = D2RL::CustomTables::ColumnDefinitionSize,
 										  .name       = "item",
@@ -37,6 +42,12 @@ static constexpr std::array<D2RL::CustomTables::ColumnDefinition, 2> OfferColumn
 										  .name       = "price",
 										  .type       = D2RL::CustomTables::ColumnType::Dword,
 										  .offset     = static_cast<uint32_t>(offsetof(OfferRow, price)),
+										  },
+	D2RL::CustomTables::ColumnDefinition {
+										  .structSize = D2RL::CustomTables::ColumnDefinitionSize,
+										  .name       = "adjustment",
+										  .type       = D2RL::CustomTables::ColumnType::Int16,
+										  .offset     = static_cast<uint32_t>(offsetof(OfferRow, adjustment)),
 										  },
 };
 
@@ -103,6 +114,7 @@ static auto ReportOffers(const D2RL::PluginContext* context) noexcept -> bool {
 			return false;
 		}
 
+		if (!D2RL::CustomTables::HasTableInfoField(&info, D2RL::CustomTables::TableInfoRequiredSize)) return false;
 		if (info.state != D2RL::CustomTables::TableState::Ready) {
 			return false;
 		}
@@ -121,7 +133,14 @@ static auto ReportOffers(const D2RL::PluginContext* context) noexcept -> bool {
 		}
 		char message[160] {};
 		if (!rows.empty()) {
-			std::snprintf(message, sizeof(message), "Custom offers table copied %u row(s); first item is %.4s for %u.", info.rowCount, rows.front().itemCode, rows.front().price);
+			const auto& first = rows.front();
+			std::snprintf(message,
+				sizeof(message),
+				"Custom offers table copied %u row(s); first item is %.4s for %u with adjustment %d.",
+				info.rowCount,
+				first.itemCode,
+				first.price,
+				first.adjustment);
 		} else {
 			std::snprintf(message, sizeof(message), "Custom offers table is ready with no rows.");
 		}
@@ -184,17 +203,21 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	if (!D2RL::HasDataTableServiceField(dataTables, D2RL::DataTableServiceRequiredSize)) {
 		return false;
 	}
+	if (!dataTables->getTable || !dataTables->findRowById) return false;
 
 	const D2RL::ResourceService* resources             = nullptr;
 	const auto                   resourceServiceResult = context->QueryService(&resources);
 	if (resourceServiceResult != D2RL::ServiceQueryResult::Success || !D2RL::HasResourceServiceField(resources, D2RL::ResourceServiceRequiredSize)) {
 		return false;
 	}
+	if (!resources->registerResource) return false;
+
 	const D2RL::CustomTableService* customTableService = nullptr;
 	const auto                      customTableResult  = context->QueryService(&customTableService);
 	if (customTableResult != D2RL::ServiceQueryResult::Success || !D2RL::HasCustomTableServiceField(customTableService, D2RL::CustomTableServiceRequiredSize)) {
 		return false;
 	}
+	if (!customTableService->registerTable || !customTableService->getTableInfo || !customTableService->copyRows) return false;
 	customTables = customTableService;
 
 	const D2RL::Resources::ResourceRegistration resource {
@@ -229,6 +252,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	if (!D2RL::HasLifecycleServiceField(lifecycle, D2RL::LifecycleServiceRequiredSize)) {
 		return false;
 	}
+	if (!lifecycle->registerDataTablesLoadedListener) return false;
 
 	const D2RL::Lifecycle::DataTablesLoadedListener listener {
 		.structSize = D2RL::Lifecycle::DataTablesLoadedListenerSize,

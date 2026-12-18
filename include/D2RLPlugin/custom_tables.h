@@ -78,6 +78,15 @@ enum class ColumnType : uint32_t {
 	Word  = 3,
 	/// An unsigned 32-bit integer.
 	Dword = 4,
+	/// A signed 8-bit integer from -128 to 127.
+	/// @since 0.6.0
+	Int8  = 5,
+	/// A signed 16-bit integer from -32768 to 32767.
+	/// @since 0.6.0
+	Int16 = 6,
+	/// A signed 32-bit integer from -2147483648 to 2147483647.
+	/// @since 0.6.0
+	Int32 = 7,
 };
 
 /// Reports the registration or load state of one bank in TableInfo.
@@ -118,7 +127,7 @@ struct ColumnDefinition {
 	/// The byte offset from the start of each row. The field must fit in the row and not overlap another field.
 	uint32_t    offset;
 	/// For Ascii, the full destination capacity in bytes, including the null terminator. Use at least 2 bytes.
-	/// Set this field to zero for Byte, Word, and Dword.
+	/// Set this field to zero for all integer columns.
 	uint32_t    length;
 	/// Reserved. Set this field to zero in version 1.
 	uint32_t    reserved;
@@ -133,7 +142,10 @@ struct ColumnDefinition {
 /// Use printable ASCII names, list each registered column once, and do not repeat a name, even in a different case.
 /// Each data row must have the same number of cells as the header, with only printable ASCII in each cell.
 /// Do not include blank rows or rows with all cells empty. A header by itself is a valid empty table.
-/// For a registered numeric column, use an empty cell for zero or an unsigned decimal value that fits the field.
+/// For an integer column, use an empty cell for zero or decimal digits within the column's range.
+/// Only Int8, Int16 and Int32 accept a leading minus sign. Do not include spaces, a plus sign or a decimal point.
+/// An invalid integer prevents the affected bank from loading. The error gives the table, row, column, value and range.
+/// Row numbers count the header as row 1. For values longer than 96 bytes, the error shows the first 96 bytes.
 /// @origin d2rloader
 /// @since 0.2.0
 struct TableRegistration {
@@ -157,6 +169,7 @@ struct TableRegistration {
 	/// The limit is 4,096 bytes. With this stride, a later SDK version can add fields and still read version 1 arrays.
 	uint32_t                columnStride;
 	/// The stock table file name without a folder or extension, or null for an independent table.
+	/// D2RLoader treats this field as null if structSize is below TableRegistrationExtendsTableFieldEnd.
 	/// The extension follows the stock row order. Use copyRows and the stock row index to read its columns.
 	/// A column absent from the decoded BIN link text reads as zero.
 	/// @since 0.6.0
@@ -193,13 +206,13 @@ struct TableInfo {
 	uint64_t    reserved;
 };
 
-inline constexpr uint32_t ColumnDefinitionSize          = static_cast<uint32_t>(sizeof(ColumnDefinition));
-inline constexpr uint32_t ColumnDefinitionRequiredSize  = static_cast<uint32_t>(offsetof(ColumnDefinition, reserved) + sizeof(uint32_t));
-inline constexpr uint32_t TableRegistrationSize         = static_cast<uint32_t>(sizeof(TableRegistration));
-inline constexpr uint32_t TableRegistrationRequiredSize = static_cast<uint32_t>(offsetof(TableRegistration, columnStride) + sizeof(uint32_t));
+inline constexpr uint32_t ColumnDefinitionSize                  = static_cast<uint32_t>(sizeof(ColumnDefinition));
+inline constexpr uint32_t ColumnDefinitionRequiredSize          = static_cast<uint32_t>(offsetof(ColumnDefinition, reserved) + sizeof(uint32_t));
+inline constexpr uint32_t TableRegistrationSize                 = static_cast<uint32_t>(sizeof(TableRegistration));
+inline constexpr uint32_t TableRegistrationRequiredSize         = static_cast<uint32_t>(offsetof(TableRegistration, columnStride) + sizeof(uint32_t));
 inline constexpr uint32_t TableRegistrationExtendsTableFieldEnd = static_cast<uint32_t>(offsetof(TableRegistration, extendsTable) + sizeof(const char*));
-inline constexpr uint32_t TableInfoSize                 = static_cast<uint32_t>(sizeof(TableInfo));
-inline constexpr uint32_t TableInfoRequiredSize         = static_cast<uint32_t>(offsetof(TableInfo, reserved));
+inline constexpr uint32_t TableInfoSize                         = static_cast<uint32_t>(sizeof(TableInfo));
+inline constexpr uint32_t TableInfoRequiredSize                 = static_cast<uint32_t>(offsetof(TableInfo, reserved));
 
 inline auto HasColumnDefinitionField(const ColumnDefinition* column, uint32_t fieldEndOffset) noexcept -> bool {
 	return column != nullptr && column->structSize >= fieldEndOffset;
@@ -295,7 +308,7 @@ struct CustomTableService {
 	/// @retval TooLarge The row size is zero or greater than 1 MiB, there are more than 349 columns, the column stride
 	/// exceeds 4,096 bytes, or the registry has 64 tables for this plugin instance or 256 tables in total.
 	/// @retval Unsupported The bank mask is not Base, Rotw, or All. This also covers nonzero flags or column reserved
-	/// fields, an unknown column type, an Ascii length less than 2 bytes, or a nonzero length for Byte, Word, or Dword.
+	/// fields, an unknown column type, an Ascii length less than 2 bytes, or a nonzero length for an integer column.
 	/// @retval InvalidArgument registration, handle, the table name, the column array, or a column name is null.
 	/// This also covers a name or plugin ID with an invalid format, zero columns, a registration or column structure
 	/// below its required size, a stride below ColumnDefinitionRequiredSize, a column structure larger than the stride,

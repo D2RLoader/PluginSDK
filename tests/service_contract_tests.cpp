@@ -102,6 +102,13 @@ static_assert(offsetof(D2RL::CustomTableService, unregisterTable) == 16);
 static_assert(offsetof(D2RL::CustomTableService, getTableInfo) == 24);
 static_assert(offsetof(D2RL::CustomTableService, copyRows) == 32);
 static_assert(D2RL::CustomTableServiceRequiredSize == 40);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Ascii) == 1);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Byte) == 2);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Word) == 3);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Dword) == 4);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Int8) == 5);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Int16) == 6);
+static_assert(static_cast<uint32_t>(D2RL::CustomTables::ColumnType::Int32) == 7);
 
 static_assert(sizeof(D2RL::DataTableService) == 104);
 static_assert(alignof(D2RL::DataTableService) == 8);
