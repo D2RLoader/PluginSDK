@@ -584,6 +584,11 @@ using ActionCallback = ActionResult(__cdecl*)(const PluginContext* context, cons
 /// D2RLoader copies the text and callback fields before registration returns, and uses saved player bindings in
 /// place of the supplied defaults. context selects when new presses can start the action. A focused input box in a
 /// TextEntry plugin panel suppresses new presses, but an already pressed action can still receive its release.
+///
+/// Optional label keys use the same format as an action prompt. Start with an at sign followed by a local key
+/// such as OpenBag or a qualified key such as d2r:strCancel. Use 2 to 255 printable ASCII characters including
+/// the at sign, without spaces, then a null terminator. A local key uses the plugin ID as its namespace. D2RLoader copies
+/// each key and uses the corresponding text field if the key is absent or the lookup returns no text.
 /// @origin d2rloader
 /// @since 0.2.0
 struct ActionRegistration {
@@ -623,6 +628,14 @@ struct ActionRegistration {
 	/// prefix "d2r:", for example "d2r:WaypointPanel". Null-terminated ASCII. For the other contexts it must be null.
 	/// @since 0.6.0
 	const char*       panelName;
+	/// Optional key for displayName in Controls and conflict hints. Set it to null for literal text.
+	/// D2RLoader reads it only when structSize reaches ActionRegistrationDisplayNameKeyFieldEnd.
+	/// @since 0.6.0
+	const char*       displayNameKey;
+	/// Optional key for the category heading and conflict hints. Set it to null for literal text.
+	/// D2RLoader reads it only when structSize reaches ActionRegistrationCategoryKeyFieldEnd.
+	/// @since 0.6.0
+	const char*       categoryKey;
 };
 
 /// Selects where an input listener runs on the input path.
@@ -1564,6 +1577,8 @@ struct InputService {
 	/// logicalId is nonempty, null-terminated ASCII with only lowercase letters, digits, hyphens, underscores, and
 	/// periods. displayName and category are null-terminated UTF-8 with at most 2,147,483,647 bytes before the null.
 	/// displayName must not be empty. An empty category uses Extensions, and a null category is invalid.
+	/// Use the optional displayNameKey and categoryKey in ActionRegistration for labels that follow the game language
+	/// without registering the action again. Keep the text fields as fallbacks.
 	/// Each default binding uses a supported key or mouse key and a Modifier value. Shift, Control, and Alt cannot be the
 	/// key. Use Key::None with Modifier::None for an unbound slot. The default controller binding cannot use
 	/// ControllerButton::Start (Menu) or ControllerButton::Select (View), as the button or as the hold button: the
@@ -1576,7 +1591,8 @@ struct InputService {
 	/// @retval Conflict An action with this logicalId is already registered for this plugin ID and is not closing.
 	/// @retval Unsupported flags is not zero.
 	/// @retval InvalidArgument A required pointer is null, the plugin ID is empty, structSize is less than
-	/// ActionRegistrationRequiredSize, or the registration text, a default binding, context, or panelName is invalid.
+	/// ActionRegistrationRequiredSize, or the registration text, a label key, a default binding, context, or panelName
+	/// is invalid.
 	/// @retval OwnerInactive D2RLoader could not grant access to the plugin context for registration.
 	/// @retval Unavailable An exception prevented D2RLoader from preparing or storing the action.
 	/// @retval CallbackFault D2RLoader caught a structured exception, for example when it read or wrote plugin memory.
@@ -2016,6 +2032,8 @@ namespace Input {
 inline constexpr uint32_t ActionEventDeviceFieldEnd                   = static_cast<uint32_t>(offsetof(ActionEvent, device) + sizeof(InputDevice));
 inline constexpr uint32_t ActionRegistrationControllerFieldEnd        = static_cast<uint32_t>(offsetof(ActionRegistration, defaultController) + sizeof(ControllerBinding));
 inline constexpr uint32_t ActionRegistrationContextFieldEnd           = static_cast<uint32_t>(offsetof(ActionRegistration, panelName) + sizeof(const char*));
+inline constexpr uint32_t ActionRegistrationDisplayNameKeyFieldEnd    = static_cast<uint32_t>(offsetof(ActionRegistration, displayNameKey) + sizeof(const char*));
+inline constexpr uint32_t ActionRegistrationCategoryKeyFieldEnd       = static_cast<uint32_t>(offsetof(ActionRegistration, categoryKey) + sizeof(const char*));
 inline constexpr uint32_t ControllerBindingSize                       = static_cast<uint32_t>(sizeof(ControllerBinding));
 inline constexpr uint32_t InputEventSize                              = static_cast<uint32_t>(sizeof(InputEvent));
 inline constexpr uint32_t InputListenerRegistrationSize               = static_cast<uint32_t>(sizeof(InputListenerRegistration));
@@ -2135,7 +2153,11 @@ static_assert(offsetof(Input::ActionRegistration, context) == 72);
 static_assert(offsetof(Input::ActionRegistration, panelName) == 80);
 static_assert(Input::ActionRegistrationControllerFieldEnd == 72);
 static_assert(Input::ActionRegistrationContextFieldEnd == 88);
-static_assert(sizeof(Input::ActionRegistration) == 88);
+static_assert(offsetof(Input::ActionRegistration, displayNameKey) == 88);
+static_assert(offsetof(Input::ActionRegistration, categoryKey) == 96);
+static_assert(Input::ActionRegistrationDisplayNameKeyFieldEnd == 96);
+static_assert(Input::ActionRegistrationCategoryKeyFieldEnd == 104);
+static_assert(sizeof(Input::ActionRegistration) == 104);
 static_assert(std::is_standard_layout_v<Input::InputEvent>);
 static_assert(offsetof(Input::InputEvent, listener) == 8);
 static_assert(offsetof(Input::InputEvent, device) == 16);
