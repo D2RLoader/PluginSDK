@@ -298,6 +298,20 @@ using UnitCallback = Visit(__cdecl*)(const PluginContext* context, const UnitInf
 /// @since 0.6.0
 using NativePlayerCallback = void(__cdecl*)(const PluginContext* context, Native::Game* game, Native::Unit* player, void* userData) noexcept;
 
+/// Receives the physical unit found by withNativeUnit on the calling side.
+///
+/// These pointers do not keep objects alive. Never store or transfer them. Use them before reentry, including
+/// callPreviousFunction. Stop using them on removal, invalidation or callback return, whichever comes first.
+/// @param context The plugin context passed to withNativeUnit.
+/// @param game The host game, or null on the client.
+/// @param unit The current physical unit. It is not null.
+/// @param userData The pointer passed to withNativeUnit. It can be null.
+/// @side shared
+/// @thread caller
+/// @origin d2rloader
+/// @since 0.6.0
+using NativeUnitCallback = void(__cdecl*)(const PluginContext* context, Native::Game* game, Native::Unit* unit, void* userData) noexcept;
+
 using HandleFromIdentityFn = Result(__cdecl*)(const PluginContext* context, const Lifecycle::UnitIdentity* identity, UnitHandle* handle) noexcept;
 using HandleFromPlayerFn   = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, UnitHandle* handle) noexcept;
 using HandleFromItemFn     = Result(__cdecl*)(const PluginContext* context, ItemHandle item, UnitHandle* handle) noexcept;
@@ -314,6 +328,7 @@ using GetSessionInfoFn     = Result(__cdecl*)(const PluginContext* context, Sess
 using RollUnitRandomFn     = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t range, uint32_t* value) noexcept;
 using IsMonsterOfTypeFn    = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint32_t type, bool* matches) noexcept;
 using WithNativePlayerFn   = Result(__cdecl*)(const PluginContext* context, PlayerHandle player, NativePlayerCallback callback, void* userData) noexcept;
+using WithNativeUnitFn     = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, NativeUnitCallback callback, void* userData) noexcept;
 
 inline constexpr uint32_t UnitInfoSize                       = static_cast<uint32_t>(sizeof(UnitInfo));
 inline constexpr uint32_t UnitInfoRequiredSize               = UnitInfoSize;
@@ -709,6 +724,30 @@ struct UnitService {
 	/// @when active
 	/// @since 0.6.0
 	Units::WithNativePlayerFn withNativePlayer;
+
+	/// Looks up a unit on the calling side and calls the plugin once before returning. The callback gets the physical
+	/// unit, never a private preview of a pending change.
+	///
+	/// An ordinary handle identifies a kind and ID in a session. A later lookup can find a replacement with the same
+	/// ID. Use the native fields of SkillCall or MissileCall for the original arguments, including an unlinked missile.
+	/// The pointers do not keep objects alive. Never store or transfer them. Use them before reentry or removal.
+	/// @param context The plugin context. It cannot be null.
+	/// @param unit A UnitHandle from the current session. It can come from another plugin.
+	/// @param callback The synchronous visitor. It cannot be null.
+	/// @param userData An optional pointer for the callback.
+	/// @retval Success The callback returned normally.
+	/// @retval InvalidArgument context or callback is null, or unit is invalid.
+	/// @retval NotFound The physical unit is absent, hidden, ambiguous or inconsistent with an active call.
+	/// @retval StaleHandle The session changed or a tracked handle is stale.
+	/// @retval Unavailable No game is active on the calling side.
+	/// @retval OwnerInactive The plugin is not active.
+	/// @retval WrongThread The call came from neither the host game thread nor the UI thread.
+	/// @retval CallbackFault D2RLoader caught a fault during lookup or in the callback.
+	/// @side shared
+	/// @thread ui-or-game
+	/// @when active
+	/// @since 0.6.0
+	Units::WithNativeUnitFn withNativeUnit;
 };
 
 inline constexpr uint32_t UnitServiceSize                       = static_cast<uint32_t>(sizeof(UnitService));
@@ -729,6 +768,7 @@ inline constexpr uint32_t UnitServiceGetSessionInfoFieldEnd     = static_cast<ui
 inline constexpr uint32_t UnitServiceRollUnitRandomFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, rollUnitRandom) + sizeof(Units::RollUnitRandomFn));
 inline constexpr uint32_t UnitServiceIsMonsterOfTypeFieldEnd    = static_cast<uint32_t>(offsetof(UnitService, isMonsterOfType) + sizeof(Units::IsMonsterOfTypeFn));
 inline constexpr uint32_t UnitServiceWithNativePlayerFieldEnd   = static_cast<uint32_t>(offsetof(UnitService, withNativePlayer) + sizeof(Units::WithNativePlayerFn));
+inline constexpr uint32_t UnitServiceWithNativeUnitFieldEnd     = static_cast<uint32_t>(offsetof(UnitService, withNativeUnit) + sizeof(Units::WithNativeUnitFn));
 
 inline auto HasUnitServiceField(const UnitService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == UnitService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -753,6 +793,8 @@ static_assert(UnitServiceRollUnitRandomFieldEnd == 120);
 static_assert(offsetof(UnitService, isMonsterOfType) == 120);
 static_assert(offsetof(UnitService, withNativePlayer) == 128);
 static_assert(UnitServiceWithNativePlayerFieldEnd == 136);
-static_assert(sizeof(UnitService) == 136);
+static_assert(offsetof(UnitService, withNativeUnit) == 136);
+static_assert(UnitServiceWithNativeUnitFieldEnd == 144);
+static_assert(sizeof(UnitService) == 144);
 
 }

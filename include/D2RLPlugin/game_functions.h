@@ -27,8 +27,8 @@ using RowBindingHandle = uint64_t;
 using MonsterAiWrapHandle = uint64_t;
 
 inline constexpr MonsterAiWrapHandle InvalidMonsterAiWrapHandle = 0;
-inline constexpr uint32_t StockMonsterAiCount = 155;
-inline constexpr uint32_t MaxMonsterAiLayers = 16;
+inline constexpr uint32_t            StockMonsterAiCount        = 155;
+inline constexpr uint32_t            MaxMonsterAiLayers         = 16;
 
 inline constexpr FunctionHandle   InvalidFunctionHandle   = 0;
 inline constexpr RowBindingHandle InvalidRowBindingHandle = 0;
@@ -241,6 +241,10 @@ inline constexpr CallResult ObjectOperated                  = 1;
 ///
 /// The host start and do decisions run before the selected function. If a decision stops the native path, the
 /// callback does not run for that cast step.
+///
+/// Check structSize against SkillCallNativeFieldEnd before using the native pointers. They describe this call at
+/// entry, not a new handle lookup. They do not keep objects alive. Never store or transfer them. Use them before
+/// callPreviousFunction or other reentry. They expire on removal, invalidation or callback return.
 /// @origin d2rloader
 /// @since 0.6.0
 struct SkillCall {
@@ -266,9 +270,19 @@ struct SkillCall {
 	uint64_t        castId;
 	/// The item that supplies the cast on the host, or InvalidUnitHandle for a non-item cast. Do not read it on the client.
 	UnitHandle      ownerItem;
+	/// The host game, or null on the client.
+	Native::Game*   nativeGame;
+	/// The physical caster at entry, or null if absent.
+	Native::Unit*   nativeCaster;
+	/// The physical skill target at entry, or null for a point or missing target.
+	Native::Unit*   nativeTarget;
 };
 
 /// Describes a missile update or hit. D2RLoader fills it for the selected missile function.
+///
+/// Check structSize against MissileCallNativeFieldEnd before using the native pointers. They describe this call at
+/// entry, even before the game lists a client missile. They do not keep objects alive. Never store or transfer them.
+/// Use them before callPreviousFunction or other reentry. They expire on removal, invalidation or callback return.
 /// @origin d2rloader
 /// @since 0.6.0
 struct MissileCall {
@@ -294,6 +308,14 @@ struct MissileCall {
 	/// A different plugin that hooks the collision call itself can also make hitId D2RL::Combat::NoHitId.
 	/// Do not read this field for another kind.
 	uint64_t        hitId;
+	/// The host game, or null on the client.
+	Native::Game*   nativeGame;
+	/// The physical missile argument, even when a handle lookup cannot identify it.
+	Native::Unit*   nativeMissile;
+	/// The owner that the game resolved at entry, or null if absent.
+	Native::Unit*   nativeOwner;
+	/// The physical hit target, or null for an update or a hit without a unit.
+	Native::Unit*   nativeTarget;
 };
 
 /// Describes object initialization. D2RLoader fills it for the selected InitFn function.
@@ -495,24 +517,24 @@ using MonsterAiWrapper = void(__cdecl*)(const PluginContext* context, uint32_t r
 /// @since 0.6.0
 struct MonsterAiWrapRegistration {
 	/// Set to MonsterAiWrapRegistrationSize in bytes.
-	uint32_t structSize;
+	uint32_t         structSize;
 	/// Higher priorities run first. Equal priorities run in registration order.
-	int32_t priority;
+	int32_t          priority;
 	/// Distinct record numbers from zero through StockMonsterAiCount minus one. Null selects all records with count zero.
 	/// D2RLoader copies the selection during registration.
-	const uint32_t* records;
+	const uint32_t*  records;
 	/// Number of records in the array. Zero selects all regular records, including the empty think at zero.
-	uint32_t count;
-	uint32_t reserved;
+	uint32_t         count;
+	uint32_t         reserved;
 	/// The function that handles the tick or continues the chain. It cannot be null.
 	MonsterAiWrapper callback;
 	/// Optional plugin data. Keep it valid until removal succeeds or the plugin unloads.
-	void* userData;
+	void*            userData;
 };
 
 inline constexpr uint32_t MonsterAiWrapRegistrationSize = static_cast<uint32_t>(sizeof(MonsterAiWrapRegistration));
-using WrapMonsterAiFn = Result(__cdecl*)(const PluginContext* context, const MonsterAiWrapRegistration* registration, MonsterAiWrapHandle* handle) noexcept;
-using UnwrapMonsterAiFn = Result(__cdecl*)(const PluginContext* context, MonsterAiWrapHandle handle) noexcept;
+using WrapMonsterAiFn                                   = Result(__cdecl*)(const PluginContext* context, const MonsterAiWrapRegistration* registration, MonsterAiWrapHandle* handle) noexcept;
+using UnwrapMonsterAiFn                                 = Result(__cdecl*)(const PluginContext* context, MonsterAiWrapHandle handle) noexcept;
 
 /// Writes text for one skill description line.
 /// @param context The context of the plugin that registered the function.
@@ -725,8 +747,12 @@ using AiIdleFn                           = Result(__cdecl*)(const PluginContext*
 using UnbindFunctionFromRowFn            = Result(__cdecl*)(const PluginContext* context, RowBindingHandle binding) noexcept;
 using GetRowBindingInfoFn                = Result(__cdecl*)(const PluginContext* context, RowBindingHandle binding, DataTables::Bank bank, RowBindingInfo* info) noexcept;
 
-inline constexpr uint32_t SkillCallSize                            = static_cast<uint32_t>(sizeof(SkillCall));
-inline constexpr uint32_t MissileCallSize                          = static_cast<uint32_t>(sizeof(MissileCall));
+inline constexpr uint32_t SkillCallSize             = static_cast<uint32_t>(sizeof(SkillCall));
+inline constexpr uint32_t MissileCallSize           = static_cast<uint32_t>(sizeof(MissileCall));
+inline constexpr uint32_t SkillCallNativeFieldEnd   = offsetof(SkillCall, nativeTarget) + sizeof(Native::Unit*);
+inline constexpr uint32_t MissileCallNativeFieldEnd = offsetof(MissileCall, nativeTarget) + sizeof(Native::Unit*);
+static_assert(offsetof(SkillCall, nativeGame) == 64 && SkillCallNativeFieldEnd == 88 && SkillCallSize == 88);
+static_assert(offsetof(MissileCall, nativeGame) == 56 && MissileCallNativeFieldEnd == 88 && MissileCallSize == 88);
 inline constexpr uint32_t ObjectInitCallSize                       = static_cast<uint32_t>(sizeof(ObjectInitCall));
 inline constexpr uint32_t ObjectOperateCallSize                    = static_cast<uint32_t>(sizeof(ObjectOperateCall));
 inline constexpr uint32_t ItemEffectCallSize                       = static_cast<uint32_t>(sizeof(ItemEffectCall));
@@ -1245,8 +1271,8 @@ inline constexpr uint32_t GameFunctionServiceAiIdleFieldEnd               = stat
 inline constexpr uint32_t GameFunctionServiceUnbindFunctionFromRowFieldEnd
     = static_cast<uint32_t>(offsetof(GameFunctionService, unbindFunctionFromRow) + sizeof(GameFunctions::UnbindFunctionFromRowFn));
 inline constexpr uint32_t GameFunctionServiceGetRowBindingInfoFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, getRowBindingInfo) + sizeof(GameFunctions::GetRowBindingInfoFn));
-inline constexpr uint32_t GameFunctionServiceWrapMonsterAiFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, wrapMonsterAi) + sizeof(GameFunctions::WrapMonsterAiFn));
-inline constexpr uint32_t GameFunctionServiceUnwrapMonsterAiFieldEnd = static_cast<uint32_t>(offsetof(GameFunctionService, unwrapMonsterAi) + sizeof(GameFunctions::UnwrapMonsterAiFn));
+inline constexpr uint32_t GameFunctionServiceWrapMonsterAiFieldEnd     = static_cast<uint32_t>(offsetof(GameFunctionService, wrapMonsterAi) + sizeof(GameFunctions::WrapMonsterAiFn));
+inline constexpr uint32_t GameFunctionServiceUnwrapMonsterAiFieldEnd   = static_cast<uint32_t>(offsetof(GameFunctionService, unwrapMonsterAi) + sizeof(GameFunctions::UnwrapMonsterAiFn));
 inline constexpr uint32_t GameFunctionServiceSize                      = static_cast<uint32_t>(sizeof(GameFunctionService));
 inline constexpr uint32_t GameFunctionServiceRequiredSize              = GameFunctionServiceGetRowBindingInfoFieldEnd;
 

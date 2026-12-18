@@ -44,7 +44,8 @@ static auto CheckUnits(const PluginContext* context, const UnitService& service)
 	if (service.getSessionInfo(context, nullptr) != Refused) return "getSessionInfo did not reject a missing output";
 	if (service.rollUnitRandom(context, InvalidUnitHandle, 0, nullptr) != Refused) return "rollUnitRandom did not reject a missing output";
 	if (service.isMonsterOfType(context, InvalidUnitHandle, 0, nullptr) != Refused) return "isMonsterOfType did not reject a missing output";
-	return service.withNativePlayer(context, InvalidPlayerHandle, nullptr, nullptr) == Refused ? nullptr : "withNativePlayer did not reject an invalid player and missing callback";
+	if (service.withNativePlayer(context, InvalidPlayerHandle, nullptr, nullptr) != Refused) return "withNativePlayer did not reject an invalid player and missing callback";
+	return service.withNativeUnit(context, InvalidUnitHandle, nullptr, nullptr) == Refused ? nullptr : "withNativeUnit did not reject an invalid unit and missing callback";
 }
 
 static auto CheckSkills(const PluginContext* context, const SkillService& service) noexcept -> const char* {

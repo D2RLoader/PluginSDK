@@ -1572,7 +1572,15 @@ static_assert(offsetof(GameFunctions::SkillFunctionRegistration, callback) == 24
 static_assert(offsetof(GameFunctions::ObjectFunctionRegistration, initCallback) == 24);
 static_assert(offsetof(GameFunctions::ObjectFunctionRegistration, operateCallback) == 24);
 static_assert(offsetof(GameFunctions::MonsterAiFunctionRegistration, targetSearch) == 12);
-static_assert(GameFunctions::SkillCallSize == 64 && GameFunctions::MissileCallSize == 56);
+static_assert(offsetof(GameFunctions::SkillCall, nativeGame) == 64);
+static_assert(offsetof(GameFunctions::SkillCall, nativeCaster) == 72);
+static_assert(offsetof(GameFunctions::SkillCall, nativeTarget) == 80);
+static_assert(GameFunctions::SkillCallNativeFieldEnd == 88 && GameFunctions::SkillCallSize == 88);
+static_assert(offsetof(GameFunctions::MissileCall, nativeGame) == 56);
+static_assert(offsetof(GameFunctions::MissileCall, nativeMissile) == 64);
+static_assert(offsetof(GameFunctions::MissileCall, nativeOwner) == 72);
+static_assert(offsetof(GameFunctions::MissileCall, nativeTarget) == 80);
+static_assert(GameFunctions::MissileCallNativeFieldEnd == 88 && GameFunctions::MissileCallSize == 88);
 static_assert(GameFunctions::ObjectInitCallSize == 32 && GameFunctions::ObjectOperateCallSize == 32);
 static_assert(GameFunctions::ItemEffectCallSize == 48 && GameFunctions::MonsterAiCallSize == 64);
 static_assert(GameFunctions::SkillDescriptionCallSize == 56 && GameFunctions::SkillDescriptionTextCapacity == 1'024);
@@ -1637,7 +1645,7 @@ static_assert(static_cast<uint32_t>(D2RL::Threads::Result::OwnerMismatch) == 8);
 static_assert(sizeof(D2RL::Threads::HostFrameCallbackRegistration) == 40);
 static_assert(sizeof(D2RL::Threads::ClientUpdateCallbackRegistration) == 40);
 
-static_assert(sizeof(D2RL::UnitService) == 136);
+static_assert(sizeof(D2RL::UnitService) == 144);
 static_assert(alignof(D2RL::UnitService) == 8);
 static_assert(static_cast<uint32_t>(D2RL::UnitService::Id) == 25);
 static_assert(D2RL::UnitService::AbiVersion == 1);
@@ -1660,6 +1668,11 @@ static_assert(offsetof(D2RL::UnitService, isMonsterOfType) == 120);
 static_assert(D2RL::UnitServiceIsMonsterOfTypeFieldEnd == 128);
 static_assert(offsetof(D2RL::UnitService, withNativePlayer) == 128);
 static_assert(D2RL::UnitServiceWithNativePlayerFieldEnd == 136);
+static_assert(offsetof(D2RL::UnitService, withNativeUnit) == 136);
+static_assert(D2RL::UnitServiceWithNativeUnitFieldEnd == 144);
+static_assert(std::is_same_v<D2RL::Units::NativeUnitCallback, void(__cdecl*)(const D2RL::PluginContext*, D2RL::Native::Game*, D2RL::Native::Unit*, void*) noexcept>);
+static_assert(
+	std::is_same_v<decltype(D2RL::UnitService::withNativeUnit), D2RL::Units::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::UnitHandle, D2RL::Units::NativeUnitCallback, void*) noexcept>);
 static_assert(std::is_same_v<D2RL::Units::NativePlayerCallback, void(__cdecl*)(const D2RL::PluginContext*, D2RL::Native::Game*, D2RL::Native::Unit*, void*) noexcept>);
 static_assert(
 	std::is_same_v<decltype(D2RL::UnitService::withNativePlayer), D2RL::Units::Result(__cdecl*)(const D2RL::PluginContext*, D2RL::PlayerHandle, D2RL::Units::NativePlayerCallback, void*) noexcept>);

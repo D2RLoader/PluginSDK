@@ -263,6 +263,30 @@ The DLL queries Diagnostics for the sample range. A native hook requires the
   be within reach with a clear line. This direct pickup can work during
   Whirlwind. Ordinary pickup commands get no exception.
 
+**Borrow a native unit**
+
+For a fresh lookup, pass a `UnitHandle` to a synchronous visitor. This example
+passes the unit to your own `Inspect` function on the calling side. The client
+has no host game pointer. Do not store or transfer either pointer.
+
+```cpp
+const D2RL::UnitService* units = nullptr;
+if (context->QueryService(&units) != D2RL::ServiceQueryResult::Success) return;
+if (!D2RL::HasUnitServiceField(units, D2RL::UnitServiceWithNativeUnitFieldEnd)) return;
+if (!units->withNativeUnit) return;
+const auto visit = [](const D2RL::PluginContext*, D2RL::Native::Game* game, D2RL::Native::Unit* unit, void*) noexcept {
+    Inspect(game, unit);
+};
+if (units->withNativeUnit(context, handle, visit, nullptr) != D2RL::Units::Result::Success) return;
+```
+
+For the exact argument of a missile callback, check
+`call->structSize >= D2RL::GameFunctions::MissileCallNativeFieldEnd` and use
+`call->nativeMissile`. This also works before the client lists the missile.
+For a skill, check `SkillCallNativeFieldEnd` before reading `nativeCaster`.
+Use pointers before `callPreviousFunction` or other reentry. They do not keep
+the objects alive and expire on removal, invalidation or callback return.
+
 **No example calls these functions**
 
 - [EncounterService::setPrimeEvil](../include/D2RLPlugin/encounters.h) marks one

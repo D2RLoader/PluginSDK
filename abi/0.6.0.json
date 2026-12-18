@@ -490,7 +490,8 @@
 		"D2RL::GameFunctions::ItemEffectCallSize": 48,
 		"D2RL::GameFunctions::ItemEffectFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::MaxMonsterAiLayers": 16,
-		"D2RL::GameFunctions::MissileCallSize": 56,
+		"D2RL::GameFunctions::MissileCallNativeFieldEnd": 88,
+		"D2RL::GameFunctions::MissileCallSize": 88,
 		"D2RL::GameFunctions::MissileFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::MonsterAiCallSize": 64,
 		"D2RL::GameFunctions::MonsterAiFunctionRegistrationSize": 40,
@@ -502,7 +503,8 @@
 		"D2RL::GameFunctions::ObjectOperateCallSize": 32,
 		"D2RL::GameFunctions::ObjectOperated": 1,
 		"D2RL::GameFunctions::RowBindingInfoSize": 12,
-		"D2RL::GameFunctions::SkillCallSize": 64,
+		"D2RL::GameFunctions::SkillCallNativeFieldEnd": 88,
+		"D2RL::GameFunctions::SkillCallSize": 88,
 		"D2RL::GameFunctions::SkillDescriptionCallSize": 56,
 		"D2RL::GameFunctions::SkillDescriptionFunctionRegistrationSize": 40,
 		"D2RL::GameFunctions::SkillDescriptionTextCapacity": 1024,
@@ -1578,10 +1580,11 @@
 		"D2RL::UnitServiceIsMonsterOfTypeFieldEnd": 128,
 		"D2RL::UnitServiceRequiredSize": 120,
 		"D2RL::UnitServiceRollUnitRandomFieldEnd": 120,
-		"D2RL::UnitServiceSize": 136,
+		"D2RL::UnitServiceSize": 144,
 		"D2RL::UnitServiceToItemHandleFieldEnd": 56,
 		"D2RL::UnitServiceToPlayerHandleFieldEnd": 48,
 		"D2RL::UnitServiceWithNativePlayerFieldEnd": 136,
+		"D2RL::UnitServiceWithNativeUnitFieldEnd": 144,
 		"D2RL::Units::InvalidPartyId": 4294967295,
 		"D2RL::Units::InvalidUnitId": 4294967295,
 		"D2RL::Units::KindItem": 16,
@@ -4688,7 +4691,7 @@
 		"files": {
 			"../probe_context.h": "18bfbbf80e99549282bccfb137f19f72156fee7068f3eb6c83dd3c68f3050b9b",
 			"../probe_services.h": "c46a50d995ff47978bc38eb85de3de8f72cda2d3de06ab30763c06630391d56d",
-			"probe.cpp": "a69a8908888e1988c46929c7a7fb111cce198f4ddc5cdc2b73c264fd8707ae49",
+			"probe.cpp": "39eb3004b51347b4bc00a40f58f3c7e5fdb7bc38a18126bc2ab13c002c54e74d",
 			"probe.rc": "6089db1fcaf727ae79af5f4c345f9f7caea6d7f1361a812d7e246afe9f388c9b"
 		},
 		"version": "0.6.0"
@@ -6905,6 +6908,11 @@
 				{
 					"name": "withNativePlayer",
 					"offset": 128,
+					"signature": "fn(ptr,u64,fn(ptr,ptr,ptr,ptr)->void,ptr)->enum:u32"
+				},
+				{
+					"name": "withNativeUnit",
+					"offset": 136,
 					"signature": "fn(ptr,u64,fn(ptr,ptr,ptr,ptr)->void,ptr)->enum:u32"
 				}
 			]
@@ -15190,9 +15198,33 @@
 					"offset": 48,
 					"shape": "u64",
 					"size": 8
+				},
+				{
+					"name": "nativeGame",
+					"offset": 56,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "nativeMissile",
+					"offset": 64,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "nativeOwner",
+					"offset": 72,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "nativeTarget",
+					"offset": 80,
+					"shape": "ptr",
+					"size": 8
 				}
 			],
-			"size": 56,
+			"size": 88,
 			"sizeField": "structSize"
 		},
 		"D2RL::GameFunctions::MissileFunctionRegistration": {
@@ -15613,9 +15645,27 @@
 					"offset": 56,
 					"shape": "u64",
 					"size": 8
+				},
+				{
+					"name": "nativeGame",
+					"offset": 64,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "nativeCaster",
+					"offset": 72,
+					"shape": "ptr",
+					"size": 8
+				},
+				{
+					"name": "nativeTarget",
+					"offset": 80,
+					"shape": "ptr",
+					"size": 8
 				}
 			],
-			"size": 64,
+			"size": 88,
 			"sizeField": "structSize"
 		},
 		"D2RL::GameFunctions::SkillDescriptionCall": {
@@ -30274,9 +30324,15 @@
 					"offset": 128,
 					"shape": "fn(ptr,u64,fn(ptr,ptr,ptr,ptr)->void,ptr)->enum:u32",
 					"size": 8
+				},
+				{
+					"name": "withNativeUnit",
+					"offset": 136,
+					"shape": "fn(ptr,u64,fn(ptr,ptr,ptr,ptr)->void,ptr)->enum:u32",
+					"size": 8
 				}
 			],
-			"size": 136,
+			"size": 144,
 			"sizeField": "serviceSize"
 		},
 		"D2RL::Units::MonsterInfo": {
