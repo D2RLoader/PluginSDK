@@ -1734,6 +1734,8 @@ struct ItemService {
 	/// modifier totals in native units after the native properties are applied.
 	/// ItemPreviewShowStatRanges requests ranges for an identified preview, where available. Ctrl, controller input,
 	/// and the player's range setting do not select ranges for a preview.
+	/// Item tooltip editors that set ItemTooltipEditIncludePreviews can change the text on each call, including a size
+	/// query. Use the returned requiredSize if the edited text grows between calls.
 	/// @param context The plugin context.
 	/// @param spec The preview. Set structSize to ItemPreviewSpecSize. Use item levels 1 to 99, at most 6 sockets,
 	/// and at most 128 stat overrides. stats can be null when statCount is zero.
@@ -1744,7 +1746,8 @@ struct ItemService {
 	/// @retval BufferTooSmall output is null or too small. If requiredSize is not null, it receives the required byte count.
 	/// @retval NotFound The item code was not found.
 	/// @retval InvalidArgument spec is null, too small, or contains an invalid value, ID, or stat array.
-	/// @retval Busy The call is not on the UI thread, or the caller is also in a game callback and has no local player.
+	/// @retval Busy The call is nested inside another preview on this thread, is off the UI thread, or runs in a game
+	/// callback without a local player.
 	/// @retval OwnerInactive D2RLoader could not get an active lease for the plugin.
 	/// @retval StaleHandle The local player handle no longer identifies a live player in this session.
 	/// @retval Unavailable D2RLoader could not get the local player or required game tables, or could not build the preview

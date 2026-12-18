@@ -628,6 +628,26 @@ static_assert(offsetof(GroundItemLabelEvent, reserved) == 92);
 static_assert(sizeof(ItemTooltipEditEvent) == 80);
 static_assert(offsetof(ItemTooltipEditEvent, remove) == 72);
 static_assert(offsetof(ItemTooltipEditEvent, reserved) == 76);
+using D2RL::SharedEvents::ItemTooltipEditPart;
+using D2RL::SharedEvents::ItemTooltipPreviewEditEvent;
+static_assert(D2RL::SharedEvents::ItemTooltipEditIncludePreviews == 1);
+static_assert(D2RL::SharedEvents::ItemTooltipEditIncludeNamedParts == 2);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::ChanceToBlock) == 4);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::Durability) == 5);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::Quantity) == 6);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::RequiredStrength) == 7);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::RequiredDexterity) == 8);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::RequiredLevel) == 9);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::AttackSpeed) == 10);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::Sockets) == 11);
+static_assert(static_cast<uint32_t>(ItemTooltipEditPart::ActionFooter) == 12);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, edit) == 0);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, isPreview) == sizeof(ItemTooltipEditEvent));
+static_assert(offsetof(ItemTooltipPreviewEditEvent, code) == 84);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, quality) == 88);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, qualityRecordId) == 92);
+static_assert(D2RL::SharedEvents::ItemTooltipEditEventPreviewFieldEnd == 96);
+static_assert(D2RL::SharedEvents::ItemTooltipPreviewEditEventSize == 96);
 
 }
 

@@ -41,16 +41,24 @@ static void __cdecl AddDisplayStrength(const D2RL::PluginContext*, D2RL::SharedE
 }
 
 static void __cdecl EditItemTooltip(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipEditEvent* event, void*) noexcept {
-	using D2RL::SharedEvents::ItemTooltipEditPart;
+	using namespace D2RL::SharedEvents;
+	if (!event || event->structSize < offsetof(ItemTooltipEditEvent, remove)) return;
 	int size = 0;
 	switch (event->part) {
+		case ItemTooltipEditPart::Durability: {
+			if (event->structSize < ItemTooltipEditEventPreviewFieldEnd) return;
+			const auto* preview = reinterpret_cast<const ItemTooltipPreviewEditEvent*>(event);
+			if (!preview->isPreview) return;
+			size = std::snprintf(event->replacement, event->replacementCapacity, "Preview %08X durability: %d/%d", preview->code, event->value, event->secondValue);
+			break;
+		}
 		case ItemTooltipEditPart::Defense:      size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK defense: %d", event->value); break;
 		case ItemTooltipEditPart::WeaponDamage: size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK damage: %d to %d", event->value, event->secondValue); break;
 		case ItemTooltipEditPart::Stat:
 			if (event->hasBounds == 0) return;
 			size = std::snprintf(event->replacement, event->replacementCapacity, "Plugin SDK stat %u: %d [%d to %d]", event->statId, event->value, event->minimum, event->maximum);
 			break;
-		case ItemTooltipEditPart::Body: return;
+		default: return;
 	}
 	if (size <= 0) return;
 	const auto length = static_cast<uint32_t>(size);
@@ -170,13 +178,19 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		if (events->registerItemTooltipStatListener(context, &stats, &statHandle) != D2RL::SharedEvents::Result::Success) return false;
 	}
 
-	if (D2RL::HasSharedEventServiceField(events, D2RL::SharedEventServiceItemTooltipEditFieldEnd)) {
-		const D2RL::SharedEvents::ItemTooltipEditListener editor {
+	if (D2RL::HasSharedEventServiceField(events, D2RL::SharedEventServiceItemTooltipEditFieldEnd) && events->registerItemTooltipEditListener) {
+		D2RL::SharedEvents::ItemTooltipEditListener editor {
 			.structSize = D2RL::SharedEvents::ItemTooltipEditListenerSize,
+			.flags      = D2RL::SharedEvents::ItemTooltipEditIncludeNamedParts | D2RL::SharedEvents::ItemTooltipEditIncludePreviews,
 			.callback   = EditItemTooltip,
 		};
 		D2RL::SharedEvents::ListenerHandle editHandle = D2RL::SharedEvents::InvalidHandle;
-		if (events->registerItemTooltipEditListener(context, &editor, &editHandle) != D2RL::SharedEvents::Result::Success) return false;
+		auto                               result     = events->registerItemTooltipEditListener(context, &editor, &editHandle);
+		if (result == D2RL::SharedEvents::Result::Unsupported) {
+			editor.flags = 0;
+			result       = events->registerItemTooltipEditListener(context, &editor, &editHandle);
+		}
+		if (result != D2RL::SharedEvents::Result::Success) return false;
 	}
 	return context->RegisterConsoleCommand("shared-events-sample", SendSampleMessage, "Send a UI message through the shared-events sample.");
 }

@@ -2,6 +2,7 @@
 
 #include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
+#include <D2RLPlugin/item.h>
 #include <D2RLPlugin/services.h>
 #include <D2RLPlugin/units.h>
 #include <cstddef>
@@ -356,31 +357,61 @@ struct GroundItemLabelListener {
 	void*                   userData;
 };
 
-/// Identifies which piece of the displayed item tooltip D2RLoader gives to an edit listener.
+inline constexpr uint32_t ItemTooltipEditIncludePreviews   = 1U;
+inline constexpr uint32_t ItemTooltipEditIncludeNamedParts = 2U;
+
+/// Identifies which piece of an item tooltip D2RLoader gives to an edit listener.
 /// D2RLoader sends line edits during formatting, then sends the body edit after adding plugin text.
 /// @origin d2rloader
 /// @since 0.5.0
 enum class ItemTooltipEditPart : uint32_t {
 	/// The complete item text after line edits and text additions. It excludes the action footer and can contain
 	/// grouped lines.
-	Body         = 0,
+	Body              = 0,
 	/// A single stat line, with the native stat ID, parameter, and value from the source item.
-	Stat         = 1,
+	Stat              = 1,
 	/// The defense line, with defense in display units.
-	Defense      = 2,
+	Defense           = 2,
 	/// A weapon damage line, with the two displayed endpoints.
-	WeaponDamage = 3,
+	WeaponDamage      = 3,
+	/// The displayed chance to block, in percent.
+	/// @since 0.6.0
+	ChanceToBlock     = 4,
+	/// The current and maximum durability.
+	/// @since 0.6.0
+	Durability        = 5,
+	/// The current and maximum stack quantity.
+	/// @since 0.6.0
+	Quantity          = 6,
+	/// The displayed strength requirement.
+	/// @since 0.6.0
+	RequiredStrength  = 7,
+	/// The displayed dexterity requirement.
+	/// @since 0.6.0
+	RequiredDexterity = 8,
+	/// The displayed level requirement.
+	/// @since 0.6.0
+	RequiredLevel     = 9,
+	/// The native line that combines the weapon class and the attack speed description.
+	/// @since 0.6.0
+	AttackSpeed       = 10,
+	/// The socket count line, including the ethereal description when the game combines them.
+	/// @since 0.6.0
+	Sockets           = 11,
+	/// The separate action text in visual order, after hints and footer additions. It is absent from previews.
+	/// @since 0.6.0
+	ActionFooter      = 12,
 };
 
 /// Holds the text and any typed values for one item tooltip edit. D2RLoader fills this structure.
 ///
 /// Text uses native storage order. The game renders body lines from bottom to top. Each listener sees
 /// the preceding valid edit. A fault or invalid edit keeps the preceding text. The event and its buffers are valid only
-/// during the callback.
+/// during the callback. Only a preview adds the fields of ItemTooltipPreviewEditEvent.
 /// @origin d2rloader
 /// @since 0.5.0
 struct ItemTooltipEditEvent {
-	/// The size of this structure in bytes. D2RLoader sets it to ItemTooltipEditEventSize.
+	/// ItemTooltipEditEventSize for a displayed or compared item, or ItemTooltipPreviewEditEventSize for a preview.
 	uint32_t            structSize;
 	/// Identifies the body or the kind of line this event holds.
 	ItemTooltipEditPart part;
@@ -395,9 +426,10 @@ struct ItemTooltipEditEvent {
 	/// The full native stat parameter for Stat. D2RLoader sets this field to zero for other parts.
 	uint32_t            statParameter;
 	/// The value in the source item's stored units for Stat, or the item's defense in display units for Defense.
-	/// For WeaponDamage, this is the lower displayed damage value. For Body it is zero.
+	/// For WeaponDamage this is the lower endpoint. For named numeric lines it is the first displayed number.
+	/// It is zero for Body, ActionFooter and AttackSpeed.
 	int32_t             value;
-	/// The upper displayed damage value for WeaponDamage. It can equal value. It is zero for other parts.
+	/// The upper damage endpoint for WeaponDamage or the maximum for Durability or Quantity. Otherwise zero.
 	int32_t             secondValue;
 	/// 1 if the current Stat or Defense line has verified bounds. 0 if bounds are unavailable or for other parts.
 	uint32_t            hasBounds;
@@ -413,7 +445,7 @@ struct ItemTooltipEditEvent {
 	/// The replacement buffer size in bytes, including room for the null terminator. D2RLoader sets it for the current part.
 	/// Do not change it.
 	uint32_t            replacementCapacity;
-	/// Set to 1 to remove a Stat, Defense, or WeaponDamage line. D2RLoader ignores this field for Body.
+	/// Set to 1 to remove a line or the action footer. D2RLoader ignores this field for Body.
 	/// Check structSize against offsetof(ItemTooltipEditEvent, remove) + sizeof(uint32_t) before using it.
 	/// @since 0.6.0
 	uint32_t            remove;
@@ -422,7 +454,26 @@ struct ItemTooltipEditEvent {
 	uint32_t            reserved;
 };
 
-/// Edits existing tooltip text for the displayed item or its equipped comparison. It does not run for an SDK preview.
+/// Holds an edit and the read-only identity of the temporary item that D2RLoader built for getItemPreviewTooltip.
+///
+/// When event->structSize is at least ItemTooltipEditEventPreviewFieldEnd, reinterpret the event pointer as a
+/// pointer to ItemTooltipPreviewEditEvent. Check isPreview before reading the identity. Do not retain the pointer.
+/// @origin d2rloader
+/// @since 0.6.0
+struct ItemTooltipPreviewEditEvent {
+	/// The callback receives a pointer to this first member. Its item is InvalidItemHandle.
+	ItemTooltipEditEvent edit;
+	/// D2RLoader sets this field to 1 for a preview.
+	uint32_t             isPreview;
+	/// The four-byte base code from ItemPreviewSpec.
+	uint32_t             code;
+	/// The quality from ItemPreviewSpec.
+	Items::Quality       quality;
+	/// The zero-based SetItems or UniqueItems row for a set or unique preview. Otherwise UINT32_MAX.
+	uint32_t             qualityRecordId;
+};
+
+/// Edits existing text for the displayed item, its equipped comparison and, on request, SDK previews.
 /// @param context The context of the plugin that registered the listener.
 /// @param event The tooltip text and writable replacement buffer. The event and its buffers are valid only during
 /// the callback.
@@ -442,7 +493,9 @@ using ItemTooltipEditCallback = void(__cdecl*)(const PluginContext* context, Ite
 struct ItemTooltipEditListener {
 	/// The size of this structure in bytes. Set it to at least ItemTooltipEditListenerSize.
 	uint32_t                structSize;
-	/// Tooltip edit listener flags. Set this field to zero.
+	/// Zero selects Body, Stat, Defense and WeaponDamage for displayed and compared items.
+	/// Add ItemTooltipEditIncludePreviews for getItemPreviewTooltip, including size queries.
+	/// Add ItemTooltipEditIncludeNamedParts for ChanceToBlock through ActionFooter. Combine both for named preview lines.
 	uint32_t                flags;
 	/// Higher values can edit the tooltip part first. Listeners with equal priority run in registration order.
 	int32_t                 priority;
@@ -739,6 +792,8 @@ inline constexpr uint32_t UiMessageListenerRequiredSize             = UiMessageL
 inline constexpr uint32_t GroundItemLabelEventSize                  = static_cast<uint32_t>(sizeof(GroundItemLabelEvent));
 inline constexpr uint32_t GroundItemLabelListenerSize               = static_cast<uint32_t>(sizeof(GroundItemLabelListener));
 inline constexpr uint32_t ItemTooltipEditEventSize                  = static_cast<uint32_t>(sizeof(ItemTooltipEditEvent));
+inline constexpr uint32_t ItemTooltipPreviewEditEventSize           = static_cast<uint32_t>(sizeof(ItemTooltipPreviewEditEvent));
+inline constexpr uint32_t ItemTooltipEditEventPreviewFieldEnd       = static_cast<uint32_t>(offsetof(ItemTooltipPreviewEditEvent, qualityRecordId) + sizeof(uint32_t));
 inline constexpr uint32_t ItemTooltipEditListenerSize               = static_cast<uint32_t>(sizeof(ItemTooltipEditListener));
 inline constexpr uint32_t InteractCandidateEventSize                = static_cast<uint32_t>(sizeof(InteractCandidateEvent));
 inline constexpr uint32_t InteractCandidateEventHeldButtonsFieldEnd = static_cast<uint32_t>(offsetof(InteractCandidateEvent, heldButtons) + sizeof(uint32_t));
@@ -794,6 +849,13 @@ static_assert(sizeof(GroundItemLabelListener) == 32);
 static_assert(std::is_standard_layout_v<ItemTooltipEditEvent> && std::is_trivially_copyable_v<ItemTooltipEditEvent>);
 static_assert(std::is_standard_layout_v<ItemTooltipEditListener> && std::is_trivially_copyable_v<ItemTooltipEditListener>);
 static_assert(sizeof(ItemTooltipEditEvent) == 80);
+static_assert(std::is_standard_layout_v<ItemTooltipPreviewEditEvent> && std::is_trivially_copyable_v<ItemTooltipPreviewEditEvent>);
+static_assert(sizeof(ItemTooltipPreviewEditEvent) == 96 && ItemTooltipEditEventPreviewFieldEnd == 96);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, edit) == 0);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, isPreview) == 80);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, code) == 84);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, quality) == 88);
+static_assert(offsetof(ItemTooltipPreviewEditEvent, qualityRecordId) == 92);
 static_assert(offsetof(ItemTooltipEditEvent, replacement) == 56);
 static_assert(offsetof(ItemTooltipEditEvent, remove) == 72);
 static_assert(offsetof(ItemTooltipEditEvent, reserved) == 76);
@@ -969,7 +1031,10 @@ struct SharedEventService {
 	/// Registers a listener that edits existing item tooltip text.
 	///
 	/// The callback runs on the UI thread for the displayed item and the item in its equipped comparison.
-	/// The item handle belongs to the receiving plugin. The edit does not change the item or an SDK tooltip preview.
+	/// The item handle belongs to the receiving plugin. The edit does not change the item.
+	/// ItemTooltipEditListener flags select SDK previews and additional named parts independently.
+	/// A preview has no item handle. A nested getItemPreviewTooltip call returns Busy.
+	/// Named lines require an unambiguous match to the native format. The action footer is a separate block.
 	///
 	/// Stat gives the stat ID, full parameter, and actual stored value. Defense uses display units. If hasBounds
 	/// is 1, minimum and maximum give verified bounds for Stat or Defense, even if the tooltip hides ranges. The
@@ -990,7 +1055,7 @@ struct SharedEventService {
 	/// @param listener The settings to copy. Use structSize of at least ItemTooltipEditListenerSize.
 	/// @param handle Receives the listener handle. It must not be null.
 	/// @retval Success The listener is registered and handle contains its handle.
-	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval Unsupported flags contains an unknown bit or reserved is not zero.
 	/// @retval InvalidArgument context, listener, handle, or callback is null, or structSize is too small.
 	/// @retval OwnerInactive D2RLoader could not obtain access to a loading or active plugin for context.
 	/// @retval Unavailable D2RLoader could not allocate or save the registration.
