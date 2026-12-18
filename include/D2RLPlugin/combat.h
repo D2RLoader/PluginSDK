@@ -87,6 +87,12 @@ enum class Origin : uint32_t {
 	/// A plugin call, for example applyTimedState.
 	/// @since 0.6.0
 	Plugin           = 7,
+	/// A hit that can chill the target, including a freeze that becomes chill.
+	/// @since 0.6.0
+	Chill            = 8,
+	/// A hit that can freeze the target.
+	/// @since 0.6.0
+	Freeze           = 9,
 };
 
 /// Describes a Crushing Blow before it removes life. D2RLoader fills the event, and the listener can change damage.
@@ -159,8 +165,9 @@ enum class StateAction : uint32_t {
 /// Describes a timed state before the game applies it. D2RLoader fills the event after curse resistance and immunity
 /// checks, but before it decides what to do with an existing state.
 ///
-/// The listener can change value, duration, action, and the level of an ordinary state. For burn and poison,
-/// a value or duration of zero or less prevents the application, as Reject does.
+/// For Chill and Freeze, the listener can only change duration or set action to Reject.
+/// For other states, the listener can change value, duration and action. It can also change level for ordinary states.
+/// For burn and poison, a value or duration of zero or less prevents the application, as Reject does.
 /// With stacking poison, the existing state matches the source, skill ID, level, and contributor ID.
 ///
 /// Before you read the fields from difficulty through sourceRootOwnerUnit, call HasTimedStateEventField with
@@ -190,11 +197,11 @@ struct TimedStateEvent {
 	Native::Unit*           sourceUnit;
 	/// The native Unit object that receives the state. It is valid only during the callback.
 	Native::Unit*           targetUnit;
-	/// The game's skill ID for the effect. Burn supplies zero. Poison supplies the skill ID of the hit.
+	/// The game's skill ID for the effect. Burn supplies the skill of the hit when known, or zero.
 	uint32_t                skillId;
 	/// The level to store with the state. A listener can use it to store a count for an ordinary state.
 	/// With Native and the same skill, the new level determines whether to refresh, reject, or replace the state.
-	/// Burn supplies zero. Poison supplies the level of the hit, which can identify a stack.
+	/// Burn supplies the known hit level or zero. Poison supplies the level of the hit, which can identify a stack.
 	/// D2RLoader ignores edits to level for burn and poison.
 	int32_t                 level;
 	/// The game's ID for the stat that the state changes, or -1 if there is none. Burn and poison use stat 74.
@@ -257,6 +264,9 @@ struct TimedStateEvent {
 	/// Burn and poison ignore this field.
 	/// @since 0.6.0
 	uint64_t                replaceCurseList;
+	/// The hit that caused a burn, or zero if unknown. Check TimedStateEventHitIdFieldEnd before reading it.
+	/// @since 0.6.0
+	uint64_t                hitId;
 };
 
 // The game's effect handler table has the handlers 1 to 40. ItemStatCost.txt
@@ -527,7 +537,7 @@ enum class DamageType : uint32_t {
 	Cold      = 3,
 	/// The magic damage amount, separate from fire, lightning, and cold.
 	Magic     = 4,
-	/// The poison damage amount that the game applies over time, not the poison duration.
+	/// The poison amount, separate from duration. DamageBuildEvent can make it immediate.
 	Poison    = 5,
 };
 
@@ -543,7 +553,7 @@ struct DamageEvent {
 	uint32_t                structSize;
 	/// Event flags. D2RLoader sets this field to zero.
 	uint32_t                flags;
-	/// The damage component that this event describes. Poison is damage the game applies over time.
+	/// The damage component that this event describes. Poison can also be immediate damage.
 	DamageType              type;
 	/// Reserved for future use. D2RLoader sets it to zero.
 	uint32_t                reserved;
@@ -679,6 +689,8 @@ struct HitRollEvent {
 /// The listener can change each amount, also from zero.
 ///
 /// Amounts use the game's 8.8 fixed-point format. A value of 256 is one hit point. The index is a DamageType value.
+/// Check DamageBuildEventAilmentsFieldEnd against structSize before using the fields after damage.
+/// Negative edits to burn or a duration count as zero. The game still applies its normal mitigation.
 /// @origin d2rloader
 /// @since 0.6.0
 struct DamageBuildEvent {
@@ -693,6 +705,21 @@ struct DamageBuildEvent {
 	/// The amounts to use, indexed by DamageType. D2RLoader starts with nativeDamage. The listener can change them.
 	/// A negative edit counts as zero.
 	int32_t     damage[6];
+	/// The burn damage per frame before listener edits.
+	int32_t     nativeBurn;
+	/// The burn duration in frames before listener edits.
+	int32_t     nativeBurnFrames;
+	/// The poison duration in frames before listener edits.
+	int32_t     nativePoisonFrames;
+	/// Burn damage per frame. The listener can change it.
+	int32_t     burn;
+	/// Burn duration in frames. The listener can change it.
+	int32_t     burnFrames;
+	/// Poison duration in frames. The listener can change it. Zero alone does not remove stacked contributions.
+	int32_t     poisonFrames;
+	/// Set to one to apply damage[5] once on this hit and discard its timed poison contributions. Zero uses native poison.
+	uint32_t    instantPoison;
+	uint32_t    reserved2;
 };
 
 // MitigationEvent::flags
@@ -725,6 +752,11 @@ struct MitigationEvent {
 	int32_t     absorbFlat;
 	/// MitigationImmune when the game counts the target as immune to the type (resistance 100 or more).
 	uint32_t    flags;
+	/// Resistance before the game's lower limit. Check MitigationEventMinimumResistanceFieldEnd against structSize.
+	int32_t     beforeFloor;
+	/// The lower limit, initially -100. With ListenerResistanceFloor, set -1000 through -100.
+	/// An explicit change to resistance takes precedence over this limit.
+	int32_t     minimumResistance = -100;
 };
 
 /// Selects what happens to a hit. An unlisted action restores the game's decision and counts as a listener fault.
@@ -755,7 +787,7 @@ struct HitEvent {
 	HitIdentity hit;
 	/// The life to remove, in 8.8 fixed point. The listener can change it. A negative edit counts as zero.
 	int32_t     total;
-	/// The amounts after mitigation, indexed by DamageType. Poison is the part that the game applies over time.
+	/// The amounts after mitigation, indexed by DamageType. Poison can also be immediate damage.
 	int32_t     damage[6];
 	/// The life of the target before the hit, in 8.8 fixed point.
 	int32_t     lifeBefore;
@@ -795,7 +827,8 @@ struct HitResultEvent {
 	uint32_t    reserved;
 };
 
-/// Selects what happens to a life tick. An unlisted action restores the game's decision and counts as a listener fault.
+/// Selects what happens to a life tick. An unlisted action counts as a listener fault.
+/// D2RLoader restores the original action and amount but keeps the first valid choice of kill credit.
 /// @origin d2rloader
 /// @since 0.6.0
 enum class LifeTickAction : uint32_t {
@@ -829,6 +862,11 @@ struct LifeTickEvent {
 	/// One if the native amount removes all life of the unit, zero otherwise. Always zero for a player: the game keeps
 	/// a player at one hit point in a tick.
 	uint32_t       lethal;
+	/// With ListenerSelectLifeTickCredit, select another host player or monster for a lethal monster tick.
+	/// The first valid choice wins. Later listeners cannot change it or clear it by writing zero.
+	/// The game uses native credit if no listener made a valid choice or the chosen handle is stale at death.
+	/// Check LifeTickEventSelectedCreditFieldEnd against structSize before access.
+	UnitHandle     selectedCredit = InvalidUnitHandle;
 };
 
 /// Selects what happens at a death decision. An unlisted action restores the game's decision and counts as a listener fault.
@@ -1273,7 +1311,7 @@ inline constexpr uint32_t AnyState = 0xFFFFFFFFU;
 struct TimedStateListener {
 	/// The size in bytes. Set this field to TimedStateListenerSize.
 	uint32_t           structSize;
-	/// Set ListenerSelectCurse to allow this listener to choose an exact curse with replaceCurseList. Otherwise use zero.
+	/// Combine ListenerSelectCurse for exact curse selection and ListenerIncludeCold for hit chill and freeze, or use zero.
 	uint32_t           flags;
 	/// The order among listeners that match a timed state. Higher values run first, and ties use registration order.
 	int32_t            priority;
@@ -1422,7 +1460,7 @@ struct DamageBuildListener {
 struct MitigationListener {
 	/// The size in bytes. Set this field to MitigationListenerSize.
 	uint32_t           structSize;
-	/// Registration flags. Set this field to zero.
+	/// Set ListenerResistanceFloor to edit minimumResistance, or zero.
 	uint32_t           flags;
 	/// The order for each damage type. Higher values run first, and ties use registration order.
 	int32_t            priority;
@@ -1477,7 +1515,7 @@ struct HitResultListener {
 struct LifeTickListener {
 	/// The size in bytes. Set this field to LifeTickListenerSize.
 	uint32_t         structSize;
-	/// Registration flags. Set this field to zero.
+	/// Set ListenerSelectLifeTickCredit to choose kill credit, or zero.
 	uint32_t         flags;
 	/// The order for each tick. Higher values run first, and ties use registration order.
 	int32_t          priority;
@@ -1647,9 +1685,12 @@ inline constexpr uint32_t SkillEventClient  = 1U << 0; // The event comes from t
 inline constexpr uint32_t SkillEventPlugin  = 1U << 1; // A plugin started the cast, the missile, or the change.
 inline constexpr uint32_t SkillEventCanSkip = 1U << 2; // The missile can be skipped.
 
-inline constexpr uint32_t ListenerIncludeClient  = 1U << 0;
-inline constexpr uint32_t ListenerIncludeCharges = 1U << 1; // SkillCostListener only.
-inline constexpr uint32_t ListenerSelectCurse    = 1U << 2; // TimedStateListener only.
+inline constexpr uint32_t ListenerIncludeClient        = 1U << 0;
+inline constexpr uint32_t ListenerIncludeCharges       = 1U << 1; // SkillCostListener only.
+inline constexpr uint32_t ListenerSelectCurse          = 1U << 2; // TimedStateListener only.
+inline constexpr uint32_t ListenerIncludeCold          = 1U << 3;
+inline constexpr uint32_t ListenerSelectLifeTickCredit = 1U << 4;
+inline constexpr uint32_t ListenerResistanceFloor      = 1U << 5;
 
 /// Selects how the game checks whether a skill can start.
 /// @origin d2rloader
@@ -2196,6 +2237,118 @@ struct MissileRequest {
 	int32_t    targetY;
 };
 
+/// Selects how the host handles one missile collision candidate.
+/// @origin d2rloader
+/// @since 0.6.0
+enum class MissileCollisionAction : uint32_t {
+	/// Let the game decide the collision.
+	Continue = 0,
+	/// Ignore this target for this check. This does not prevent separate cleanup of a temporary child missile.
+	Skip     = 1,
+};
+
+/// Describes one possible impact before the host applies hit effects. Only action is writable.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MissileCollisionEvent {
+	/// D2RLoader sets this to MissileCollisionEventSize.
+	uint32_t               structSize;
+	/// Reserved. D2RLoader supplies zero.
+	uint32_t               flags;
+	/// The missile being checked.
+	UnitHandle             missile;
+	/// The immediate owner, or InvalidUnitHandle when unknown.
+	UnitHandle             owner;
+	/// The candidate for this check.
+	UnitHandle             targetUnit;
+	/// The Missiles.txt row of the missile.
+	uint32_t               missileId;
+	/// Initially Continue. The first Skip stops later listeners.
+	MissileCollisionAction action;
+};
+
+/// Decides whether the host should ignore this collision candidate.
+/// @param context The plugin context.
+/// @param event The current check. This pointer is valid only during the call.
+/// @param userData The optional pointer from the registration.
+/// @side server
+/// @thread game
+/// @origin d2rloader
+/// @since 0.6.0
+using MissileCollisionCallback = void(__cdecl*)(const PluginContext* context, MissileCollisionEvent* event, void* userData) noexcept;
+
+/// Registers a host missile collision decision. The plugin fills this structure.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MissileCollisionListener {
+	/// Set this to MissileCollisionListenerSize.
+	uint32_t                 structSize;
+	/// Set this to zero.
+	uint32_t                 flags;
+	/// Higher values run first. Ties use registration order.
+	int32_t                  priority;
+	uint32_t                 reserved;
+	/// The decision function. It cannot be null.
+	MissileCollisionCallback callback;
+	/// An optional pointer passed to callback.
+	void*                    userData;
+};
+
+/// A missile damage range in 8.8 fixed point. Use two zeros to clear a range.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MissileDamageRange {
+	/// The lower bound. Use a positive value when maximum is positive.
+	int32_t minimum;
+	/// The upper bound. It must be at least minimum and nonnegative.
+	int32_t maximum;
+};
+
+inline constexpr uint32_t MissileOverridePhysical       = 1U << 0;
+inline constexpr uint32_t MissileOverrideFire           = 1U << 1;
+inline constexpr uint32_t MissileOverrideLightning      = 1U << 2;
+inline constexpr uint32_t MissileOverrideCold           = 1U << 3;
+inline constexpr uint32_t MissileOverrideMagic          = 1U << 4;
+inline constexpr uint32_t MissileOverridePoison         = 1U << 5;
+inline constexpr uint32_t MissileOverrideBurn           = 1U << 6;
+inline constexpr uint32_t MissileOverrideColdFrames     = 1U << 7;
+inline constexpr uint32_t MissileOverridePoisonFrames   = 1U << 8;
+inline constexpr uint32_t MissileOverrideBurnFrames     = 1U << 9;
+inline constexpr uint32_t MissileOverrideLifetimeFrames = 1U << 10;
+
+/// Selects values to replace when the host creates a missile. The plugin fills this structure.
+/// @origin d2rloader
+/// @since 0.6.0
+struct MissileOverrides {
+	/// Set this to MissileOverridesSize.
+	uint32_t           structSize;
+	/// Combine MissileOverride constants. Bits 0 through 5 select damage by DamageType. Other fields keep native values.
+	uint32_t           mask;
+	/// Damage by DamageType. Poison uses damage per frame.
+	MissileDamageRange damage[6];
+	/// Burn damage per frame.
+	MissileDamageRange burn;
+	/// Cold duration in frames, zero or more.
+	int32_t            coldFrames;
+	/// Poison duration in frames, zero or more.
+	int32_t            poisonFrames;
+	/// Burn duration in frames, zero or more.
+	int32_t            burnFrames;
+	/// Requested host lifetime from 1 through 32767 frames. Activation and client timing can differ.
+	int32_t            lifetimeFrames;
+};
+
+using RegisterMissileCollisionListenerFn               = Result(__cdecl*)(const PluginContext* context, const MissileCollisionListener* listener, ListenerHandle* handle) noexcept;
+using CreateMissileWithOverridesFn                     = Result(__cdecl*)(const PluginContext* context, const MissileRequest* request, const MissileOverrides* overrides, UnitHandle* missile) noexcept;
+inline constexpr uint32_t MissileCollisionEventSize    = sizeof(MissileCollisionEvent);
+inline constexpr uint32_t MissileCollisionListenerSize = sizeof(MissileCollisionListener);
+inline constexpr uint32_t MissileOverridesSize         = sizeof(MissileOverrides);
+static_assert(MissileCollisionEventSize == 40 && offsetof(MissileCollisionEvent, action) == 36);
+static_assert(MissileCollisionListenerSize == 32 && offsetof(MissileCollisionListener, callback) == 16);
+static_assert(sizeof(MissileDamageRange) == 8 && MissileOverridesSize == 80);
+static_assert(offsetof(MissileOverrides, damage) == 8 && offsetof(MissileOverrides, burn) == 56);
+static_assert(offsetof(MissileOverrides, coldFrames) == 64 && offsetof(MissileOverrides, lifetimeFrames) == 76);
+
 using RegisterMissileCreateListenerFn = Result(__cdecl*)(const PluginContext* context, const MissileCreateListener* listener, ListenerHandle* handle) noexcept;
 using CreateMissileFn                 = Result(__cdecl*)(const PluginContext* context, const MissileRequest* request, UnitHandle* missile) noexcept;
 
@@ -2315,58 +2468,62 @@ using EndTimedStateFn                   = Result(__cdecl*)(const PluginContext* 
 using SetTimedStateExpiryFn             = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint64_t listId, uint32_t framesLeft) noexcept;
 using SetTimedStateStatFn               = Result(__cdecl*)(const PluginContext* context, UnitHandle unit, uint64_t listId, uint32_t statId, uint32_t layer, int32_t value) noexcept;
 
-inline constexpr uint32_t CrushingBlowEventSize                   = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
-inline constexpr uint32_t TimedStateEventSize                     = static_cast<uint32_t>(sizeof(TimedStateEvent));
-inline constexpr uint32_t TimedStateEventRootOwnerFieldEnd        = static_cast<uint32_t>(offsetof(TimedStateEvent, sourceRootOwnerUnit) + sizeof(void*));
-inline constexpr uint32_t ItemEffectEventSize                     = static_cast<uint32_t>(sizeof(ItemEffectEvent));
-inline constexpr uint32_t ProcCastEventSize                       = static_cast<uint32_t>(sizeof(ProcCastEvent));
-inline constexpr uint32_t ProcCastEventCastIdFieldEnd             = static_cast<uint32_t>(offsetof(ProcCastEvent, castId) + sizeof(uint64_t));
-inline constexpr uint32_t ProcCastEventParentCastIdFieldEnd       = static_cast<uint32_t>(offsetof(ProcCastEvent, parentCastId) + sizeof(uint64_t));
-inline constexpr uint32_t ProcCastEventHitIdFieldEnd              = static_cast<uint32_t>(offsetof(ProcCastEvent, hitId) + sizeof(uint64_t));
-inline constexpr uint32_t ReflectedDamageEventSize                = static_cast<uint32_t>(sizeof(ReflectedDamageEvent));
-inline constexpr uint32_t SkillCostEventSize                      = static_cast<uint32_t>(sizeof(SkillCostEvent));
-inline constexpr uint32_t SkillCostEventOwnerItemFieldEnd         = static_cast<uint32_t>(offsetof(SkillCostEvent, ownerItem) + sizeof(UnitHandle));
-inline constexpr uint32_t DamageEventSize                         = static_cast<uint32_t>(sizeof(DamageEvent));
-inline constexpr uint32_t CrushingBlowListenerSize                = static_cast<uint32_t>(sizeof(CrushingBlowListener));
-inline constexpr uint32_t CrushingBlowListenerRequiredSize        = CrushingBlowListenerSize;
-inline constexpr uint32_t TimedStateListenerSize                  = static_cast<uint32_t>(sizeof(TimedStateListener));
-inline constexpr uint32_t TimedStateListenerRequiredSize          = TimedStateListenerSize;
-inline constexpr uint32_t ItemEffectListenerSize                  = static_cast<uint32_t>(sizeof(ItemEffectListener));
-inline constexpr uint32_t ItemEffectListenerRequiredSize          = ItemEffectListenerSize;
-inline constexpr uint32_t ProcCastListenerSize                    = static_cast<uint32_t>(sizeof(ProcCastListener));
-inline constexpr uint32_t ProcCastListenerRequiredSize            = ProcCastListenerSize;
-inline constexpr uint32_t ReflectedDamageListenerSize             = static_cast<uint32_t>(sizeof(ReflectedDamageListener));
-inline constexpr uint32_t ReflectedDamageListenerRequiredSize     = ReflectedDamageListenerSize;
-inline constexpr uint32_t SkillCostListenerSize                   = static_cast<uint32_t>(sizeof(SkillCostListener));
-inline constexpr uint32_t SkillCostListenerRequiredSize           = SkillCostListenerSize;
-inline constexpr uint32_t DamageListenerSize                      = static_cast<uint32_t>(sizeof(DamageListener));
-inline constexpr uint32_t DamageListenerRequiredSize              = DamageListenerSize;
-inline constexpr uint32_t TimedStateEventReplaceListFieldEnd      = static_cast<uint32_t>(offsetof(TimedStateEvent, replaceList) + sizeof(uint64_t));
-inline constexpr uint32_t TimedStateEventReplaceCurseListFieldEnd = static_cast<uint32_t>(offsetof(TimedStateEvent, replaceCurseList) + sizeof(uint64_t));
-inline constexpr uint32_t DamageEventHitIdFieldEnd                = static_cast<uint32_t>(offsetof(DamageEvent, hitId) + sizeof(uint64_t));
-inline constexpr uint32_t HitRollEventSize                        = static_cast<uint32_t>(sizeof(HitRollEvent));
-inline constexpr uint32_t DamageBuildEventSize                    = static_cast<uint32_t>(sizeof(DamageBuildEvent));
-inline constexpr uint32_t MitigationEventSize                     = static_cast<uint32_t>(sizeof(MitigationEvent));
-inline constexpr uint32_t HitEventSize                            = static_cast<uint32_t>(sizeof(HitEvent));
-inline constexpr uint32_t HitResultEventSize                      = static_cast<uint32_t>(sizeof(HitResultEvent));
-inline constexpr uint32_t LifeTickEventSize                       = static_cast<uint32_t>(sizeof(LifeTickEvent));
-inline constexpr uint32_t UnitDeathEventSize                      = static_cast<uint32_t>(sizeof(UnitDeathEvent));
-inline constexpr uint32_t UnitKilledEventSize                     = static_cast<uint32_t>(sizeof(UnitKilledEvent));
-inline constexpr uint32_t TimedStateEndEventSize                  = static_cast<uint32_t>(sizeof(TimedStateEndEvent));
-inline constexpr uint32_t ResistanceInfoSize                      = static_cast<uint32_t>(sizeof(ResistanceInfo));
-inline constexpr uint32_t DamageRequestSize                       = static_cast<uint32_t>(sizeof(DamageRequest));
-inline constexpr uint32_t DamageResultSize                        = static_cast<uint32_t>(sizeof(DamageResult));
-inline constexpr uint32_t TimedStateRequestSize                   = static_cast<uint32_t>(sizeof(TimedStateRequest));
-inline constexpr uint32_t TimedStateResultSize                    = static_cast<uint32_t>(sizeof(TimedStateResult));
-inline constexpr uint32_t HitRollListenerSize                     = static_cast<uint32_t>(sizeof(HitRollListener));
-inline constexpr uint32_t DamageBuildListenerSize                 = static_cast<uint32_t>(sizeof(DamageBuildListener));
-inline constexpr uint32_t MitigationListenerSize                  = static_cast<uint32_t>(sizeof(MitigationListener));
-inline constexpr uint32_t HitListenerSize                         = static_cast<uint32_t>(sizeof(HitListener));
-inline constexpr uint32_t HitResultListenerSize                   = static_cast<uint32_t>(sizeof(HitResultListener));
-inline constexpr uint32_t LifeTickListenerSize                    = static_cast<uint32_t>(sizeof(LifeTickListener));
-inline constexpr uint32_t UnitDeathListenerSize                   = static_cast<uint32_t>(sizeof(UnitDeathListener));
-inline constexpr uint32_t UnitKilledListenerSize                  = static_cast<uint32_t>(sizeof(UnitKilledListener));
-inline constexpr uint32_t TimedStateEndListenerSize               = static_cast<uint32_t>(sizeof(TimedStateEndListener));
+inline constexpr uint32_t CrushingBlowEventSize                    = static_cast<uint32_t>(sizeof(CrushingBlowEvent));
+inline constexpr uint32_t TimedStateEventSize                      = static_cast<uint32_t>(sizeof(TimedStateEvent));
+inline constexpr uint32_t TimedStateEventHitIdFieldEnd             = offsetof(TimedStateEvent, hitId) + sizeof(uint64_t);
+inline constexpr uint32_t DamageBuildEventAilmentsFieldEnd         = offsetof(DamageBuildEvent, instantPoison) + sizeof(uint32_t);
+inline constexpr uint32_t MitigationEventMinimumResistanceFieldEnd = offsetof(MitigationEvent, minimumResistance) + sizeof(int32_t);
+inline constexpr uint32_t LifeTickEventSelectedCreditFieldEnd      = offsetof(LifeTickEvent, selectedCredit) + sizeof(UnitHandle);
+inline constexpr uint32_t TimedStateEventRootOwnerFieldEnd         = static_cast<uint32_t>(offsetof(TimedStateEvent, sourceRootOwnerUnit) + sizeof(void*));
+inline constexpr uint32_t ItemEffectEventSize                      = static_cast<uint32_t>(sizeof(ItemEffectEvent));
+inline constexpr uint32_t ProcCastEventSize                        = static_cast<uint32_t>(sizeof(ProcCastEvent));
+inline constexpr uint32_t ProcCastEventCastIdFieldEnd              = static_cast<uint32_t>(offsetof(ProcCastEvent, castId) + sizeof(uint64_t));
+inline constexpr uint32_t ProcCastEventParentCastIdFieldEnd        = static_cast<uint32_t>(offsetof(ProcCastEvent, parentCastId) + sizeof(uint64_t));
+inline constexpr uint32_t ProcCastEventHitIdFieldEnd               = static_cast<uint32_t>(offsetof(ProcCastEvent, hitId) + sizeof(uint64_t));
+inline constexpr uint32_t ReflectedDamageEventSize                 = static_cast<uint32_t>(sizeof(ReflectedDamageEvent));
+inline constexpr uint32_t SkillCostEventSize                       = static_cast<uint32_t>(sizeof(SkillCostEvent));
+inline constexpr uint32_t SkillCostEventOwnerItemFieldEnd          = static_cast<uint32_t>(offsetof(SkillCostEvent, ownerItem) + sizeof(UnitHandle));
+inline constexpr uint32_t DamageEventSize                          = static_cast<uint32_t>(sizeof(DamageEvent));
+inline constexpr uint32_t CrushingBlowListenerSize                 = static_cast<uint32_t>(sizeof(CrushingBlowListener));
+inline constexpr uint32_t CrushingBlowListenerRequiredSize         = CrushingBlowListenerSize;
+inline constexpr uint32_t TimedStateListenerSize                   = static_cast<uint32_t>(sizeof(TimedStateListener));
+inline constexpr uint32_t TimedStateListenerRequiredSize           = TimedStateListenerSize;
+inline constexpr uint32_t ItemEffectListenerSize                   = static_cast<uint32_t>(sizeof(ItemEffectListener));
+inline constexpr uint32_t ItemEffectListenerRequiredSize           = ItemEffectListenerSize;
+inline constexpr uint32_t ProcCastListenerSize                     = static_cast<uint32_t>(sizeof(ProcCastListener));
+inline constexpr uint32_t ProcCastListenerRequiredSize             = ProcCastListenerSize;
+inline constexpr uint32_t ReflectedDamageListenerSize              = static_cast<uint32_t>(sizeof(ReflectedDamageListener));
+inline constexpr uint32_t ReflectedDamageListenerRequiredSize      = ReflectedDamageListenerSize;
+inline constexpr uint32_t SkillCostListenerSize                    = static_cast<uint32_t>(sizeof(SkillCostListener));
+inline constexpr uint32_t SkillCostListenerRequiredSize            = SkillCostListenerSize;
+inline constexpr uint32_t DamageListenerSize                       = static_cast<uint32_t>(sizeof(DamageListener));
+inline constexpr uint32_t DamageListenerRequiredSize               = DamageListenerSize;
+inline constexpr uint32_t TimedStateEventReplaceListFieldEnd       = static_cast<uint32_t>(offsetof(TimedStateEvent, replaceList) + sizeof(uint64_t));
+inline constexpr uint32_t TimedStateEventReplaceCurseListFieldEnd  = static_cast<uint32_t>(offsetof(TimedStateEvent, replaceCurseList) + sizeof(uint64_t));
+inline constexpr uint32_t DamageEventHitIdFieldEnd                 = static_cast<uint32_t>(offsetof(DamageEvent, hitId) + sizeof(uint64_t));
+inline constexpr uint32_t HitRollEventSize                         = static_cast<uint32_t>(sizeof(HitRollEvent));
+inline constexpr uint32_t DamageBuildEventSize                     = static_cast<uint32_t>(sizeof(DamageBuildEvent));
+inline constexpr uint32_t MitigationEventSize                      = static_cast<uint32_t>(sizeof(MitigationEvent));
+inline constexpr uint32_t HitEventSize                             = static_cast<uint32_t>(sizeof(HitEvent));
+inline constexpr uint32_t HitResultEventSize                       = static_cast<uint32_t>(sizeof(HitResultEvent));
+inline constexpr uint32_t LifeTickEventSize                        = static_cast<uint32_t>(sizeof(LifeTickEvent));
+inline constexpr uint32_t UnitDeathEventSize                       = static_cast<uint32_t>(sizeof(UnitDeathEvent));
+inline constexpr uint32_t UnitKilledEventSize                      = static_cast<uint32_t>(sizeof(UnitKilledEvent));
+inline constexpr uint32_t TimedStateEndEventSize                   = static_cast<uint32_t>(sizeof(TimedStateEndEvent));
+inline constexpr uint32_t ResistanceInfoSize                       = static_cast<uint32_t>(sizeof(ResistanceInfo));
+inline constexpr uint32_t DamageRequestSize                        = static_cast<uint32_t>(sizeof(DamageRequest));
+inline constexpr uint32_t DamageResultSize                         = static_cast<uint32_t>(sizeof(DamageResult));
+inline constexpr uint32_t TimedStateRequestSize                    = static_cast<uint32_t>(sizeof(TimedStateRequest));
+inline constexpr uint32_t TimedStateResultSize                     = static_cast<uint32_t>(sizeof(TimedStateResult));
+inline constexpr uint32_t HitRollListenerSize                      = static_cast<uint32_t>(sizeof(HitRollListener));
+inline constexpr uint32_t DamageBuildListenerSize                  = static_cast<uint32_t>(sizeof(DamageBuildListener));
+inline constexpr uint32_t MitigationListenerSize                   = static_cast<uint32_t>(sizeof(MitigationListener));
+inline constexpr uint32_t HitListenerSize                          = static_cast<uint32_t>(sizeof(HitListener));
+inline constexpr uint32_t HitResultListenerSize                    = static_cast<uint32_t>(sizeof(HitResultListener));
+inline constexpr uint32_t LifeTickListenerSize                     = static_cast<uint32_t>(sizeof(LifeTickListener));
+inline constexpr uint32_t UnitDeathListenerSize                    = static_cast<uint32_t>(sizeof(UnitDeathListener));
+inline constexpr uint32_t UnitKilledListenerSize                   = static_cast<uint32_t>(sizeof(UnitKilledListener));
+inline constexpr uint32_t TimedStateEndListenerSize                = static_cast<uint32_t>(sizeof(TimedStateEndListener));
 
 inline constexpr uint32_t AuraTickEventSize       = static_cast<uint32_t>(sizeof(AuraTickEvent));
 inline constexpr uint32_t AuraTickListenerSize    = static_cast<uint32_t>(sizeof(AuraTickListener));
@@ -2570,7 +2727,7 @@ static_assert(sizeof(ProcCastListener) == 32);
 static_assert(sizeof(ReflectedDamageListener) == 32);
 static_assert(sizeof(SkillCostListener) == 32);
 static_assert(sizeof(DamageListener) == 32);
-static_assert(sizeof(TimedStateEvent) == 176);
+static_assert(sizeof(TimedStateEvent) == 184 && TimedStateEventHitIdFieldEnd == 184);
 static_assert(offsetof(TimedStateEvent, sameKindCount) == 144);
 static_assert(offsetof(TimedStateEvent, replaceList) == 152);
 static_assert(TimedStateEventReplaceListFieldEnd == 160);
@@ -2609,10 +2766,12 @@ static_assert(sizeof(HitRollEvent) == 80);
 static_assert(offsetof(HitRollEvent, hit) == 8);
 static_assert(offsetof(HitRollEvent, nativeChance) == 64);
 static_assert(offsetof(HitRollEvent, action) == 72);
-static_assert(sizeof(DamageBuildEvent) == 112);
+static_assert(sizeof(DamageBuildEvent) == 144 && DamageBuildEventAilmentsFieldEnd == 140);
+static_assert(offsetof(DamageBuildEvent, nativeBurn) == 112 && offsetof(DamageBuildEvent, burn) == 124);
 static_assert(offsetof(DamageBuildEvent, nativeDamage) == 64);
 static_assert(offsetof(DamageBuildEvent, damage) == 88);
-static_assert(sizeof(MitigationEvent) == 88);
+static_assert(sizeof(MitigationEvent) == 96 && MitigationEventMinimumResistanceFieldEnd == 96);
+static_assert(offsetof(MitigationEvent, beforeFloor) == 88);
 static_assert(offsetof(MitigationEvent, baseDamage) == 64);
 static_assert(offsetof(MitigationEvent, flags) == 84);
 static_assert(sizeof(HitEvent) == 104);
@@ -2620,7 +2779,7 @@ static_assert(offsetof(HitEvent, total) == 64);
 static_assert(offsetof(HitEvent, lifeBefore) == 92);
 static_assert(sizeof(HitResultEvent) == 80);
 static_assert(offsetof(HitResultEvent, lifeAfter) == 72);
-static_assert(sizeof(LifeTickEvent) == 48);
+static_assert(sizeof(LifeTickEvent) == 56 && LifeTickEventSelectedCreditFieldEnd == 56);
 static_assert(offsetof(LifeTickEvent, listId) == 24);
 static_assert(offsetof(LifeTickEvent, amount) == 36);
 static_assert(sizeof(UnitDeathEvent) == 40);
@@ -2710,12 +2869,14 @@ struct CombatService {
 	///
 	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
 	/// next listener. D2RLoader removes the listener after its third fault.
+	/// ListenerIncludeCold adds Chill and Freeze after eligibility and difficulty scaling. Change only duration or reject
+	/// the application. The game keeps a longer existing duration. A rejected application leaves that list alone.
 	/// @param context The plugin context.
-	/// @param listener The listener to copy. Set structSize to TimedStateListenerSize and flags to zero or
-	/// ListenerSelectCurse. Set stateId to one state or AnyState for all states.
+	/// @param listener The listener to copy. Set structSize to TimedStateListenerSize. Combine ListenerSelectCurse and
+	/// ListenerIncludeCold or set flags to zero. Set stateId to one state or AnyState for all states.
 	/// @param handle Receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener and wrote its handle.
-	/// @retval Unsupported flags includes a bit other than ListenerSelectCurse.
+	/// @retval Unsupported flags includes an unknown bit.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
 	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
 	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
@@ -2927,10 +3088,10 @@ struct CombatService {
 	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
 	/// next listener. D2RLoader removes the listener after its third fault.
 	/// @param context The plugin context.
-	/// @param listener The listener to copy. Set structSize to MitigationListenerSize and set flags and reserved to zero.
+	/// @param listener Set structSize to MitigationListenerSize. Use zero or ListenerResistanceFloor for flags.
 	/// @param handle Receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener and wrote its handle.
-	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval Unsupported flags contains an unknown bit or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
 	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
 	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
@@ -3057,13 +3218,13 @@ struct CombatService {
 	///
 	/// This covers poison, burn, open wounds, and drains. The commit point is the life write of the tick.
 	///
-	/// An invalid decision counts as a fault. D2RLoader logs each fault and restores the game's decision before the
-	/// next listener. D2RLoader removes the listener after its third fault.
+	/// An unlisted action counts as a fault. D2RLoader logs each fault and restores the original action and amount
+	/// before the next listener. It keeps the first valid choice of kill credit and removes a listener after its third fault.
 	/// @param context The plugin context.
-	/// @param listener The listener to copy. Set structSize to LifeTickListenerSize and set flags and reserved to zero.
+	/// @param listener Set structSize to LifeTickListenerSize. Use zero or ListenerSelectLifeTickCredit for flags.
 	/// @param handle Receives the listener handle on success.
 	/// @retval Success D2RLoader registered the listener and wrote its handle.
-	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval Unsupported flags contains an unknown bit or reserved is not zero.
 	/// @retval InvalidArgument listener, its callback, or handle is null, or structSize is too small.
 	/// @retval OwnerInactive context is null or unknown, the plugin is not loading or active, or its lease failed.
 	/// @retval Unavailable D2RLoader caught an exception while creating or saving the registration.
@@ -3419,7 +3580,7 @@ struct CombatService {
 	/// @thread game
 	/// @when active
 	/// @since 0.6.0
-	Combat::CastSkillFn                     castSkill;
+	Combat::CastSkillFn                        castSkill;
 	/// Reads the remaining player skill cooldown from the copy of the game on the calling thread.
 	/// @param context The plugin context.
 	/// @param unit The player whose cooldown to read.
@@ -3437,7 +3598,7 @@ struct CombatService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
-	Combat::GetSkillCooldownFn              getSkillCooldown;
+	Combat::GetSkillCooldownFn                 getSkillCooldown;
 	/// Sets the player skill cooldown before the call returns. Zero clears it.
 	///
 	/// The player's client shows a changed host value even without the plugin. A client call changes only its local prediction.
@@ -3459,7 +3620,7 @@ struct CombatService {
 	/// @thread ui-or-game
 	/// @when active
 	/// @since 0.6.0
-	Combat::SetSkillCooldownFn              setSkillCooldown;
+	Combat::SetSkillCooldownFn                 setSkillCooldown;
 	/// Registers a listener that can change the frames of a cooldown before the game writes it.
 	/// The listener runs on both sides. It does not run when the client applies a host correction.
 	///
@@ -3478,7 +3639,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
-	Combat::RegisterSkillCooldownListenerFn registerSkillCooldownListener;
+	Combat::RegisterSkillCooldownListenerFn    registerSkillCooldownListener;
 	/// Registers a notice that runs after the game changes the skill or giving item on a hand.
 	///
 	/// If the listener faults, D2RLoader logs the fault. D2RLoader removes the listener after its third fault.
@@ -3495,7 +3656,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
-	Combat::RegisterActiveSkillListenerFn   registerActiveSkillListener;
+	Combat::RegisterActiveSkillListenerFn      registerActiveSkillListener;
 	/// Selects an available skill on the host. The selection changes before the call returns and the client receives it.
 	/// @param context The plugin context.
 	/// @param player The player whose skill to select.
@@ -3517,7 +3678,7 @@ struct CombatService {
 	/// @thread game
 	/// @when active
 	/// @since 0.6.0
-	Combat::SetActiveSkillFn                setActiveSkill;
+	Combat::SetActiveSkillFn                   setActiveSkill;
 	/// Changes the base rank directly when flags is zero, without using points or checking requirements.
 	/// RankUsePoints and RankCheckRequirements together buy ranks as the player does.
 	///
@@ -3551,7 +3712,7 @@ struct CombatService {
 	/// @thread game
 	/// @when active
 	/// @since 0.6.0
-	Combat::ChangeSkillRankFn               changeSkillRank;
+	Combat::ChangeSkillRankFn                  changeSkillRank;
 	/// Registers a missile creation listener. Missiles reconstructed from a host message do not call it.
 	///
 	/// The first Skip stops the listeners and prevents allocation when SkillEventCanSkip is set. Otherwise Skip has no effect.
@@ -3573,7 +3734,7 @@ struct CombatService {
 	/// @thread any
 	/// @when any
 	/// @since 0.6.0
-	Combat::RegisterMissileCreateListenerFn registerMissileCreateListener;
+	Combat::RegisterMissileCreateListenerFn    registerMissileCreateListener;
 	/// Creates a host missile and passes it to the native sender for clients that can see it.
 	///
 	/// Creation and the call to the sender occur before this function returns.
@@ -3600,42 +3761,83 @@ struct CombatService {
 	/// @thread game
 	/// @when active
 	/// @since 0.6.0
-	Combat::CreateMissileFn                 createMissile;
+	Combat::CreateMissileFn                    createMissile;
+	/// Registers a decision before a host missile hits a candidate. Nested collision checks during this decision use
+	/// the game's normal behavior.
+	/// @param context The plugin context.
+	/// @param listener Set structSize to MissileCollisionListenerSize and flags and reserved to zero.
+	/// @param handle Receives the handle for unregisterListener.
+	/// @retval Success D2RLoader registered the listener.
+	/// @retval InvalidArgument listener or handle is null, the size is too small, or the callback is null.
+	/// @retval Unsupported flags or reserved is not zero.
+	/// @retval OwnerInactive The plugin is not loading or active.
+	/// @retval CallbackFault D2RLoader caught a fault during the call.
+	/// @retval Unavailable D2RLoader could not store the registration.
+	/// @side server
+	/// @thread any
+	/// @when any
+	/// @since 0.6.0
+	Combat::RegisterMissileCollisionListenerFn registerMissileCollisionListener;
+	/// Creates a host missile with selected damage or duration values before the game sends it to clients.
+	/// @param context The plugin context.
+	/// @param request The normal createMissile request.
+	/// @param overrides The fields to replace. Set structSize to MissileOverridesSize.
+	/// @param missile Receives the handle on success or InvalidUnitHandle on Refused or Busy.
+	/// @retval Success The host created the missile and wrote its handle.
+	/// @retval Refused A listener skipped creation.
+	/// @retval Busy A pending change blocked allocation.
+	/// @retval InvalidArgument An argument is null, a size is too small, a unit or row is invalid, level is outside
+	/// 0 through 255, skillId exceeds 32767, the mask has unknown bits, or a selected range or duration is invalid.
+	/// @retval Unsupported The request contains unsupported flags.
+	/// @retval WrongThread The calling thread does not own the game.
+	/// @retval NotAuthoritative The call came from the client copy.
+	/// @retval Unavailable There is no active host game or creation failed.
+	/// @retval StaleHandle A unit handle belongs to a different session.
+	/// @retval NotFound The owner or target left the game.
+	/// @retval OwnerInactive The plugin is not active.
+	/// @retval CallbackFault D2RLoader caught a fault. A failed final write can leave a created missile.
+	/// @side server
+	/// @thread game
+	/// @when active
+	/// @since 0.6.0
+	Combat::CreateMissileWithOverridesFn       createMissileWithOverrides;
 };
 
-inline constexpr uint32_t CombatServiceRequiredSize                          = static_cast<uint32_t>(offsetof(CombatService, registerDamageListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterHitRollListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerHitRollListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterDamageBuildListenerFieldEnd   = static_cast<uint32_t>(offsetof(CombatService, registerDamageBuildListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterMitigationListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerMitigationListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterHitListenerFieldEnd           = static_cast<uint32_t>(offsetof(CombatService, registerHitListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterHitResultListenerFieldEnd     = static_cast<uint32_t>(offsetof(CombatService, registerHitResultListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceGetEffectiveResistanceFieldEnd        = static_cast<uint32_t>(offsetof(CombatService, getEffectiveResistance) + sizeof(void*));
-inline constexpr uint32_t CombatServiceApplyDamageFieldEnd                   = static_cast<uint32_t>(offsetof(CombatService, applyDamage) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterLifeTickListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerLifeTickListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterUnitDeathListenerFieldEnd     = static_cast<uint32_t>(offsetof(CombatService, registerUnitDeathListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterUnitKilledListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerUnitKilledListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterTimedStateEndListenerFieldEnd = static_cast<uint32_t>(offsetof(CombatService, registerTimedStateEndListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceApplyTimedStateFieldEnd               = static_cast<uint32_t>(offsetof(CombatService, applyTimedState) + sizeof(void*));
-inline constexpr uint32_t CombatServiceEndTimedStateFieldEnd                 = static_cast<uint32_t>(offsetof(CombatService, endTimedState) + sizeof(void*));
-inline constexpr uint32_t CombatServiceSetTimedStateExpiryFieldEnd           = static_cast<uint32_t>(offsetof(CombatService, setTimedStateExpiry) + sizeof(void*));
-inline constexpr uint32_t CombatServiceSetTimedStateStatFieldEnd             = static_cast<uint32_t>(offsetof(CombatService, setTimedStateStat) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterAuraTickListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerAuraTickListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceStartAuraFieldEnd                     = static_cast<uint32_t>(offsetof(CombatService, startAura) + sizeof(void*));
-inline constexpr uint32_t CombatServiceStopAuraFieldEnd                      = static_cast<uint32_t>(offsetof(CombatService, stopAura) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterSkillUseListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerSkillUseListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterSkillStartListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerSkillStartListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterSkillDoListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerSkillDoListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterSkillResultListenerFieldEnd   = static_cast<uint32_t>(offsetof(CombatService, registerSkillResultListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceCastSkillFieldEnd                     = static_cast<uint32_t>(offsetof(CombatService, castSkill) + sizeof(void*));
-inline constexpr uint32_t CombatServiceGetSkillCooldownFieldEnd              = static_cast<uint32_t>(offsetof(CombatService, getSkillCooldown) + sizeof(void*));
-inline constexpr uint32_t CombatServiceSetSkillCooldownFieldEnd              = static_cast<uint32_t>(offsetof(CombatService, setSkillCooldown) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterSkillCooldownListenerFieldEnd = static_cast<uint32_t>(offsetof(CombatService, registerSkillCooldownListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterActiveSkillListenerFieldEnd   = static_cast<uint32_t>(offsetof(CombatService, registerActiveSkillListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceSetActiveSkillFieldEnd                = static_cast<uint32_t>(offsetof(CombatService, setActiveSkill) + sizeof(void*));
-inline constexpr uint32_t CombatServiceChangeSkillRankFieldEnd               = static_cast<uint32_t>(offsetof(CombatService, changeSkillRank) + sizeof(void*));
-inline constexpr uint32_t CombatServiceRegisterMissileCreateListenerFieldEnd = static_cast<uint32_t>(offsetof(CombatService, registerMissileCreateListener) + sizeof(void*));
-inline constexpr uint32_t CombatServiceCreateMissileFieldEnd                 = static_cast<uint32_t>(offsetof(CombatService, createMissile) + sizeof(void*));
-inline constexpr uint32_t CombatServiceSize                                  = static_cast<uint32_t>(sizeof(CombatService));
+inline constexpr uint32_t CombatServiceRequiredSize                             = static_cast<uint32_t>(offsetof(CombatService, registerDamageListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitRollListenerFieldEnd          = static_cast<uint32_t>(offsetof(CombatService, registerHitRollListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterDamageBuildListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerDamageBuildListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterMitigationListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerMitigationListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitListenerFieldEnd              = static_cast<uint32_t>(offsetof(CombatService, registerHitListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterHitResultListenerFieldEnd        = static_cast<uint32_t>(offsetof(CombatService, registerHitResultListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceGetEffectiveResistanceFieldEnd           = static_cast<uint32_t>(offsetof(CombatService, getEffectiveResistance) + sizeof(void*));
+inline constexpr uint32_t CombatServiceApplyDamageFieldEnd                      = static_cast<uint32_t>(offsetof(CombatService, applyDamage) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterLifeTickListenerFieldEnd         = static_cast<uint32_t>(offsetof(CombatService, registerLifeTickListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterUnitDeathListenerFieldEnd        = static_cast<uint32_t>(offsetof(CombatService, registerUnitDeathListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterUnitKilledListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerUnitKilledListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterTimedStateEndListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerTimedStateEndListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceApplyTimedStateFieldEnd                  = static_cast<uint32_t>(offsetof(CombatService, applyTimedState) + sizeof(void*));
+inline constexpr uint32_t CombatServiceEndTimedStateFieldEnd                    = static_cast<uint32_t>(offsetof(CombatService, endTimedState) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetTimedStateExpiryFieldEnd              = static_cast<uint32_t>(offsetof(CombatService, setTimedStateExpiry) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetTimedStateStatFieldEnd                = static_cast<uint32_t>(offsetof(CombatService, setTimedStateStat) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterAuraTickListenerFieldEnd         = static_cast<uint32_t>(offsetof(CombatService, registerAuraTickListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceStartAuraFieldEnd                        = static_cast<uint32_t>(offsetof(CombatService, startAura) + sizeof(void*));
+inline constexpr uint32_t CombatServiceStopAuraFieldEnd                         = static_cast<uint32_t>(offsetof(CombatService, stopAura) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterSkillUseListenerFieldEnd         = static_cast<uint32_t>(offsetof(CombatService, registerSkillUseListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterSkillStartListenerFieldEnd       = static_cast<uint32_t>(offsetof(CombatService, registerSkillStartListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterSkillDoListenerFieldEnd          = static_cast<uint32_t>(offsetof(CombatService, registerSkillDoListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterSkillResultListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerSkillResultListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceCastSkillFieldEnd                        = static_cast<uint32_t>(offsetof(CombatService, castSkill) + sizeof(void*));
+inline constexpr uint32_t CombatServiceGetSkillCooldownFieldEnd                 = static_cast<uint32_t>(offsetof(CombatService, getSkillCooldown) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetSkillCooldownFieldEnd                 = static_cast<uint32_t>(offsetof(CombatService, setSkillCooldown) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterSkillCooldownListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerSkillCooldownListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterActiveSkillListenerFieldEnd      = static_cast<uint32_t>(offsetof(CombatService, registerActiveSkillListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceSetActiveSkillFieldEnd                   = static_cast<uint32_t>(offsetof(CombatService, setActiveSkill) + sizeof(void*));
+inline constexpr uint32_t CombatServiceChangeSkillRankFieldEnd                  = static_cast<uint32_t>(offsetof(CombatService, changeSkillRank) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterMissileCreateListenerFieldEnd    = static_cast<uint32_t>(offsetof(CombatService, registerMissileCreateListener) + sizeof(void*));
+inline constexpr uint32_t CombatServiceCreateMissileFieldEnd                    = static_cast<uint32_t>(offsetof(CombatService, createMissile) + sizeof(void*));
+inline constexpr uint32_t CombatServiceRegisterMissileCollisionListenerFieldEnd = offsetof(CombatService, registerMissileCollisionListener) + sizeof(void*);
+inline constexpr uint32_t CombatServiceCreateMissileWithOverridesFieldEnd       = offsetof(CombatService, createMissileWithOverrides) + sizeof(void*);
+inline constexpr uint32_t CombatServiceSize                                     = static_cast<uint32_t>(sizeof(CombatService));
 
 inline auto HasCombatServiceField(const CombatService* service, uint32_t fieldEndOffset) noexcept -> bool {
 	return service != nullptr && service->serviceVersion == CombatService::AbiVersion && service->serviceSize >= fieldEndOffset;
@@ -3691,6 +3893,10 @@ static_assert(CombatServiceSetActiveSkillFieldEnd == 296);
 static_assert(CombatServiceChangeSkillRankFieldEnd == 304);
 static_assert(CombatServiceRegisterMissileCreateListenerFieldEnd == 312);
 static_assert(CombatServiceCreateMissileFieldEnd == 320);
-static_assert(sizeof(CombatService) == 320);
+static_assert(offsetof(CombatService, registerMissileCollisionListener) == 320);
+static_assert(CombatServiceRegisterMissileCollisionListenerFieldEnd == 328);
+static_assert(offsetof(CombatService, createMissileWithOverrides) == 328);
+static_assert(CombatServiceCreateMissileWithOverridesFieldEnd == 336);
+static_assert(sizeof(CombatService) == 336);
 
 }

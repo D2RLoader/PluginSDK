@@ -42,6 +42,15 @@ static std::unordered_map<uint64_t, uint32_t> lastCasts;
 	}
 }
 
+// Optional DamageBuildListener for a mod that wants one poison tick now and at most one second of burn.
+// Setting poisonFrames to zero alone does not remove stacked poison.
+[[maybe_unused]] static void __cdecl ShortenAilments(const D2RL::PluginContext*, D2RL::Combat::DamageBuildEvent* event, void*) noexcept {
+	if (!event || event->structSize < D2RL::Combat::DamageBuildEventAilmentsFieldEnd) return;
+	constexpr auto poison = static_cast<uint32_t>(D2RL::Combat::DamageType::Poison);
+	if (event->damage[poison] > 0) event->instantPoison = 1;
+	if (event->burnFrames > 25) event->burnFrames = 25;
+}
+
 // Crushing Blow on a player removes at most 50 life. Life uses 8.8 fixed point.
 static void __cdecl LimitCrushingBlow(const D2RL::PluginContext*, D2RL::Combat::CrushingBlowEvent* event, void*) noexcept {
 	if (event->target.type != D2RL::Lifecycle::UnitType::Player) return;

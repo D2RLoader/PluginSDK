@@ -1713,7 +1713,7 @@ static_assert(offsetof(D2RL::Stats::StatListInfo, listId) == 48);
 static_assert(D2RL::Stats::StatListInfoListIdFieldEnd == 56);
 
 // CombatService: the tail after registerDamageListener (offset 64) and the struct tails.
-static_assert(sizeof(D2RL::CombatService) == 320);
+static_assert(sizeof(D2RL::CombatService) == 336);
 static_assert(static_cast<uint32_t>(D2RL::CombatService::Id) == 23);
 static_assert(D2RL::CombatService::AbiVersion == 1);
 static_assert(D2RL::CombatServiceRequiredSize == 72);
@@ -1767,7 +1767,20 @@ static_assert(D2RL::CombatServiceSetActiveSkillFieldEnd == 296);
 static_assert(D2RL::CombatServiceChangeSkillRankFieldEnd == 304);
 static_assert(D2RL::CombatServiceRegisterMissileCreateListenerFieldEnd == 312);
 static_assert(D2RL::CombatServiceCreateMissileFieldEnd == 320);
-static_assert(D2RL::CombatServiceSize == 320);
+static_assert(offsetof(D2RL::CombatService, registerMissileCollisionListener) == 320);
+static_assert(D2RL::CombatServiceRegisterMissileCollisionListenerFieldEnd == 328);
+static_assert(offsetof(D2RL::CombatService, createMissileWithOverrides) == 328);
+static_assert(D2RL::CombatServiceCreateMissileWithOverridesFieldEnd == 336);
+static_assert(D2RL::CombatServiceSize == 336);
+static_assert(D2RL::Combat::MissileCollisionEventSize == 40);
+static_assert(D2RL::Combat::MissileCollisionListenerSize == 32);
+static_assert(static_cast<uint32_t>(D2RL::Combat::MissileCollisionAction::Continue) == 0);
+static_assert(static_cast<uint32_t>(D2RL::Combat::MissileCollisionAction::Skip) == 1);
+static_assert(sizeof(D2RL::Combat::MissileDamageRange) == 8);
+static_assert(D2RL::Combat::MissileOverridesSize == 80);
+static_assert(D2RL::Combat::MissileOverridePoison == (1U << 5));
+static_assert(D2RL::Combat::MissileOverrideBurn == (1U << 6));
+static_assert(D2RL::Combat::MissileOverrideLifetimeFrames == (1U << 10));
 static_assert(D2RL::Combat::SkillEventCanSkip == (1U << 2));
 static_assert(static_cast<uint32_t>(D2RL::Combat::MissileCreateAction::Native) == 0);
 static_assert(static_cast<uint32_t>(D2RL::Combat::MissileCreateAction::Skip) == 1);
@@ -1955,8 +1968,13 @@ static_assert(offsetof(ActiveSkillListener, userData) == 24);
 static_assert(static_cast<uint32_t>(D2RL::Combat::StateAction::ReplaceExisting) == 3);
 static_assert(static_cast<uint32_t>(D2RL::Combat::StateAction::AddSeparate) == 4);
 static_assert(D2RL::Combat::ListenerSelectCurse == 4);
+static_assert(D2RL::Combat::ListenerIncludeCold == 8);
+static_assert(D2RL::Combat::ListenerSelectLifeTickCredit == 16);
+static_assert(D2RL::Combat::ListenerResistanceFloor == 32);
 static_assert(static_cast<uint32_t>(D2RL::Combat::Origin::Poison) == 6);
 static_assert(static_cast<uint32_t>(D2RL::Combat::Origin::Plugin) == 7);
+static_assert(static_cast<uint32_t>(D2RL::Combat::Origin::Chill) == 8);
+static_assert(static_cast<uint32_t>(D2RL::Combat::Origin::Freeze) == 9);
 static_assert(D2RL::Combat::TimedStateEventRootOwnerFieldEnd == 144);
 static_assert(offsetof(D2RL::Combat::TimedStateEvent, sameKindCount) == 144);
 static_assert(offsetof(D2RL::Combat::TimedStateEvent, replaceList) == 152);
@@ -1965,17 +1983,31 @@ static_assert(offsetof(D2RL::Combat::TimedStateEvent, isCurse) == 160);
 static_assert(offsetof(D2RL::Combat::TimedStateEvent, reserved3) == 164);
 static_assert(offsetof(D2RL::Combat::TimedStateEvent, replaceCurseList) == 168);
 static_assert(D2RL::Combat::TimedStateEventReplaceCurseListFieldEnd == 176);
-static_assert(D2RL::Combat::TimedStateEventSize == 176);
+static_assert(offsetof(D2RL::Combat::TimedStateEvent, hitId) == 176);
+static_assert(D2RL::Combat::TimedStateEventHitIdFieldEnd == 184);
+static_assert(D2RL::Combat::TimedStateEventSize == 184);
 static_assert(offsetof(D2RL::Combat::DamageEvent, damage) == 76);
 static_assert(offsetof(D2RL::Combat::DamageEvent, hitId) == 80);
 static_assert(D2RL::Combat::DamageEventHitIdFieldEnd == 88);
 static_assert(D2RL::Combat::DamageEventSize == 88);
 static_assert(D2RL::Combat::HitRollEventSize == 80);
-static_assert(D2RL::Combat::DamageBuildEventSize == 112);
-static_assert(D2RL::Combat::MitigationEventSize == 88);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, nativeBurn) == 112);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, nativeBurnFrames) == 116);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, nativePoisonFrames) == 120);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, burn) == 124);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, burnFrames) == 128);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, poisonFrames) == 132);
+static_assert(offsetof(D2RL::Combat::DamageBuildEvent, instantPoison) == 136);
+static_assert(D2RL::Combat::DamageBuildEventAilmentsFieldEnd == 140);
+static_assert(D2RL::Combat::DamageBuildEventSize == 144);
+static_assert(offsetof(D2RL::Combat::MitigationEvent, beforeFloor) == 88);
+static_assert(D2RL::Combat::MitigationEventMinimumResistanceFieldEnd == 96);
+static_assert(D2RL::Combat::MitigationEventSize == 96);
 static_assert(D2RL::Combat::HitEventSize == 104);
 static_assert(D2RL::Combat::HitResultEventSize == 80);
-static_assert(D2RL::Combat::LifeTickEventSize == 48);
+static_assert(offsetof(D2RL::Combat::LifeTickEvent, selectedCredit) == 48);
+static_assert(D2RL::Combat::LifeTickEventSelectedCreditFieldEnd == 56);
+static_assert(D2RL::Combat::LifeTickEventSize == 56);
 static_assert(D2RL::Combat::UnitDeathEventSize == 40);
 static_assert(D2RL::Combat::UnitKilledEventSize == 40);
 static_assert(D2RL::Combat::TimedStateEndEventSize == 48);
@@ -2597,6 +2629,26 @@ static auto __cdecl FakeUnwrapOutgoing(const D2RL::PluginContext*, D2RL::Network
 // or 128 bytes. A new one publishes 144 bytes. The check that every existing plugin
 // does, NetworkServiceRequiredSize, must pass for all of them.
 static void TestNetworkServiceGrowth() {
+static void TestCombatServiceGrowth() {
+	using namespace D2RL;
+	CombatService service {};
+	service.serviceVersion = CombatService::AbiVersion;
+	service.serviceSize    = CombatServiceCreateMissileFieldEnd;
+	Check(HasCombatServiceField(&service, CombatServiceCreateMissileFieldEnd), "The previous table still offers createMissile");
+	Check(!HasCombatServiceField(&service, CombatServiceRegisterMissileCollisionListenerFieldEnd), "The previous table has no collision listener");
+	service.serviceSize = CombatServiceRegisterMissileCollisionListenerFieldEnd;
+	Check(HasCombatServiceField(&service, CombatServiceRegisterMissileCollisionListenerFieldEnd), "The collision slot is complete");
+	Check(!HasCombatServiceField(&service, CombatServiceCreateMissileWithOverridesFieldEnd), "The collision slot does not imply missile overrides");
+	service.serviceSize = CombatServiceSize;
+	Check(HasCombatServiceField(&service, CombatServiceCreateMissileWithOverridesFieldEnd), "The full table offers missile overrides");
+
+	Combat::TimedStateEvent event {};
+	event.structSize = Combat::TimedStateEventReplaceCurseListFieldEnd;
+	Check(!Combat::HasTimedStateEventField(&event, Combat::TimedStateEventHitIdFieldEnd), "An exact curse event can lack the burn hit ID");
+	event.structSize = Combat::TimedStateEventSize;
+	Check(Combat::HasTimedStateEventField(&event, Combat::TimedStateEventHitIdFieldEnd), "The full event includes the burn hit ID");
+}
+
 	D2RL::NetworkService oldLoader {};
 	oldLoader.serviceSize    = sizeof(NetworkServiceV1);
 	oldLoader.serviceVersion = D2RL::NetworkService::AbiVersion;
@@ -3206,6 +3258,7 @@ auto main() -> int {
 	TestService<D2RL::DiagnosticsService>(10);
 	TestService<D2RL::EncounterService>(18);
 	TestService<D2RL::GameFunctionService>(30);
+	TestCombatServiceGrowth();
 	TestService<D2RL::GameRuleService>(11);
 	TestService<D2RL::GraphicsService>(31);
 	TestService<D2RL::HttpService>(16);
